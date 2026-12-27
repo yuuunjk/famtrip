@@ -186,6 +186,8 @@
     });
     t.photos = t.photos || {};
     t.expenses = Array.isArray(t.expenses) ? t.expenses : [];
+    // v1.1.0 — 지출 구분: 'family'(가족 경비) / 'kid'(아이 용돈). 예전 기록에 없으면 가족 경비로 본다
+    t.expenses.forEach((e) => { if (e && typeof e === 'object') e.budget = e.budget === 'kid' ? 'kid' : 'family'; });
     t.expenseCats = (Array.isArray(t.expenseCats) && t.expenseCats.length) ? t.expenseCats : ['식비', '교통', '숙소', '입장료'];
     t.rates = Array.isArray(t.rates) ? t.rates : [];
     t.packing = Array.isArray(t.packing) ? t.packing : [];
@@ -410,11 +412,21 @@
   }
 
   /* ---------------------------------------------------------- expenses */
+  /* v1.1.0 — 지출 구분: 'family' 가족 경비 / 'kid' 아이 용돈 (없는 예전 기록은 family) */
+  const EXPENSE_BUDGETS = ['family', 'kid'];
+  function expBudgetOf(e) { return e && e.budget === 'kid' ? 'kid' : 'family'; }
+  function expBudgetLabel(b) { return b === 'kid' ? '아이 용돈' : '가족 경비'; }
+  function expensesByBudget(trip, budget, list) {
+    const src = list || (trip && trip.expenses) || [];
+    if (budget !== 'family' && budget !== 'kid') return src.slice();
+    return src.filter((e) => expBudgetOf(e) === budget);
+  }
   function addExpense(trip, e) {
     const item = {
       id: uid('ex'), cat: e.cat || trip.expenseCats[0], date: e.date || trip.days[0],
       name: String(e.name || '').trim() || '경비', amount: Number(e.amount) || 0,
       cur: e.cur || (trip.kind === 'domestic' ? 'KRW' : 'JPY'), pay: e.pay === 'card' ? 'card' : 'cash',
+      budget: e.budget === 'kid' ? 'kid' : 'family',
       memo: String(e.memo || '').trim(), rateMemo: String(e.rateMemo || '').trim()
     };
     trip.expenses.push(item);
@@ -429,6 +441,7 @@
     if (patch && patch.amount != null) it.amount = Number(it.amount) || 0;
     if (patch && patch.name != null) it.name = String(it.name || '').trim() || it.name;
     if (patch && patch.rateMemo != null) it.rateMemo = String(patch.rateMemo || '').trim();
+    if (patch && patch.budget != null) it.budget = patch.budget === 'kid' ? 'kid' : 'family';
     trip.updatedAt = Date.now();
     save('expense');
     return it;
@@ -456,8 +469,9 @@
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
     });
   }
-  function catTotals(trip, cat) {
-    return totalsByCur(trip, trip.expenses.filter((e) => e.cat === cat));
+  function catTotals(trip, cat, list) {
+    const src = list || trip.expenses;
+    return totalsByCur(trip, src.filter((e) => e.cat === cat));
   }
   function totalsText(list, sep) {
     if (!list || !list.length) return '0';
@@ -731,7 +745,8 @@
   }
 
   FT.Store = {
-    CURRENCIES: CURRENCIES, WEEK: WEEK,
+    CURRENCIES: CURRENCIES, WEEK: WEEK, EXPENSE_BUDGETS: EXPENSE_BUDGETS,
+    expBudgetOf: expBudgetOf, expBudgetLabel: expBudgetLabel, expensesByBudget: expensesByBudget,
     esc: esc, uid: uid, curSym: curSym, curName: curName, fmtNum: fmtNum, money: money, rateMemoText: rateMemoText,
     parseIso: parseIso, isoAdd: isoAdd, daysBetween: daysBetween, genDays: genDays,
     shortDate: shortDate, weekdayOf: weekdayOf, dateWithWeek: dateWithWeek, longDate: longDate,

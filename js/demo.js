@@ -82,8 +82,8 @@
     const expenses = [
       { id: 'ex-demo-1', cat: '식비', date: '2027-01-05', name: '공항 편의점 간식', amount: 1280, cur: 'JPY', pay: 'cash', memo: '공항' },
       { id: 'ex-demo-2', cat: '식비', date: '2027-01-05', name: '도쿄역 라멘 저녁', amount: 3150, cur: 'JPY', pay: 'card', memo: '도쿄역', rateMemo: '935' },
-      { id: 'ex-demo-3', cat: '식비', date: '2027-01-06', name: '디즈니 팝콘', amount: 700, cur: 'JPY', pay: 'cash', memo: '디즈니랜드', rateMemo: '100엔 = 928원' },
-      { id: 'ex-demo-4', cat: '식비', date: '2027-01-06', name: '츄러스 & 음료', amount: 850, cur: 'JPY', pay: 'card', memo: '디즈니랜드' },
+      { id: 'ex-demo-3', cat: '식비', date: '2027-01-06', name: '디즈니 팝콘', amount: 700, cur: 'JPY', pay: 'cash', budget: 'kid', memo: '디즈니랜드', rateMemo: '100엔 = 928원' },
+      { id: 'ex-demo-4', cat: '식비', date: '2027-01-06', name: '츄러스 & 음료', amount: 850, cur: 'JPY', pay: 'card', budget: 'kid', memo: '디즈니랜드' },
       { id: 'ex-demo-5', cat: '식비', date: '2027-01-06', name: '저녁 돈카츠', amount: 2400, cur: 'JPY', pay: 'card', memo: '마이하마' },
       { id: 'ex-demo-6', cat: '식비', date: '2027-01-10', name: '긴자 면세점 간식', amount: 125000, cur: 'KRW', pay: 'card', memo: '긴자' },
       { id: 'ex-demo-7', cat: '교통', date: '2027-01-05', name: '스카이라이너 (나리타→시내)', amount: 2570, cur: 'JPY', pay: 'card', memo: '공항역' },
@@ -93,7 +93,8 @@
       { id: 'ex-demo-11', cat: '숙소', date: '2027-01-05', name: '호텔 7박 (Kaigan)', amount: 52000, cur: 'JPY', pay: 'card', memo: '미나토구 카이간', rateMemo: '935' },
       { id: 'ex-demo-12', cat: '입장료', date: '2027-01-06', name: '디즈니랜드 1일권 (어른 2)', amount: 17800, cur: 'JPY', pay: 'card', memo: '디즈니랜드' },
       { id: 'ex-demo-13', cat: '입장료', date: '2027-01-07', name: '맥셀 아쿠아시티 입장', amount: 2400, cur: 'JPY', pay: 'card', memo: '오다이바' },
-      { id: 'ex-demo-14', cat: '입장료', date: '2027-01-08', name: '컵라면 박물관', amount: 1000, cur: 'JPY', pay: 'cash', memo: '요코하마' }
+      { id: 'ex-demo-14', cat: '입장료', date: '2027-01-08', name: '컵라면 박물관', amount: 1000, cur: 'JPY', pay: 'cash', memo: '요코하마' },
+      { id: 'ex-demo-15', cat: '쇼핑', date: '2027-01-11', name: '포켓몬 가챠 2회', amount: 600, cur: 'JPY', pay: 'cash', budget: 'kid', memo: '이케부쿠로 포켓몬센터' }
     ];
 
     const packing = [
@@ -135,7 +136,7 @@
         '2027-01-06': '오늘은 디즈니랜드에 갔어요!\n미키를 만나서 너무 신났어요!\n퍼레이드에 불꽃놀이도 최고!\n내일은 또 뭐 하지?'
       },
       itinerary: itinerary, photos: photos,
-      expenses: expenses, expenseCats: ['식비', '교통', '숙소', '입장료'], rates: [],
+      expenses: expenses, expenseCats: ['식비', '교통', '숙소', '입장료', '쇼핑'], rates: [],
       packing: packing, packingCats: ['아이 옷', '어른', '세면/약'],
       shopping: shopping, stores: ['돈키호테', '포켓몬센터', '디즈니스토어'],
       visits: { countries: [], regions: ['r:JPN:tokyo', 'r:JPN:osaka', 'kr:11', 'kr:21', 'kr:39'] },

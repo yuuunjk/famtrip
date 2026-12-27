@@ -4,10 +4,9 @@
   "description": "날짜별 경로·경비·짐·쇼핑을 가족끼리 쌓는 여행 노트",
   "lang": "ko",
   "dir": "ltr",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
   "background_color": "#F6F8F3",
   "theme_color": "#6E947A",
   "icons": [

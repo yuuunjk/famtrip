@@ -92,46 +92,74 @@
       '<button class="qbtn main" type="button" data-act="add-item">＋ 일정 추가</button>' +
       '<button class="qbtn alt" type="button" data-act="paste-schedule">붙여 넣기</button>' +
       '</div>';
-    return '<div class="' + cls + '" role="tablist" aria-label="날짜">' + chips + '</div>' + quick + head + cards;
+    return '<div class="' + cls + '" role="tablist" aria-label="날짜">' + chips + '</div>' + quick +
+      '<div class="route-page">' + head + cards + '</div>';
   }
 
   /* ========================================================== ② 경비 */
   function tabExpense(t) {
     const domestic = t.kind === 'domestic';
     const cat = ui().expCat;
-    const totals = S.totalsByCur(t);
+    const scope = (ui().expScope === 'family' || ui().expScope === 'kid') ? ui().expScope : 'all';
     const cats = t.expenseCats.map((c) => '<button class="cat' + (c === cat ? ' on' : '') + '" type="button" data-act="pick-expcat" data-cat="' + esc(c) + '">' + esc(c) + '</button>').join('');
-    let sumHTML;
+
+    /* v1.1.0 — 지출 구분(가족 경비 · 아이 용돈) */
+    const scopedList = scope === 'all' ? t.expenses : S.expensesByBudget(t, scope);
+    const totals = S.totalsByCur(t, scopedList);
+    const famList = S.expensesByBudget(t, 'family');
+    const kidList = S.expensesByBudget(t, 'kid');
+    const famTotals = S.totalsByCur(t, famList);
+    const kidTotals = S.totalsByCur(t, kidList);
+    const scopeSeg = '<div class="seg scope-seg" role="tablist" aria-label="지출 구분 필터">' +
+      [['all', '전체'], ['family', '가족 경비'], ['kid', '아이 용돈']].map((p) =>
+        '<button type="button" class="' + (scope === p[0] ? 'on' : '') + '" data-act="pick-expscope" data-v="' + p[0] + '" aria-pressed="' + (scope === p[0]) + '">' + p[1] + '</button>').join('') +
+      '</div>';
+    const splitBtn = (key, list, listTotals) => {
+      const label = S.expBudgetLabel(key);
+      const txt = listTotals.length ? S.totalsText(listTotals) : (domestic ? '₩ 0' : '0');
+      return '<button class="split ' + key + (scope === key ? ' on' : '') + '" type="button" data-act="pick-expscope" data-v="' + key + '" aria-pressed="' + (scope === key) + '">' +
+        '<span>' + label + '</span><b>' + esc(txt) + '</b><small>' + list.length + '건</small></button>';
+    };
+    let sumHTML = '<div class="sum-top"><b>이번 여행 쓴 돈</b><span>' + (domestic ? '원화로만 더해요' : '통화별로 따로 더해요') + '</span></div>' + scopeSeg;
     if (!totals.length) {
-      sumHTML = '<div class="sum-top"><b>이번 여행 쓴 돈</b><span>' + (domestic ? '원화로만 더해요' : '통화별로 따로 더해요') + '</span></div><p class="sum-empty">아직 적은 경비가 없어요. 위의 ＋ 경비 추가로 첫 경비를 넣어 보세요.</p>';
+      sumHTML += '<p class="sum-empty">' + (scope === 'all' ? '아직 적은 경비가 없어요. 위의 ＋ 경비 추가로 첫 경비를 넣어 보세요.' : S.expBudgetLabel(scope) + '으로 적은 경비가 아직 없어요.') + '</p>';
     } else if (domestic) {
       const krw = totals[0];
-      sumHTML = '<div class="sum-top"><b>이번 여행 쓴 돈</b><span>원화로만 더해요</span></div><div class="cur-row"><div class="cur domestic"><span class="sym">₩</span><span class="amt">' + S.fmtNum(krw.total) + '</span><span class="cnt">원화 ' + krw.count + '건</span></div></div>';
+      sumHTML += '<div class="cur-row"><div class="cur domestic"><span class="sym">₩</span><span class="amt">' + S.fmtNum(krw.total) + '</span><span class="cnt">' + (scope === 'all' ? '전체' : S.expBudgetLabel(scope)) + ' · ' + krw.count + '건</span></div></div>';
     } else {
       const cols = totals.map((x) => '<div class="cur"><span class="sym">' + esc(S.curSym(x.cur)) + '</span><span class="amt">' + S.fmtNum(x.total) + '</span><span class="cnt">' + esc(S.curName(x.cur)) + ' ' + x.count + '건</span></div>').join('');
-      sumHTML = '<div class="sum-top"><b>이번 여행 쓴 돈</b><span>통화별로 따로 더해요</span></div><div class="cur-row">' + cols + '</div>';
+      sumHTML += '<div class="cur-row">' + cols + '</div>';
     }
-    const mine = t.expenses.filter((e) => e.cat === cat);
-    const catTotals = S.catTotals(t, cat);
+    sumHTML += '<div class="sum-split">' + splitBtn('family', famList, famTotals) + splitBtn('kid', kidList, kidTotals) + '</div>';
+
+    const mine = t.expenses.filter((e) => e.cat === cat && (scope === 'all' || S.expBudgetOf(e) === scope));
+    const catTotals = S.catTotals(t, cat, mine);
     const rows = mine.map((e) => {
       const idx = Math.max(0, t.expenseCats.indexOf(e.cat));
+      const isKid = S.expBudgetOf(e) === 'kid';
       return '<li><button class="erow" type="button" data-act="edit-expense" data-id="' + e.id + '">' +
-        '<span class="eico c' + ((idx % 4) + 1) + '">' + expIconOf(e.cat, t) + '</span>' +
-        '<span class="etxt"><b>' + esc(e.name) + '</b><small>' + S.dateWithWeek(e.date) + (e.memo ? ' · ' + esc(e.memo) : '') + '<em class="pay ' + (e.pay === 'card' ? 'card' : 'cash') + '">' + (e.pay === 'card' ? '카드' : '현금') + '</em></small>' +
+        '<span class="eico c' + ((idx % 4) + 1) + (isKid ? ' kid' : '') + '">' + expIconOf(e.cat, t) + '</span>' +
+        '<span class="etxt"><b>' + esc(e.name) + '</b><small>' + S.dateWithWeek(e.date) + '<em class="gb ' + (isKid ? 'kid' : 'family') + '">' + (isKid ? '아이 용돈' : '가족 경비') + '</em>' + (e.memo ? ' · ' + esc(e.memo) : '') + '<em class="pay ' + (e.pay === 'card' ? 'card' : 'cash') + '">' + (e.pay === 'card' ? '카드' : '현금') + '</em></small>' +
         ((!domestic && e.rateMemo) ? '<em class="erate">' + esc(S.rateMemoText(e.rateMemo, e.cur)) + '</em>' : '') +
         '</span>' +
         '<span class="eamt">' + esc(S.money(e.cur, e.amount)) + '</span></button></li>';
     }).join('');
-    const listHTML = mine.length ? '<ul class="elist">' + rows + '</ul>' : '<div class="empty-line">' + esc(cat) + ' 내역이 아직 없어요</div>';
+    const emptyMsg = scope === 'all' ? esc(cat) + ' 내역이 아직 없어요' : esc(S.expBudgetLabel(scope)) + '으로 쓴 ' + esc(cat) + ' 내역이 아직 없어요';
+    const listHTML = mine.length ? '<ul class="elist">' + rows + '</ul>' : '<div class="empty-line">' + emptyMsg + '</div>';
+    const scopeTag = scope === 'all' ? '' : ' <em class="stag ' + scope + '">' + esc(S.expBudgetLabel(scope)) + '</em>';
 
     return '<div class="cats" role="tablist" aria-label="경비 분류">' + cats + '<button class="cat add" type="button" data-act="manage-cats" data-kind="expense" aria-label="분류 편집">＋</button></div>' +
       '<div class="quickbar">' +
         '<button class="qbtn main" type="button" data-act="add-expense">＋ 경비 추가</button>' +
         '<button class="qbtn alt" type="button" data-act="receipt-capture">📷 영수증 인식</button>' +
       '</div>' +
-      '<section class="summary" aria-label="경비 합계">' + sumHTML + '</section>' +
-      '<div class="sec-head"><h2>' + esc(cat) + ' 세부 내역</h2><span>' + mine.length + '건 · <b>' + esc(mine.length ? S.totalsText(catTotals) : '0') + '</b></span></div>' +
-      listHTML;
+      '<div class="exp-page">' +
+        '<section class="summary" aria-label="경비 합계">' + sumHTML + '</section>' +
+        '<div class="exp-main">' +
+          '<div class="sec-head"><h2>' + esc(cat) + ' 내역' + scopeTag + '</h2><span>' + mine.length + '건 · <b>' + esc(mine.length ? S.totalsText(catTotals) : '0') + '</b></span></div>' +
+          listHTML +
+        '</div>' +
+      '</div>';
   }
 
   /* ========================================================== ③ 짐목록 */
@@ -155,12 +183,14 @@
         '<button class="qbtn main" type="button" data-act="add-pack">＋ 항목 추가</button>' +
         '<button class="qbtn alt" type="button" data-act="load-prev-pack">이전 여행</button>' +
       '</div>' +
-      '<section class="pack-sum" aria-label="짐 준비 진행">' +
-        '<div class="pack-top"><b>🎒 ' + esc(cat) + ' 챙기기</b><span><b>' + done + '</b> / ' + mine.length + ' 챙겼어요</span></div>' +
-        '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
-        '<p class="pack-sub">챙긴 건 초록색으로 체크돼요 · 안 챙긴 건 아래에 모여 있어요</p>' +
-      '</section>' +
-      listHTML;
+      '<div class="pack-page">' +
+        '<section class="pack-sum" aria-label="짐 준비 진행">' +
+          '<div class="pack-top"><b>🎒 ' + esc(cat) + ' 챙기기</b><span><b>' + done + '</b> / ' + mine.length + ' 챙겼어요</span></div>' +
+          '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+          '<p class="pack-sub">챙긴 건 초록색으로 체크돼요 · 안 챙긴 건 아래에 모여 있어요</p>' +
+        '</section>' +
+        listHTML +
+      '</div>';
   }
 
   /* ========================================================== ④ 쇼핑리스트 */
@@ -203,10 +233,10 @@
         '<button class="qbtn main" type="button" data-act="add-shop">＋ 상품 추가</button>' +
         '<button class="qbtn alt" type="button" data-act="shopping-capture">📷 캡쳐 올리기</button>' +
       '</div>' +
-      '<div class="shop-head"><h2>' + esc(store) + ' 살 것</h2>' +
+      '<div class="shop-page"><div class="shop-head"><h2>' + esc(store) + ' 살 것</h2>' +
         '<div class="shop-right"><a class="shop-map" href="' + esc(S.mapsSearchLink(store)) + '" target="_blank" rel="noopener">📍 근처 ' + esc(store) + '</a>' +
         '<span class="shop-cnt"><b>' + bought + '</b> / ' + mine.length + ' 샀어요</span></div></div>' +
-      (mine.length ? '<section class="plist" aria-label="쇼핑 상품">' + cards + '</section>' : '<div class="empty-line">' + esc(store) + '에서 살 것이 아직 없어요. 캡쳐를 올리거나 ＋ 상품 추가로 넣어 보세요.</div>');
+      (mine.length ? '<section class="plist" aria-label="쇼핑 상품">' + cards + '</section>' : '<div class="empty-line">' + esc(store) + '에서 살 것이 아직 없어요. 캡쳐를 올리거나 ＋ 상품 추가로 넣어 보세요.</div>') + '</div>';
   }
 
   /* ========================================================== 사진 업로드 */
@@ -591,6 +621,11 @@
   /* ========================================================== 동작들: 경비 */
   Object.assign(A, {
     'pick-expcat': function (el) { ui().expCat = el.getAttribute('data-cat'); FT.App.render(); },
+    'pick-expscope': function (el) {
+      const v = el.getAttribute('data-v');
+      ui().expScope = (v === 'family' || v === 'kid') ? v : 'all';
+      FT.App.render();
+    },
     'pick-packcat': function (el) { ui().packCat = el.getAttribute('data-cat'); FT.App.render(); },
     'pick-store': function (el) { ui().store = el.getAttribute('data-cat'); FT.App.render(); },
     'add-expense': function () { openExpenseForm(null); },
@@ -641,7 +676,8 @@
     const abroad = t.kind !== 'domestic';
     const ex = expId ? t.expenses.find((x) => x.id === expId) : null;
     const editing = !!ex;
-    const base = ex || { cat: ui().expCat, date: ui().day, name: '', amount: '', cur: defaultCur(t), pay: 'cash', memo: '', rateMemo: '' };
+    const base = ex || { cat: ui().expCat, date: ui().day, name: '', amount: '', cur: defaultCur(t), pay: 'cash', budget: ui().expScope === 'kid' ? 'kid' : 'family', memo: '', rateMemo: '' };
+    const baseBudget = S.expBudgetOf(base);
     const catOpts = t.expenseCats.map((c) => '<option value="' + esc(c) + '"' + (c === base.cat ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
     const sh = FT.UI.openSheet({
       kicker: editing ? '✎ 경비 고치기' : '💰 ' + esc(base.cat) + ' 경비 추가',
@@ -652,9 +688,14 @@
           '<label class="field"><span>금액</span><input class="input" id="exAmount" inputmode="decimal" placeholder="예: 3150" value="' + (base.amount === '' ? '' : esc(String(base.amount))) + '"></label>' +
           '<label class="field"><span>통화</span><select class="input" id="exCur">' + currencyOptions(base.cur) + '</select></label>' +
         '</div>' +
-        '<div class="field"><span>현금 · 카드</span><div class="seg" id="exPay">' +
-          '<button type="button" data-v="cash" class="' + (base.pay !== 'card' ? 'on' : '') + '">💵 현금</button>' +
-          '<button type="button" data-v="card" class="' + (base.pay === 'card' ? 'on' : '') + '">💳 카드</button></div></div>' +
+        '<div class="row2">' +
+          '<div class="field"><span>결제 수단</span><div class="seg sm" id="exPay">' +
+            '<button type="button" data-v="cash" class="' + (base.pay !== 'card' ? 'on' : '') + '">💵 현금</button>' +
+            '<button type="button" data-v="card" class="' + (base.pay === 'card' ? 'on' : '') + '">💳 카드</button></div></div>' +
+          '<div class="field"><span>지출 구분</span><div class="seg sm" id="exBudget">' +
+            '<button type="button" data-v="family" class="' + (baseBudget !== 'kid' ? 'on' : '') + '">가족 경비</button>' +
+            '<button type="button" data-v="kid" class="' + (baseBudget === 'kid' ? 'on' : '') + '">아이 용돈</button></div></div>' +
+        '</div>' +
         '<div class="row2">' +
           '<label class="field"><span>분류</span><select class="input" id="exCat">' + catOpts + '</select></label>' +
           '<label class="field"><span>날짜</span><select class="input" id="exDate">' + dateOptions(t, base.date) + '</select></label>' +
@@ -669,10 +710,16 @@
     });
     const $ = (s) => sh.body.querySelector(s);
     let pay = base.pay === 'card' ? 'card' : 'cash';
+    let budget = baseBudget;
     $('#exPay').addEventListener('click', (e) => {
       const b = e.target.closest('[data-v]'); if (!b) return;
       pay = b.getAttribute('data-v');
       sh.body.querySelectorAll('#exPay button').forEach((x) => x.classList.toggle('on', x === b));
+    });
+    $('#exBudget').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-v]'); if (!b) return;
+      budget = b.getAttribute('data-v') === 'kid' ? 'kid' : 'family';
+      sh.body.querySelectorAll('#exBudget button').forEach((x) => x.classList.toggle('on', x === b));
     });
     $('#exCancel').addEventListener('click', () => sh.close());
     $('#exSave').addEventListener('click', () => {
@@ -681,13 +728,14 @@
       const amount = Number(amtRaw);
       if (!name) { FT.UI.toast('어디에 썼는지 이름을 넣어 주세요'); return; }
       if (amtRaw === '' || isNaN(amount) || amount < 0) { FT.UI.toast('금액을 숫자로 넣어 주세요'); return; }
-      const data = { name: name, amount: amount, cur: $('#exCur').value, pay: pay, cat: $('#exCat').value, date: $('#exDate').value, memo: $('#exMemo').value.trim() };
+      const data = { name: name, amount: amount, cur: $('#exCur').value, pay: pay, budget: budget, cat: $('#exCat').value, date: $('#exDate').value, memo: $('#exMemo').value.trim() };
       if (abroad && $('#exRate')) data.rateMemo = $('#exRate').value.trim();
       if (editing) S.updateExpense(t, ex.id, data);
       else S.addExpense(t, data);
       ui().expCat = data.cat; ui().lastCur = data.cur; ui().lastCat = data.cat;
+      if (ui().expScope !== 'all' && ui().expScope !== data.budget) ui().expScope = data.budget;
       sh.close();
-      FT.UI.toast(editing ? '경비를 고쳤어요' : '경비를 추가했어요');
+      FT.UI.toast(editing ? '경비를 고쳤어요' : (data.budget === 'kid' ? '아이 용돈 지출을 추가했어요' : '경비를 추가했어요'));
     });
     if (editing) {
       $('#exDel').addEventListener('click', async () => {
@@ -1008,9 +1056,14 @@
           '<label class="field"><span>합계 금액</span><input class="input" id="rcAmount" inputmode="decimal" placeholder="예: 3150" value="' + (r.total == null ? '' : esc(String(r.total))) + '"></label>' +
           '<label class="field"><span>통화</span><select class="input" id="rcCur">' + currencyOptions(cur) + '</select></label>' +
         '</div>' +
-        '<div class="field"><span>현금 · 카드</span><div class="seg" id="rcPay">' +
-          '<button type="button" data-v="cash" class="on">💵 현금</button>' +
-          '<button type="button" data-v="card">💳 카드</button></div></div>' +
+        '<div class="row2">' +
+          '<div class="field"><span>결제 수단</span><div class="seg sm" id="rcPay">' +
+            '<button type="button" data-v="cash" class="on">💵 현금</button>' +
+            '<button type="button" data-v="card">💳 카드</button></div></div>' +
+          '<div class="field"><span>지출 구분</span><div class="seg sm" id="rcBudget">' +
+            '<button type="button" data-v="family" class="' + (ui().expScope !== 'kid' ? 'on' : '') + '">가족 경비</button>' +
+            '<button type="button" data-v="kid" class="' + (ui().expScope === 'kid' ? 'on' : '') + '">아이 용돈</button></div></div>' +
+        '</div>' +
         '<div class="row2">' +
           '<label class="field"><span>분류</span><select class="input" id="rcCat">' + catOpts + '</select></label>' +
           '<label class="field"><span>날짜</span><input class="input" type="date" id="rcDate" value="' + esc(dateVal) + '"></label>' +
@@ -1025,10 +1078,16 @@
     });
     const $ = (q) => sh.body.querySelector(q);
     let pay = 'cash';
+    let budget = ui().expScope === 'kid' ? 'kid' : 'family';
     $('#rcPay').addEventListener('click', (e) => {
       const b = e.target.closest('[data-v]'); if (!b) return;
       pay = b.getAttribute('data-v');
       sh.body.querySelectorAll('#rcPay button').forEach((x) => x.classList.toggle('on', x === b));
+    });
+    $('#rcBudget').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-v]'); if (!b) return;
+      budget = b.getAttribute('data-v') === 'kid' ? 'kid' : 'family';
+      sh.body.querySelectorAll('#rcBudget button').forEach((x) => x.classList.toggle('on', x === b));
     });
     $('#rcCancel').addEventListener('click', () => sh.close());
     $('#rcSave').addEventListener('click', () => {
@@ -1038,14 +1097,15 @@
       if (!name) { FT.UI.toast('가게 이름을 넣어 주세요'); return; }
       if (amtRaw === '' || isNaN(amount) || amount < 0) { FT.UI.toast('금액을 숫자로 넣어 주세요'); return; }
       const data = {
-        name: name, amount: amount, cur: $('#rcCur').value, pay: pay,
+        name: name, amount: amount, cur: $('#rcCur').value, pay: pay, budget: budget,
         cat: $('#rcCat').value, date: $('#rcDate').value || ui().day, memo: $('#rcMemo').value.trim()
       };
       if (abroad && $('#rcRate')) data.rateMemo = $('#rcRate').value.trim();
       S.addExpense(t, data);
       ui().expCat = data.cat; ui().lastCur = data.cur; ui().lastCat = data.cat;
+      if (ui().expScope !== 'all' && ui().expScope !== data.budget) ui().expScope = data.budget;
       sh.close();
-      FT.UI.toast('영수증을 ' + data.cat + ' 경비로 저장했어요');
+      FT.UI.toast('영수증을 ' + (data.budget === 'kid' ? '아이 용돈 · ' : '') + data.cat + ' 경비로 저장했어요');
       if (ui().tab !== 'expense') { ui().tab = 'expense'; FT.App.render(); }
     });
   }

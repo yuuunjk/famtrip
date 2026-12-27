@@ -126,7 +126,7 @@
   /* ====================================================== App state */
   const App = {
     ui: {
-      tab: 'route', day: null, expCat: null, packCat: null, store: null,
+      tab: 'route', day: null, expCat: null, expScope: 'all', packCat: null, store: null,
       kidTab: 'schedule', mapView: 'world', regionSel: 'JPN'
     },
     ready: false
@@ -144,6 +144,7 @@
       ui.day = trip.days.includes(t) ? t : trip.days[0];
     }
     if (!trip.expenseCats.includes(ui.expCat)) ui.expCat = trip.expenseCats[0];
+    if (ui.expScope !== 'all' && ui.expScope !== 'family' && ui.expScope !== 'kid') ui.expScope = 'all';
     if (!trip.packingCats.includes(ui.packCat)) ui.packCat = trip.packingCats[0];
     if (!trip.stores.includes(ui.store)) ui.store = trip.stores[0];
     if (ui.tab !== 'route' && ui.tab !== 'expense' && ui.tab !== 'packing' && ui.tab !== 'shopping') ui.tab = 'route';
@@ -568,7 +569,7 @@
         '<details style="margin-top:8px"><summary style="font-size:12px;font-weight:700;color:var(--deep);cursor:pointer;padding:4px 0">Apps Script 설치 방법 보기</summary>' +
           '<div class="note-box" style="font-weight:400">' +
           '1. 구글 드라이브에서 새 스프레드시트(또는 빈 파일)를 열고 <b>[확장 프로그램] → [Apps Script]</b>를 눌러요.<br>' +
-          '2. 기본 코드를 지우고 <b>family-travel-apps-script.js</b> 전체를 붙여넣고 저장해요. 맨 위 <b>FAMILY_CODE</b>를 가족만 아는 코드로 바꿔 주세요.<br>' +
+          '2. 기본 코드를 지우고 <b>famtrip Apps Script</b> 전체를 붙여넣고 저장해요. 맨 위 <b>FAMILY_CODE</b>를 가족만 아는 코드로 바꿔 주세요.<br>' +
           '3. <b>[배포] → [새 배포] → 웹 앱</b> · 실행: <b>나</b> · 액세스 권한: <b>모든 사용자</b> → 배포 → 권한 승인.<br>' +
           '4. 생긴 주소(.../exec)를 위에 붙여넣고 가족 코드를 넣으면 끝!' +
           '</div></details>' +
