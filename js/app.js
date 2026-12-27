@@ -148,7 +148,7 @@
     if (!trip.packingCats.includes(ui.packCat)) ui.packCat = trip.packingCats[0];
     if (!trip.stores.includes(ui.store)) ui.store = trip.stores[0];
     if (ui.tab !== 'route' && ui.tab !== 'expense' && ui.tab !== 'packing' && ui.tab !== 'shopping') ui.tab = 'route';
-    if (ui.kidTab !== 'schedule' && ui.kidTab !== 'map') ui.kidTab = 'schedule';
+    if (ui.kidTab !== 'schedule' && ui.kidTab !== 'map' && ui.kidTab !== 'allowance') ui.kidTab = 'schedule';
     if (ui.mapView !== 'world' && ui.mapView !== 'korea') ui.mapView = 'world';
   }
 
@@ -247,6 +247,7 @@
         '<nav class="pad-tabs" aria-label="아이 모드 탭">' +
           '<button class="pad-tab' + (App.ui.kidTab === 'schedule' ? ' on' : '') + '" type="button" data-act="kid-tab" data-tab="schedule"><span class="ti">📅</span>일정</button>' +
           '<button class="pad-tab' + (App.ui.kidTab === 'map' ? ' on' : '') + '" type="button" data-act="kid-tab" data-tab="map"><span class="ti">🗺️</span>추억 지도</button>' +
+          '<button class="pad-tab' + (App.ui.kidTab === 'allowance' ? ' on' : '') + '" type="button" data-act="kid-tab" data-tab="allowance"><span class="ti">💰</span>내 용돈</button>' +
         '</nav>' +
         '<div class="pad-right">' +
           '<span class="pad-privacy"><span class="lk">🔒</span>우리 가족만 보는 사진이에요</span>' +
@@ -254,7 +255,7 @@
           '<button class="pad-gear" type="button" data-act="open-settings" aria-label="설정">⚙️</button>' +
         '</div>' +
       '</header>' +
-      (App.ui.kidTab === 'map' ? FT.Kid.mapBody(trip) : FT.Kid.schedBody(trip)) +
+      (App.ui.kidTab === 'map' ? FT.Kid.mapBody(trip) : App.ui.kidTab === 'allowance' ? FT.Kid.allowanceBody(trip) : FT.Kid.schedBody(trip)) +
       '</div>';
   }
 
@@ -319,6 +320,9 @@
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
 
+    // v1.2.0 — 부부 가계부 시트 자동 동기화 (12초 폴링 · 탭 전환 · 인터넷 돌아오면)
+    if (FT.Sheet && FT.Sheet.start) FT.Sheet.start();
+
     // 드라이브에 더 새 기록이 있으면 알려 주기 (오프라인이면 차분한 '오프라인 저장됨' 상태만 둔다)
     if (navigator.onLine === false && FT.Sync.isConfigured() && !S.isDemo()) FT.Sync.setStatus('offline', '오프라인 저장됨');
     if (FT.Sync.isConfigured() && !S.isDemo()) {
@@ -345,8 +349,9 @@
 
   App.refreshIfSettingsOpen = function () {
     const st = document.getElementById('setStatus');
-    if (!st) return;
-    st.textContent = FT.Sync.statusText();
+    if (st) st.textContent = FT.Sync.statusText();
+    const sh = document.getElementById('setSheetStatus');
+    if (sh && FT.Sheet) sh.textContent = FT.Sheet.statusText();
   };
 
   App.setMode = function (m) {
@@ -388,6 +393,7 @@
       App.ui.tab = el.getAttribute('data-tab');
       render();
       window.scrollTo(0, 0);
+      if (FT.Sheet && FT.Sheet.syncSoon) FT.Sheet.syncSoon(150);
     },
     'new-trip': function () { openTripForm(null); },
     'start-demo': function () {
@@ -494,7 +500,7 @@
   /* ------------------------------------------------ 새 여행 / 편집 */
   function openTripForm(trip) {
     const editing = !!trip;
-    const base = trip || { title: '', kind: 'abroad', start: S.todayIso(), end: S.isoAdd(S.todayIso(), 2), people: '' };
+    const base = trip || { title: '', kind: 'abroad', start: S.todayIso(), end: S.isoAdd(S.todayIso(), 2), people: '', sheetTab: '후쿠오카' };
     const sh = openSheet({
       kicker: editing ? '✎ 여행 편집' : '🧳 새 여행',
       title: editing ? '여행 정보 고치기' : '어디로 떠날까요?',
@@ -509,6 +515,7 @@
           '<label class="field"><span>종료일</span><input class="input" type="date" id="tfEnd" value="' + base.end + '"></label>' +
         '</div>' +
         '<label class="field"><span>인원 메모 (선택)</span><input class="input" id="tfPeople" placeholder="예: 어른 2 · 아이 1" value="' + esc(base.people) + '" maxlength="30"></label>' +
+        '<label class="field"><span>📊 부부 가계부 시트 탭 이름</span><input class="input" id="tfSheetTab" maxlength="31" placeholder="예: 후쿠오카" value="' + esc(base.sheetTab || '후쿠오카') + '"><small class="hint">부부 가계부 시트에서 이 여행의 경비를 주고받을 탭 이름이에요. 없으면 시트에 자동으로 만들어요 (기본값: 후쿠오카).</small></label>' +
         '<div class="note-box">날짜 칩은 여행 기간만큼 자동으로 만들어져요. 기간은 나중에 편집할 수 있어요.</div>' +
         '<div class="sheet-foot">' +
           '<button class="btn primary" type="button" id="tfSave">' + (editing ? '저장' : '＋ 이 여행 만들기') + '</button>' +
@@ -528,13 +535,15 @@
       const start = sh.body.querySelector('#tfStart').value;
       const end = sh.body.querySelector('#tfEnd').value;
       const people = sh.body.querySelector('#tfPeople').value.trim();
+      const sheetTab = sh.body.querySelector('#tfSheetTab').value.trim();
       if (!start || !end) { toast('시작일과 종료일을 골라 주세요'); return; }
       if (S.daysBetween(start, end) > 60) { toast('여행 기간은 60일까지만 만들 수 있어요'); return; }
       if (editing) {
-        S.updateTrip(trip.id, { title: title || trip.title, kind: kind, start: start, end: end, people: people });
+        S.updateTrip(trip.id, { title: title || trip.title, kind: kind, start: start, end: end, people: people, sheetTab: sheetTab });
         sh.close(); App.ui.day = null; toast('여행 정보를 저장했어요');
+        if (FT.Sheet && FT.Sheet.syncSoon) FT.Sheet.syncSoon(300);
       } else {
-        const t = S.createTrip({ title: title, kind: kind, start: start, end: end, people: people });
+        const t = S.createTrip({ title: title, kind: kind, start: start, end: end, people: people, sheetTab: sheetTab });
         sh.close(); App.ui.day = null; App.ui.tab = 'route';
         toast('「' + t.title + '」 여행을 만들었어요');
         // 새 여행의 기본 분류가 바뀌었을 수 있어 초기화
@@ -560,18 +569,25 @@
           '<label class="field"><span>가족 코드</span><input class="input" id="setCode" autocomplete="off" placeholder="예: 1234" value="' + esc(s.familyCode) + '"></label>' +
           '<div class="field"><span>연결 상태</span><button class="btn soft sm" type="button" id="btnHealth" style="width:100%">연결 확인</button></div>' +
         '</div>' +
+        '<div class="field"><span>📊 부부 가계부 시트 주소 (선택)</span>' +
+          '<input class="input" id="setSheetId" type="url" autocomplete="off" spellcheck="false" placeholder="시트 안에서 배포했으면 비워 두세요" value="' + esc(s.sheetId) + '">' +
+          '<small class="hint">부부 가계부 시트를 열고 [확장 프로그램 → Apps Script]에 famtrip Apps Script를 붙여 배포했다면 비워 둬도 돼요. 다른 곳에서 배포했다면 가계부 시트 주소를 붙여넣으세요.</small></div>' +
         '<div class="note-box" id="setStatus">' + esc(FT.Sync.statusText()) + '</div>' +
         '<div class="btn-row" style="margin-top:8px">' +
           '<button class="btn soft sm" type="button" id="btnPush">⬆️ 드라이브로 보내기</button>' +
           '<button class="btn soft sm" type="button" id="btnPull">⬇️ 드라이브에서 불러오기</button>' +
         '</div>' +
-        '<div class="note-box">같은 주소 + 가족 코드를 배우자분 폰에도 넣으면 같은 기록을 함께 보고 고쳐요. 기록은 <b>내 구글 드라이브의 「피클_가족여행_백업」 폴더</b>에만 저장되고, 다른 앱 백업과는 섞이지 않아요.</div>' +
+        '<div class="note-box" id="setSheetStatus">' + esc(FT.Sheet ? FT.Sheet.statusText() : '') + '</div>' +
+        '<div class="btn-row" style="margin-top:6px">' +
+          '<button class="btn soft sm" type="button" id="btnSheetNow">📊 가계부 시트와 지금 맞추기</button>' +
+        '</div>' +
+        '<div class="note-box">같은 주소 + 가족 코드를 배우자분 폰에도 넣으면 같은 기록을 함께 보고 고쳐요. 기록은 <b>내 구글 드라이브의 「피클_가족여행_백업」 폴더</b>에만 저장되고, 다른 앱 백업과는 섞이지 않아요.<br>📊 같은 주소가 <b>부부 가계부 시트의 지정 탭(기본 후쿠오카)</b>과도 12초마다 양방향으로 맞춰져요. 탭 이름은 여행 편집에서 바꿔요.</div>' +
         '<details style="margin-top:8px"><summary style="font-size:12px;font-weight:700;color:var(--deep);cursor:pointer;padding:4px 0">Apps Script 설치 방법 보기</summary>' +
           '<div class="note-box" style="font-weight:400">' +
-          '1. 구글 드라이브에서 새 스프레드시트(또는 빈 파일)를 열고 <b>[확장 프로그램] → [Apps Script]</b>를 눌러요.<br>' +
+          '1. 부부 가계부로 쓰는 구글 시트를 열고 <b>[확장 프로그램] → [Apps Script]</b>를 눌러요.<br>' +
           '2. 기본 코드를 지우고 <b>famtrip Apps Script</b> 전체를 붙여넣고 저장해요. 맨 위 <b>FAMILY_CODE</b>를 가족만 아는 코드로 바꿔 주세요.<br>' +
-          '3. <b>[배포] → [새 배포] → 웹 앱</b> · 실행: <b>나</b> · 액세스 권한: <b>모든 사용자</b> → 배포 → 권한 승인.<br>' +
-          '4. 생긴 주소(.../exec)를 위에 붙여넣고 가족 코드를 넣으면 끝!' +
+          '3. <b>[배포] → [새 배포] → 유형: 웹 앱</b> · 실행: <b>나</b> · 액세스 권한: <b>모든 사용자</b> → 배포 → 권한 승인.<br>' +
+          '4. 생긴 주소(.../exec)를 위에 붙여넣고 가족 코드를 넣으면 끝! 여행 편집에서 정한 탭(기본 <b>후쿠오카</b>)이 없으면 시트에 자동으로 만들고 제목·드롭다운·합계 요약까지 채워요.' +
           '</div></details>' +
         '<div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:4px">' +
           '<div class="field"><span>📤 내보내기 · 가져오기</span></div>' +
@@ -592,12 +608,16 @@
       const patch = {
         geminiKey: $('#setGemini').value.trim(),
         appsUrl: $('#setUrl').value.trim(),
-        familyCode: $('#setCode').value.trim()
+        familyCode: $('#setCode').value.trim(),
+        sheetId: $('#setSheetId').value.trim()
       };
       S.setSettings(patch);
       return patch;
     }
-    $('#btnSetSave').addEventListener('click', () => { grab(); sh.close(); toast('설정을 저장했어요'); });
+    $('#btnSetSave').addEventListener('click', () => {
+      grab(); sh.close(); toast('설정을 저장했어요');
+      if (FT.Sheet && FT.Sheet.syncSoon) FT.Sheet.syncSoon(200);
+    });
     sh.wrap.addEventListener('click', (e) => { if (e.target === sh.wrap) grab(); });
     sh.sheet.querySelector('.sheet-close').addEventListener('click', () => grab(), true);
 
@@ -608,11 +628,30 @@
       try {
         const d = await FT.Sync.health();
         st.className = 'note-box';
-        st.innerHTML = '<b>연결됐어요!</b> 가족여행 폴더: ' + esc(d.folder || '피클_가족여행_백업');
+        st.innerHTML = '<b>연결됐어요!</b> 가족여행 폴더: ' + esc(d.folder || '피클_가족여행_백업') + (d.sheet ? '<br>📊 가계부 시트: ' + esc(d.sheet) : '');
       } catch (e) {
         st.className = 'note-box err'; st.textContent = e.message || String(e);
       }
     });
+    $('#btnSheetNow').addEventListener('click', async () => {
+      grab();
+      const st = $('#setSheetStatus');
+      st.className = 'note-box'; st.textContent = '가계부 시트와 맞추는 중…';
+      if (!FT.Sheet || !FT.Sheet.isConfigured()) { st.className = 'note-box warn'; st.textContent = 'Apps Script 주소와 가족 코드를 먼저 넣어 주세요'; return; }
+      const r = await FT.Sheet.syncNow('both');
+      if (r.ok) {
+        st.className = 'note-box'; st.textContent = FT.Sheet.statusText();
+        toast('가계부 시트와 맞췄어요');
+      } else {
+        st.className = 'note-box err'; st.textContent = r.error === 'offline' ? '오프라인 저장됨 — 인터넷이 되면 다시 맞춰요' : (r.error === 'busy' ? '잠깐 뒤 다시 맞춰요' : (r.error || '맞추지 못했어요'));
+      }
+    });
+    if (FT.Sheet && FT.Sheet.subscribe) {
+      FT.Sheet.subscribe(() => {
+        const el = document.getElementById('setSheetStatus');
+        if (el) el.textContent = FT.Sheet.statusText();
+      });
+    }
     $('#btnPush').addEventListener('click', async () => {
       grab();
       const st = $('#setStatus');

@@ -1,10 +1,10 @@
-/* 우리 가족 여행 기록 — 오프라인에서도 열리는 PWA 서비스 워커 (v1.1.0 · famtrip)
-   · 글꼴(Gowun Dodum) · 아이콘 · 지도 SVG · 엽서/캡쳐 · 모든 CSS/JS 를 한 번에 캐시한다
+/* 우리 가족 여행 기록 — 오프라인에서도 열리는 PWA 서비스 워커 (v1.2.0 · famtrip)
+   · 글꼴(부산단디고딕 woff2) · 아이콘 · 지도 SVG · 엽서/캡쳐 · 모든 CSS/JS 를 한 번에 캐시한다
    · 페이지는 네트워크 우선(오프라인이면 캐시), 정적 파일은 캐시 우선
    · activate 는 famtrip- 접두사의 옛 캐시만 지운다 (다른 앱 캐시 보호)
    · 앱 밖(드라이브·Gemini)으로 가는 요청은 건드리지 않는다 (오프라인 동기화는 sync.js 에서 건너뜀)
-   · v1.1.0: 컴팩트 레이아웃 · 아이 용돈 지출 구분(가족 경비/아이 용돈) 포함 */
-const CACHE = 'famtrip-v1.1.0';
+   · v1.2.0: 부산단디고딕 글꼴 · 부부 가계부 시트 양방향 연동(sheet.js) · 날짜별 합계 · 아이 모드 내 용돈 · 종이 여행일지 사진 */
+const CACHE = 'famtrip-v1.2.0';
 const CORE = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const CORE = [
   './js/parser.js',
   './js/store.js',
   './js/sync.js',
+  './js/sheet.js',
   './js/photos.js',
   './js/ai.js',
   './js/demo.js',
@@ -23,7 +24,8 @@ const CORE = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
-  './assets/fonts/GowunDodum-Regular.ttf',
+  './assets/fonts/busanM.woff2',
+  './assets/fonts/busanB.woff2',
   './assets/geo/world-shapes.svg',
   './assets/geo/lens-shapes.svg',
   './assets/geo/korea-shapes.svg',

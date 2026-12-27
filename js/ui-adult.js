@@ -92,8 +92,106 @@
       '<button class="qbtn main" type="button" data-act="add-item">＋ 일정 추가</button>' +
       '<button class="qbtn alt" type="button" data-act="paste-schedule">붙여 넣기</button>' +
       '</div>';
+    /* v1.2.0 — 종이 여행일지·그림 사진 첨부 (글 입력 + 사진 업로드) */
+    const diaryText = (t.diaries && t.diaries[day]) || '';
+    const diaryCard = '<section class="adult-diary" aria-label="오늘의 여행일지">' +
+      '<div class="ad-head"><div class="ad-title">📔 여행일지 <small>' + S.dateWithWeek(day) + '</small></div>' +
+        '<div class="ad-tools">' +
+          '<button class="ad-btn" type="button" data-act="diary-add-camera" data-day="' + day + '">📷 일지 찍기</button>' +
+          '<button class="ad-btn" type="button" data-act="diary-add-gallery" data-day="' + day + '">🖼 사진 올리기</button>' +
+        '</div></div>' +
+      '<textarea class="ad-input" id="adultDiaryInput" data-day="' + day + '" placeholder="오늘은 어땠어요? 종이에 쓰고 그린 일기·그림은 사진으로 올려도 돼요!" spellcheck="false">' + esc(diaryText) + '</textarea>' +
+      diaryPhotoStripHTML(t, day, 'adult') +
+      '<div class="ad-foot"><span class="saved" id="adultDiarySaved">✓ 저장됐어요</span><span class="ad-hint">종이 일지·그림은 가볍게 줄여 이 기기에만 보관</span></div>' +
+      '</section>';
     return '<div class="' + cls + '" role="tablist" aria-label="날짜">' + chips + '</div>' + quick +
-      '<div class="route-page">' + head + cards + '</div>';
+      '<div class="route-page">' + head + cards + diaryCard + '</div>';
+  }
+
+  /* ========================================================== v1.2.0 종이 여행일지 사진 */
+  function diaryPhotoStripHTML(t, day, variant) {
+    const list = S.diaryPhotosOf(t, day);
+    const thumbs = list.map((p) => {
+      const src = FT.Photos.peekThumb(p.id) || '';
+      return '<span class="dp-item">' +
+        '<button class="dp-open" type="button" data-act="diary-open-photo" data-day="' + day + '" data-photo="' + esc(p.id) + '" aria-label="종이 일지 사진 크게 보기">' +
+          (src ? '<img src="' + esc(src) + '" alt="종이 여행일지 사진">' : '') + '</button>' +
+        '<button class="dp-x" type="button" data-act="diary-del-photo" data-day="' + day + '" data-photo="' + esc(p.id) + '" aria-label="이 종이 일지 사진 지우기">✕</button>' +
+        '</span>';
+    }).join('');
+    if (variant === 'kid') {
+      return '<div class="diary-photos' + (list.length ? ' has' : '') + '">' + thumbs +
+        '<button class="dp-add ic" type="button" data-act="diary-add-camera" data-day="' + day + '" aria-label="종이 일지 사진 찍기">📷</button>' +
+        '<button class="dp-add ic" type="button" data-act="diary-add-gallery" data-day="' + day + '" aria-label="종이 일지 사진 올리기">🖼</button>' +
+        (list.length ? '<span class="dp-count">' + list.length + '장</span>' : '<span class="dp-empty">종이 일지·그림 사진</span>') +
+        '</div>';
+    }
+    return '<div class="dp-strip' + (list.length ? ' has' : '') + '">' + thumbs +
+      (list.length ? '<span class="dp-count">종이 일지·그림 ' + list.length + '장</span>' : '<span class="dp-empty">📷 종이에 쓰고 그린 일기·그림을 사진으로 올려 보세요</span>') +
+      '</div>';
+  }
+
+  function saveDiaryFromDom(day) {
+    const t = trip(); if (!t) return;
+    const ta = document.getElementById('adultDiaryInput') || document.getElementById('diaryInput');
+    if (!ta) return;
+    const d = ta.getAttribute('data-day') || day || ui().day;
+    if (!d) return;
+    t.diaries = t.diaries || {};
+    if (ta.value !== (t.diaries[d] || '')) { t.diaries[d] = ta.value; S.saveQuiet(); }
+  }
+
+  async function diaryAdd(day, camera, multiple) {
+    const t = trip(); if (!t) return;
+    saveDiaryFromDom(day);
+    const opts = { accept: 'image/*', multiple: !!multiple };
+    if (camera) opts.capture = 'environment';
+    const files = await FT.UI.pickFiles(opts);
+    if (!files.length) return;
+    FT.UI.toast('종이 일지를 가볍게 줄여 저장하는 중… (' + files.length + '장)');
+    const res = await FT.Photos.addDiaryPhotos(t, day, files);
+    if (res.added > 0) {
+      let msg = '종이 일지 사진 ' + res.added + '장을 저장했어요';
+      if (FT.Sync.isConfigured() && res.uploaded) msg += ' · 원본 ' + res.uploaded + '장은 내 드라이브에';
+      FT.UI.toast(msg, { ms: 3200 });
+    } else {
+      FT.UI.toast('사진을 저장하지 못했어요' + (res.errors[0] ? ' — ' + res.errors[0] : ''), { ms: 3600 });
+    }
+  }
+
+  function openDiaryPhotoModal(day, photoId) {
+    const t = trip(); if (!t) return;
+    const list = S.diaryPhotosOf(t, day);
+    const p = list.find((x) => x.id === photoId);
+    if (!p) { FT.UI.toast('사진을 찾지 못했어요'); return; }
+    const src = FT.Photos.peekThumb(p.id) || '';
+    const sh = FT.UI.openSheet({
+      kicker: '📔 종이 여행일지 · ' + S.dateWithWeek(day),
+      title: '종이에 쓰고 그린 일기',
+      body: '<div class="dp-view"><img src="' + esc(src) + '" alt="종이 여행일지 사진"></div>' +
+        '<div class="dp-viewinfo">📁 이 기기에 압축 저장 · ' + esc(String(p.kb || 0)) + 'KB' + (p.driveFileId ? ' · 원본은 내 드라이브에' : '') + '</div>' +
+        '<div class="sheet-foot">' +
+          '<button class="btn danger sm" type="button" id="dpDel">이 사진 지우기</button>' +
+          '<button class="btn ghost sm" type="button" id="dpClose">닫기</button>' +
+        '</div>'
+    });
+    sh.body.querySelector('#dpClose').addEventListener('click', () => sh.close());
+    sh.body.querySelector('#dpDel').addEventListener('click', async () => {
+      sh.close();
+      await deleteDiaryPhotoWithConfirm(day, photoId);
+    });
+  }
+
+  async function deleteDiaryPhotoWithConfirm(day, photoId) {
+    const t = trip(); if (!t) return;
+    const ok = await FT.UI.confirm({
+      title: '종이 일지 사진을 지울까요?',
+      message: '이 기기에 저장된 사진이 지워지고, 내 드라이브에 원본이 있으면 함께 지워져요.',
+      okLabel: '지우기', danger: true
+    });
+    if (!ok) return;
+    await FT.Photos.deleteDiaryPhoto(t, day, photoId);
+    FT.UI.toast('종이 일지 사진을 지웠어요');
   }
 
   /* ========================================================== ② 경비 */
@@ -131,6 +229,24 @@
       sumHTML += '<div class="cur-row">' + cols + '</div>';
     }
     sumHTML += '<div class="sum-split">' + splitBtn('family', famList, famTotals) + splitBtn('kid', kidList, kidTotals) + '</div>';
+    /* v1.2.0 — 날짜별 지출 합계 (선택한 구분 전체 분류 기준) */
+    const byDate = S.totalsByDate(t, scopedList);
+    if (byDate.length) {
+      const dsRows = byDate.map((g) => {
+        const dt = S.parseIso(g.date);
+        const lab = dt ? (dt.getUTCMonth() + 1) + '/' + dt.getUTCDate() : (g.date || '');
+        const amts = g.totals.map((x) => '<span class="dsc"><i>' + esc(S.curSym(x.cur)) + '</i>' + S.fmtNum(x.total) + '</span>').join('');
+        return '<div class="ds-row"><span class="ds-date">' + esc(lab) + ' <em>' + S.weekdayOf(g.date) + '</em></span><span class="ds-amts">' + amts + '</span><small>' + g.list.length + '건</small></div>';
+      }).join('');
+      sumHTML += '<div class="day-sums" aria-label="날짜별 지출 합계">' +
+        '<div class="ds-head"><b>📅 날짜별 지출</b><span>' + (scope === 'all' ? '전체' : esc(S.expBudgetLabel(scope))) + '</span></div>' +
+        '<div class="ds-list">' + dsRows + '</div></div>';
+    }
+    /* v1.2.0 — 가계부 시트 연결 상태 (연결했을 때만 보여요) */
+    const sheetOn = FT.Sheet && FT.Sheet.isConfigured && FT.Sheet.isConfigured() && !S.isDemo();
+    if (sheetOn) {
+      sumHTML += '<div class="sheet-line"><i></i>📊 가계부 시트 「' + esc(FT.Sheet.tabNameOf(t)) + '」와 자동으로 맞추는 중</div>';
+    }
 
     const mine = t.expenses.filter((e) => e.cat === cat && (scope === 'all' || S.expBudgetOf(e) === scope));
     const catTotals = S.catTotals(t, cat, mine);
@@ -440,7 +556,12 @@
     'open-photo': function (el) {
       openPhotoModal({ trip: trip(), itemId: el.getAttribute('data-item'), photoId: el.getAttribute('data-photo') });
     },
-    'paste-schedule': function () { openPasteSheet(); }
+    'paste-schedule': function () { openPasteSheet(); },
+    /* v1.2.0 — 종이 여행일지 사진 (어른·아이 모드 공통) */
+    'diary-add-camera': function (el) { diaryAdd(el.getAttribute('data-day') || ui().day, true, false); },
+    'diary-add-gallery': function (el) { diaryAdd(el.getAttribute('data-day') || ui().day, false, true); },
+    'diary-open-photo': function (el) { openDiaryPhotoModal(el.getAttribute('data-day') || ui().day, el.getAttribute('data-photo')); },
+    'diary-del-photo': function (el) { deleteDiaryPhotoWithConfirm(el.getAttribute('data-day') || ui().day, el.getAttribute('data-photo')); }
   });
 
   /* ------------------------------------------------ 일정 추가/수정 */
@@ -1123,6 +1244,26 @@
     tabPacking: tabPacking,
     tabShopping: tabShopping,
     addPhotos: handleAddPhotos,
-    afterRender: function (t) { /* 어른 모드 탭은 추가 바인딩 없음 (이벤트 위임) */ }
+    diaryPhotoStripHTML: diaryPhotoStripHTML,
+    saveDiaryFromDom: saveDiaryFromDom,
+    diaryAdd: diaryAdd,
+    afterRender: function (t) {
+      /* v1.2.0 — 어른 모드 여행일지 글 입력 (타이핑 중에는 다시 그리지 않고 조용히 저장) */
+      const ta = document.getElementById('adultDiaryInput');
+      if (!ta) return;
+      const saved = document.getElementById('adultDiarySaved');
+      const day = ta.getAttribute('data-day') || ui().day;
+      let timer = null;
+      ta.addEventListener('input', () => {
+        t.diaries = t.diaries || {};
+        t.diaries[day] = ta.value;
+        if (saved) { saved.classList.add('off'); saved.textContent = '저장 중…'; }
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          S.saveQuiet();
+          if (saved) { saved.classList.remove('off'); saved.textContent = '✓ 저장됐어요'; }
+        }, 450);
+      });
+    }
   };
 })(window.FT = window.FT || {});

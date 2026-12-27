@@ -121,6 +121,62 @@
     return now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
   }
 
+  /* v1.2.0 — 부부 가계부 시트의 mmdd 날짜 처리
+     시트에 1228 · 102(숫자) · '0102' · '12/28' · '2026-12-28' 이 들어와도 MM·DD 를 읽어 4자리 'MMDD' 로 맞춘다 */
+  function validMmdd(mm, dd) {
+    const m = Number(mm), d = Number(dd);
+    if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return '';
+    return pad2(m) + pad2(d);
+  }
+  function parseMmdd(v) {
+    if (v == null || v === '') return '';
+    if (typeof v === 'number') {
+      if (!isFinite(v)) return '';
+      let s = String(Math.round(v));
+      if (s.length === 8) return validMmdd(s.slice(4, 6), s.slice(6, 8));
+      s = s.padStart(4, '0');
+      if (s.length !== 4) return '';
+      return validMmdd(s.slice(0, 2), s.slice(2, 4));
+    }
+    const s = String(v).trim();
+    if (!s) return '';
+    let m = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/.exec(s);
+    if (m) return validMmdd(m[2], m[3]);
+    m = /^(\d{1,2})[-./](\d{1,2})$/.exec(s);
+    if (m) return validMmdd(m[1], m[2]);
+    m = /^(\d{1,2})\s*월\s*(\d{1,2})\s*일?$/.exec(s);
+    if (m) return validMmdd(m[1], m[2]);
+    m = /^\d{1,4}$/.exec(s);
+    if (m) {
+      const p = s.padStart(4, '0');
+      return validMmdd(p.slice(0, 2), p.slice(2, 4));
+    }
+    return '';
+  }
+  function mmddOf(iso) {
+    const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    return m ? m[1] + m[2] : '';
+  }
+  /** mmdd → 이 여행의 날짜(YYYY-MM-DD). 여행 기간(days) 안에 같은 월·일이 있으면 그 날짜, 없으면 여행 시작 연도로 맞춘다 */
+  function resolveMmdd(v, trip) {
+    const key = parseMmdd(v);
+    if (!key) return '';
+    if (trip && Array.isArray(trip.days)) {
+      const hit = trip.days.find((d) => mmddOf(d) === key);
+      if (hit) return hit;
+    }
+    const start = trip && parseIso(trip.start) ? trip.start : todayIso();
+    const end = trip && parseIso(trip.end) ? trip.end : start;
+    const y0 = Number(start.slice(0, 4));
+    const cands = [y0, y0 + 1, y0 - 1];
+    for (let i = 0; i < cands.length; i++) {
+      const iso = cands[i] + '-' + key.slice(0, 2) + '-' + key.slice(2, 4);
+      if (parseIso(iso) && iso >= start && iso <= end) return iso;
+    }
+    const fallback = y0 + '-' + key.slice(0, 2) + '-' + key.slice(2, 4);
+    return parseIso(fallback) ? fallback : '';
+  }
+
   /* ---------------------------------------------------------- settings */
   let settingsCache = null;
   function getSettings() {
@@ -133,6 +189,7 @@
         geminiKey: String(o.geminiKey || ''),
         appsUrl: String(o.appsUrl || ''),
         familyCode: String(o.familyCode || ''),
+        sheetId: String(o.sheetId || ''),
         // 사용자가 직접 고른 모드만 우선 유지한다. 예전 버전이 자동으로 적어 둔 mode:'adult'(modeChosen 없음)는 무시하고
         // 화면 폭으로 첫 모드를 정한다 — 예전에 고른 'kid'는 직접 고른 것으로 본다 (v1.0.1)
         mode: chosen ? (o.mode === 'kid' ? 'kid' : 'adult') : '',
@@ -175,6 +232,15 @@
     if (!t.days.length) t.days = [t.start];
     t.dayLabels = t.dayLabels || {};
     t.diaries = t.diaries || {};
+    // v1.2.0 — 종이 여행일지·그림 사진: { 'YYYY-MM-DD': [ {id,w,h,kb,createdAt,...} ] }
+    t.diaryPhotos = (t.diaryPhotos && typeof t.diaryPhotos === 'object' && !Array.isArray(t.diaryPhotos)) ? t.diaryPhotos : {};
+    Object.keys(t.diaryPhotos).forEach((k) => {
+      if (!Array.isArray(t.diaryPhotos[k])) delete t.diaryPhotos[k];
+      else t.diaryPhotos[k] = t.diaryPhotos[k].filter((p) => p && p.id);
+    });
+    // v1.2.0 — 부부 가계부 시트 탭 이름(기본 '후쿠오카') · 시트에서 지울 항목 id 대기열
+    t.sheetTab = String(t.sheetTab || '').trim() || '후쿠오카';
+    t.sheetDeletedIds = Array.isArray(t.sheetDeletedIds) ? t.sheetDeletedIds.filter((x) => typeof x === 'string' && x) : [];
     t.itinerary = Array.isArray(t.itinerary) ? t.itinerary : [];
     t.itinerary.forEach((it) => {
       it.id = it.id || uid('it');
@@ -187,7 +253,13 @@
     t.photos = t.photos || {};
     t.expenses = Array.isArray(t.expenses) ? t.expenses : [];
     // v1.1.0 — 지출 구분: 'family'(가족 경비) / 'kid'(아이 용돈). 예전 기록에 없으면 가족 경비로 본다
-    t.expenses.forEach((e) => { if (e && typeof e === 'object') e.budget = e.budget === 'kid' ? 'kid' : 'family'; });
+    // v1.2.0 — sheet: 이 항목이 가계부 시트에 올라가 있음 / sheetDirty: 이 기기에서 고쳐서 시트로 보낼 차례
+    t.expenses.forEach((e) => {
+      if (!e || typeof e !== 'object') return;
+      e.budget = e.budget === 'kid' ? 'kid' : 'family';
+      if (e.sheet !== true) e.sheet = false;
+      e.sheetDirty = e.sheetDirty === true;
+    });
     t.expenseCats = (Array.isArray(t.expenseCats) && t.expenseCats.length) ? t.expenseCats : ['식비', '교통', '숙소', '입장료'];
     t.rates = Array.isArray(t.rates) ? t.rates : [];
     t.packing = Array.isArray(t.packing) ? t.packing : [];
@@ -278,7 +350,8 @@
       id: uid('trip'),
       title: String((input.title || '').trim() || (kind === 'domestic' ? '국내 가족여행' : '해외 가족여행')),
       kind: kind, start: start, end: end, people: String(input.people || '').trim(),
-      days: days, dayLabels: {}, diaries: {}, itinerary: [], photos: {},
+      sheetTab: String(input.sheetTab || '').trim() || '후쿠오카', sheetDeletedIds: [],
+      days: days, dayLabels: {}, diaries: {}, diaryPhotos: {}, itinerary: [], photos: {},
       expenses: [], expenseCats: cats.expenseCats.slice(), rates: [],
       packing: [], packingCats: cats.packingCats.slice(),
       shopping: [], stores: cats.stores.slice(),
@@ -427,11 +500,13 @@
       name: String(e.name || '').trim() || '경비', amount: Number(e.amount) || 0,
       cur: e.cur || (trip.kind === 'domestic' ? 'KRW' : 'JPY'), pay: e.pay === 'card' ? 'card' : 'cash',
       budget: e.budget === 'kid' ? 'kid' : 'family',
-      memo: String(e.memo || '').trim(), rateMemo: String(e.rateMemo || '').trim()
+      memo: String(e.memo || '').trim(), rateMemo: String(e.rateMemo || '').trim(),
+      sheet: false, sheetDirty: true
     };
     trip.expenses.push(item);
     trip.updatedAt = Date.now();
     save('expense');
+    if (FT.Sheet && FT.Sheet.onExpenseChanged) FT.Sheet.onExpenseChanged(trip, item);
     return item;
   }
   function updateExpense(trip, id, patch) {
@@ -442,16 +517,30 @@
     if (patch && patch.name != null) it.name = String(it.name || '').trim() || it.name;
     if (patch && patch.rateMemo != null) it.rateMemo = String(patch.rateMemo || '').trim();
     if (patch && patch.budget != null) it.budget = patch.budget === 'kid' ? 'kid' : 'family';
+    it.sheetDirty = true;
     trip.updatedAt = Date.now();
     save('expense');
+    if (FT.Sheet && FT.Sheet.onExpenseChanged) FT.Sheet.onExpenseChanged(trip, it);
     return it;
   }
   function deleteExpense(trip, id) {
     const i = trip.expenses.findIndex((x) => x.id === id);
     if (i < 0) return;
-    trip.expenses.splice(i, 1);
+    const [removed] = trip.expenses.splice(i, 1);
+    if (removed && FT.Sheet && FT.Sheet.onExpenseDeleted) FT.Sheet.onExpenseDeleted(trip, removed);
     trip.updatedAt = Date.now();
     save('expense');
+  }
+  /** v1.2.0 — 날짜별 지출 합계: [{date, list, totals}] (날짜 오름차순) */
+  function totalsByDate(trip, list) {
+    const src = list || (trip && trip.expenses) || [];
+    const map = {};
+    src.forEach((e) => {
+      const d = e.date || '';
+      if (!map[d]) map[d] = [];
+      map[d].push(e);
+    });
+    return Object.keys(map).sort().map((d) => ({ date: d, list: map[d], totals: totalsByCur(trip, map[d]) }));
   }
   function totalsByCur(trip, list) {
     const map = {};
@@ -659,6 +748,38 @@
     save('photo');
   }
 
+  /* ---------------------------------------------------------- diary photos (종이 여행일지·그림 사진) */
+  function diaryPhotosOf(trip, day) {
+    const list = (trip && trip.diaryPhotos && trip.diaryPhotos[day]) || [];
+    return list.slice();
+  }
+  function addDiaryPhotoMeta(trip, day, meta) {
+    trip.diaryPhotos = trip.diaryPhotos || {};
+    if (!Array.isArray(trip.diaryPhotos[day])) trip.diaryPhotos[day] = [];
+    trip.diaryPhotos[day].push(meta);
+    trip.updatedAt = Date.now();
+    save('diaryPhoto');
+    return meta;
+  }
+  function updateDiaryPhotoMeta(trip, day, photoId, patch) {
+    const list = (trip.diaryPhotos && trip.diaryPhotos[day]) || [];
+    const it = list.find((p) => p.id === photoId);
+    if (!it) return null;
+    Object.assign(it, patch || {});
+    trip.updatedAt = Date.now();
+    saveQuiet();
+    return it;
+  }
+  function removeDiaryPhotoMeta(trip, day, photoId) {
+    const list = (trip.diaryPhotos && trip.diaryPhotos[day]) || [];
+    const found = list.find((p) => p.id === photoId) || null;
+    trip.diaryPhotos[day] = list.filter((p) => p.id !== photoId);
+    if (!trip.diaryPhotos[day].length) delete trip.diaryPhotos[day];
+    trip.updatedAt = Date.now();
+    save('diaryPhoto');
+    return found;
+  }
+
   /* ---------------------------------------------------------- visits / maps */
   function geo() { return window.FT_GEO || { countries: [], koreaRegions: [], catalog: [] }; }
   function countryByCode(code) { return geo().countries.find((c) => c.c === code) || { c: code, n: code, e: code, i2: '', f: '🏳️', lon: 0, lat: 0 }; }
@@ -751,6 +872,7 @@
     parseIso: parseIso, isoAdd: isoAdd, daysBetween: daysBetween, genDays: genDays,
     shortDate: shortDate, weekdayOf: weekdayOf, dateWithWeek: dateWithWeek, longDate: longDate,
     rangeLabel: rangeLabel, todayIso: todayIso,
+    parseMmdd: parseMmdd, mmddOf: mmddOf, resolveMmdd: resolveMmdd,
     init: init, state: state, isDemo: isDemo, realState: realState, demoState: demoState,
     setActive: setActive, clearDemo: clearDemo, save: save, saveQuiet: saveQuiet, subscribe: subscribe, emit: emit,
     getSettings: getSettings, setSettings: setSettings,
@@ -761,13 +883,15 @@
     mapLinkFor: mapLinkFor, mapsSearchLink: mapsSearchLink,
     dayLabel: dayLabel, setDayLabel: setDayLabel,
     addExpense: addExpense, updateExpense: updateExpense, deleteExpense: deleteExpense,
-    totalsByCur: totalsByCur, catTotals: catTotals, totalsText: totalsText,
+    totalsByCur: totalsByCur, catTotals: catTotals, totalsText: totalsText, totalsByDate: totalsByDate,
     addRate: addRate, updateRate: updateRate, deleteRate: deleteRate,
     addCategory: addCategory, renameCategory: renameCategory, deleteCategory: deleteCategory,
     addPacking: addPacking, updatePacking: updatePacking, togglePacking: togglePacking,
     deletePacking: deletePacking, copyPackingFrom: copyPackingFrom,
     addShopping: addShopping, updateShopping: updateShopping, deleteShopping: deleteShopping,
     addPhotoMeta: addPhotoMeta, updatePhotoMeta: updatePhotoMeta, removePhotoMeta: removePhotoMeta,
+    diaryPhotosOf: diaryPhotosOf, addDiaryPhotoMeta: addDiaryPhotoMeta,
+    updateDiaryPhotoMeta: updateDiaryPhotoMeta, removeDiaryPhotoMeta: removeDiaryPhotoMeta,
     countryByCode: countryByCode, regionById: regionById, visitedRegions: visitedRegions,
     visitedCountries: visitedCountries, toggleRegion: toggleRegion, toggleCountry: toggleCountry,
     addCustomRegion: addCustomRegion,

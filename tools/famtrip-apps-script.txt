@@ -1,0 +1,612 @@
+/**
+ * 🌿 famtrip Apps Script — v1.2.0
+ *   ① 가족 공유 백업: 내 구글 드라이브 「피클_가족여행_백업」 폴더 (기록·사진 원본)
+ *   ② 부부 가계부 시트 양방향: 지정 탭(기본 '후쿠오카') 7열 + 드롭다운 + 자동 합계 요약
+ *
+ * ── 설치 순서 ──────────────────────────────────────────────
+ * 1. 부부 가계부로 쓰는 구글 시트를 엽니다.
+ * 2. [확장 프로그램] → [Apps Script] 를 누르고, 기본 코드를 모두 지운 뒤 이 파일 전체를 붙여넣고 저장합니다.
+ * 3. 맨 위 FAMILY_CODE 를 가족만 아는 숫자·문자로 바꿉니다 (famtrip 설정의 '가족 코드'와 똑같이).
+ * 4. [배포] → [새 배포] → 유형: 웹 앱 · 실행: 나 · 액세스 권한: 모든 사용자 → 배포 → 권한 승인.
+ * 5. 생긴 주소(.../exec)와 FAMILY_CODE 를 famtrip 설정(⚙️)에 넣습니다.
+ *    → 시트를 열어 배포했다면 '가계부 시트 주소' 칸은 비워 둬도 됩니다.
+ *    → 가계부 시트가 아닌 다른 곳에서 배포했다면 SPREADSHEET_ID 에 시트 주소를 넣거나,
+ *       famtrip 설정의 '가계부 시트 주소' 칸에 시트 주소를 붙여넣으세요.
+ *
+ * ── 가계부 시트 탭 구조 (A~G열) ─────────────────────────────
+ *   A 날짜(mmdd) | B 내용 | C 금액 | D 통화(JPY·KRW) | E 구분(가족 경비·아이 용돈) | F 메모 | G ID
+ *   · 탭이 없으면 자동으로 만들고 1행 제목 + 통화·구분 드롭다운을 답니다.
+ *   · 통화를 비우면 JPY, 구분을 비우면 가족 경비로 봅니다.
+ *   · I~L열(오른쪽)에 여행 총 합계·날짜별 합계가 수식으로 자동 계산됩니다. (M열은 날짜 정규화 보조열, 숨김)
+ *   · 신랑분은 A~F열에 그냥 한 줄씩 추가하시면 됩니다. G열(ID)은 비워 두면 앱이 읽으면서 채워 넣습니다.
+ */
+
+const FAMILY_CODE = '1234';          // ← 가족만 아는 코드로 바꾸세요 (famtrip 설정의 '가족 코드'와 같게)
+const SPREADSHEET_ID = '';           // ← 시트 안에서 배포했으면 비워 두세요. 다른 곳에서 배포했을 때만 시트 주소/ID
+const FOLDER_NAME = '피클_가족여행_백업';
+const STATE_FILE = 'famtrip_state.json';
+const PHOTO_DIR = '사진';
+
+const SHEET_HEADERS = ['날짜(mmdd)', '내용', '금액', '통화', '구분', '메모', 'ID'];
+const CURRENCY_LIST = ['JPY', 'KRW'];
+const BUDGET_LIST = ['가족 경비', '아이 용돈'];
+const DATA_ROWS = 1000;              // 드롭다운·날짜 보조 수식을 걸어 둘 아래쪽 여유 행 (2 ~ 1001행)
+const COL_DATE = 1, COL_NAME = 2, COL_AMOUNT = 3, COL_CUR = 4, COL_BUDGET = 5, COL_MEMO = 6, COL_ID = 7;
+
+/* ============================================================ 웹 앱 진입점 */
+function doGet(e) {
+  try {
+    var p = (e && e.parameter) || {};
+    if (!checkCode(p.code)) return jsonOut({ ok: false, error: 'unauthorized' });
+    return jsonOut(handleGet(p));
+  } catch (err) {
+    return jsonOut({ ok: false, error: 'server_error', message: String((err && err.message) || err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    var body = {};
+    try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}') || {}; } catch (ignore) { body = {}; }
+    if (!checkCode(body.code)) return jsonOut({ ok: false, error: 'unauthorized' });
+    return jsonOut(handlePost(body));
+  } catch (err) {
+    return jsonOut({ ok: false, error: 'server_error', message: String((err && err.message) || err) });
+  }
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+function checkCode(code) {
+  return String(code == null ? '' : code).trim() === String(FAMILY_CODE).trim();
+}
+
+function handleGet(p) {
+  var action = String(p.action || '');
+  if (action === 'health') return apiHealth();
+  if (action === 'family_load') return apiFamilyLoad();
+  if (action === 'family_meta') return apiFamilyMeta();
+  if (action === 'photo_get') return apiPhotoGet(p.fileId);
+  if (action === 'photo_list') return apiPhotoList();
+  if (action === 'sheet_pull') return apiSheetPull(p);
+  return { ok: false, error: 'unknown_action' };
+}
+
+function handlePost(body) {
+  var action = String(body.action || '');
+  if (action === 'family_save') return apiFamilySave(body);
+  if (action === 'photo_upload') return apiPhotoUpload(body);
+  if (action === 'photo_delete') return apiPhotoDelete(body.fileId);
+  if (action === 'sheet_push') return apiSheetPush(body);
+  if (action === 'sheet_delete') return apiSheetPush({ tab: body.tab, sheetId: body.sheetId, deletes: [body.id] });
+  return { ok: false, error: 'unknown_action' };
+}
+
+/* ============================================================ ① 드라이브 가족 공유 백업 */
+function getBackupFolder() {
+  var it = DriveApp.getFoldersByName(FOLDER_NAME);
+  if (it.hasNext()) return it.next();
+  return DriveApp.createFolder(FOLDER_NAME);
+}
+function getPhotoFolder() {
+  var root = getBackupFolder();
+  var it = root.getFoldersByName(PHOTO_DIR);
+  if (it.hasNext()) return it.next();
+  return root.createFolder(PHOTO_DIR);
+}
+function getStateFile() {
+  var folder = getBackupFolder();
+  var it = folder.getFilesByName(STATE_FILE);
+  if (it.hasNext()) return it.next();
+  return null;
+}
+function readStateRecord() {
+  var f = getStateFile();
+  if (!f) return null;
+  try {
+    var rec = JSON.parse(f.getBlob().getDataAsString() || '{}');
+    if (rec && rec.state && Array.isArray(rec.state.trips)) {
+      return { rev: Number(rec.rev) || 0, updatedAt: Number(rec.updatedAt) || 0, state: rec.state };
+    }
+  } catch (ignore) {}
+  return null;
+}
+function writeStateFile(rec) {
+  var folder = getBackupFolder();
+  var text = JSON.stringify(rec);
+  var f = getStateFile();
+  if (f) { f.setContent(text); return f; }
+  return folder.createFile(STATE_FILE, text, MimeType.PLAIN_TEXT);
+}
+
+function apiHealth() {
+  var folder = getBackupFolder();
+  var ss = resolveSpreadsheet('');
+  return { ok: true, folder: folder.getName(), sheet: ss ? ss.getName() : '', version: '1.2.0' };
+}
+function apiFamilyMeta() {
+  var rec = readStateRecord();
+  if (!rec) return { ok: true, exists: false, rev: 0, updatedAt: 0 };
+  return { ok: true, exists: true, rev: rec.rev, updatedAt: rec.updatedAt };
+}
+function apiFamilyLoad() {
+  var rec = readStateRecord();
+  if (!rec) return { ok: true, exists: false, rev: 0, updatedAt: 0 };
+  return { ok: true, exists: true, rev: rec.rev, updatedAt: rec.updatedAt, state: rec.state };
+}
+function apiFamilySave(body) {
+  var prev = readStateRecord();
+  var rev = (prev ? prev.rev : 0) + 1;
+  var updatedAt = Number(body.updatedAt) || Date.now();
+  var state = body.state;
+  if (!state || !Array.isArray(state.trips)) return { ok: false, error: 'bad_state' };
+  writeStateFile({ rev: rev, updatedAt: updatedAt, device: String(body.device || ''), savedAt: Date.now(), state: state });
+  return { ok: true, rev: rev, updatedAt: updatedAt };
+}
+
+/* ------------------------------------------------ 사진 원본 (내 드라이브에만) */
+function isInsideBackup(file) {
+  try {
+    var parents = file.getParents();
+    var depth = 0;
+    while (parents.hasNext() && depth < 6) {
+      var p = parents.next();
+      if (p.getName() === FOLDER_NAME) return true;
+      parents = p.getParents();
+      depth++;
+    }
+  } catch (ignore) {}
+  return false;
+}
+function apiPhotoUpload(body) {
+  var fileId = String(body.photoId || '').trim();
+  if (!fileId) return { ok: false, error: 'no_photo_id' };
+  if (!body.dataBase64) return { ok: false, error: 'no_data' };
+  var mime = String(body.mime || 'image/jpeg');
+  var name = String(body.name || (fileId + '.jpg')).replace(/[\\\/:*?"<>|]/g, '_').slice(0, 180);
+  var bytes = Utilities.base64Decode(body.dataBase64);
+  var blob = Utilities.newBlob(bytes, mime, name);
+  var folder = getPhotoFolder();
+  var file = folder.createFile(blob);
+  file.setDescription(JSON.stringify({
+    tripId: String(body.tripId || ''), tripTitle: String(body.tripTitle || ''),
+    date: String(body.date || ''), photoId: fileId, mime: mime, at: Date.now()
+  }));
+  return { ok: true, fileId: file.getId(), name: file.getName(), size: file.getSize() };
+}
+function apiPhotoGet(fileId) {
+  var id = String(fileId || '').trim();
+  if (!id) return { ok: false, error: 'not_found' };
+  try {
+    var f = DriveApp.getFileById(id);
+    if (!isInsideBackup(f)) return { ok: false, error: 'not_found' };
+    var blob = f.getBlob();
+    return { ok: true, dataBase64: Utilities.base64Encode(blob.getBytes()), mime: blob.getContentType(), name: f.getName() };
+  } catch (e) {
+    return { ok: false, error: 'not_found' };
+  }
+}
+function apiPhotoDelete(fileId) {
+  var id = String(fileId || '').trim();
+  if (!id) return { ok: true };
+  try {
+    var f = DriveApp.getFileById(id);
+    if (isInsideBackup(f)) f.setTrashed(true);
+  } catch (ignore) {}
+  return { ok: true };
+}
+function apiPhotoList() {
+  var folder = getPhotoFolder();
+  var it = folder.getFiles();
+  var files = [];
+  while (it.hasNext()) {
+    var f = it.next();
+    var meta = {};
+    try { meta = JSON.parse(f.getDescription() || '{}') || {}; } catch (ignore) {}
+    files.push({ fileId: f.getId(), name: f.getName(), size: f.getSize(), tripId: meta.tripId || '', date: meta.date || '', photoId: meta.photoId || '' });
+  }
+  return { ok: true, files: files };
+}
+
+/* ============================================================ ② 부부 가계부 시트 양방향 */
+function extractSheetId(v) {
+  var s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  var m = /\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/.exec(s);
+  if (m) return m[1];
+  if (/^[a-zA-Z0-9_-]{15,}$/.test(s)) return s;
+  return '';
+}
+function resolveSpreadsheet(paramId) {
+  var constId = extractSheetId(SPREADSHEET_ID);
+  if (constId) {
+    try { return SpreadsheetApp.openById(constId); } catch (ignore) {}
+  }
+  var pid = extractSheetId(paramId);
+  if (pid) {
+    try { return SpreadsheetApp.openById(pid); } catch (ignore) {}
+  }
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (ss) return ss;
+  } catch (ignore) {}
+  return null;
+}
+function sanitizeTabName(name) {
+  var s = String(name == null ? '' : name).trim().replace(/[\[\]:*?\/\\]/g, ' ').replace(/\s+/g, ' ').slice(0, 31).trim();
+  return s || '후쿠오카';
+}
+function pad2(n) { n = Number(n); return (n < 10 ? '0' : '') + n; }
+function validMmdd(mm, dd) {
+  var m = Number(mm), d = Number(dd);
+  if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return '';
+  return pad2(m) + pad2(d);
+}
+/** 시트 칸에 들어온 여러 모양의 날짜(1228·102·'0102'·'12/28'·'2026-12-28'·Date) → 'MMDD' */
+function mmddFromCell(v) {
+  if (v === null || v === undefined || v === '') return '';
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    if (isNaN(v.getTime())) return '';
+    return pad2(v.getMonth() + 1) + pad2(v.getDate());
+  }
+  if (typeof v === 'number') {
+    if (!isFinite(v)) return '';
+    var ns = String(Math.round(v));
+    if (ns.length === 8 && Number(ns.slice(0, 2)) >= 1900 && Number(ns.slice(0, 2)) <= 2200) return validMmdd(ns.slice(4, 6), ns.slice(6, 8));
+    while (ns.length < 4) ns = '0' + ns;
+    if (ns.length !== 4) return '';
+    return validMmdd(ns.slice(0, 2), ns.slice(2, 4));
+  }
+  var s = String(v).trim();
+  if (!s) return '';
+  var m = /^(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/.exec(s);
+  if (m) return validMmdd(m[2], m[3]);
+  m = /^(\d{1,2})[-.\/](\d{1,2})$/.exec(s);
+  if (m) return validMmdd(m[1], m[2]);
+  m = /^(\d{1,2})\s*월\s*(\d{1,2})\s*일?$/.exec(s);
+  if (m) return validMmdd(m[1], m[2]);
+  if (/^\d{1,8}$/.test(s)) {
+    if (s.length === 8) return validMmdd(s.slice(4, 6), s.slice(6, 8));
+    while (s.length < 4) s = '0' + s;
+    return validMmdd(s.slice(0, 2), s.slice(2, 4));
+  }
+  return '';
+}
+function toNumber(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  var s = String(v == null ? '' : v).replace(/[,\s₩¥원엔]/g, '');
+  if (!s) return 0;
+  var n = Number(s);
+  return isFinite(n) ? n : 0;
+}
+function newExpenseId() {
+  return 'ex_' + (new Date().getTime()).toString(36) + Math.floor(1000 + Math.random() * 9000).toString(36);
+}
+function isoDaysToMmddList(raw) {
+  var out = [];
+  String(raw || '').split(',').forEach(function (d) {
+    var s = String(d || '').trim();
+    var m = /^\d{4}-(\d{2})-(\d{2})$/.exec(s);
+    if (m) {
+      var k = validMmdd(m[1], m[2]);
+      if (k && out.indexOf(k) < 0) out.push(k);
+    }
+  });
+  return out;
+}
+
+/* ------------------------------------------------ 탭 만들기 · 머리글 · 드롭다운 */
+function ensureSheetTab(ss, tabName) {
+  var sh = ss.getSheetByName(tabName);
+  var created = false;
+  if (!sh) {
+    sh = ss.insertSheet(tabName);
+    created = true;
+  }
+  setupSheet(sh, created);
+  return { sheet: sh, created: created };
+}
+
+function setupSheet(sh, created) {
+  var lastCol = 7;
+  // 1행 제목
+  var curHead = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  var headEmpty = true;
+  for (var i = 0; i < lastCol; i++) { if (String(curHead[i] || '').trim() !== '') headEmpty = false; }
+  if (headEmpty) {
+    sh.getRange(1, 1, 1, lastCol).setValues([SHEET_HEADERS]);
+    sh.getRange(1, 1, 1, lastCol)
+      .setFontWeight('bold')
+      .setBackground('#E2EDE4')
+      .setFontColor('#2E3A32')
+      .setHorizontalAlignment('center');
+  }
+  if (created) {
+    try { sh.setFrozenRows(1); } catch (ignore) {}
+    try {
+      sh.setColumnWidth(1, 92); sh.setColumnWidth(2, 210); sh.setColumnWidth(3, 96);
+      sh.setColumnWidth(4, 84); sh.setColumnWidth(5, 112); sh.setColumnWidth(6, 180); sh.setColumnWidth(7, 150);
+      sh.setColumnWidth(9, 104); sh.setColumnWidth(10, 112); sh.setColumnWidth(11, 112); sh.setColumnWidth(12, 56); sh.setColumnWidth(13, 104);
+    } catch (ignore) {}
+    try {
+      sh.getRange(2, COL_AMOUNT, DATA_ROWS, 1).setNumberFormat('#,##0');
+    } catch (ignore) {}
+  }
+  // A열(날짜)은 글자 그대로 ('1228'·'0102') — 숫자로 바뀌지 않게 텍스트 서식
+  try {
+    var fmtA = sh.getRange(2, COL_DATE).getNumberFormat();
+    if (created || fmtA !== '@') sh.getRange(2, COL_DATE, DATA_ROWS, 1).setNumberFormat('@');
+  } catch (ignore) {}
+
+  // 통화·구분 드롭다운 (이미 있으면 다시 쓰지 않는다)
+  try {
+    var dvCur = sh.getRange(2, COL_CUR).getDataValidation();
+    if (created || !dvCur || !dvCur.getCriteriaType || String(dvCur.getCriteriaType()) !== 'VALUE_IN_LIST') {
+      var ruleCur = SpreadsheetApp.newDataValidation()
+        .requireValueInList(CURRENCY_LIST, true)
+        .setAllowInvalid(true)
+        .setHelpText('통화를 고르세요 (기본 JPY)')
+        .build();
+      sh.getRange(2, COL_CUR, DATA_ROWS, 1).setDataValidation(ruleCur);
+    }
+    var dvBud = sh.getRange(2, COL_BUDGET).getDataValidation();
+    if (created || !dvBud || !dvBud.getCriteriaType || String(dvBud.getCriteriaType()) !== 'VALUE_IN_LIST') {
+      var ruleBud = SpreadsheetApp.newDataValidation()
+        .requireValueInList(BUDGET_LIST, true)
+        .setAllowInvalid(true)
+        .setHelpText('구분을 고르세요 (기본 가족 경비)')
+        .build();
+      sh.getRange(2, COL_BUDGET, DATA_ROWS, 1).setDataValidation(ruleBud);
+    }
+  } catch (ignore) {}
+}
+
+/* ------------------------------------------------ 합계 요약 (I~L열) + 날짜 정규화 보조열 (M열) */
+function normalizeMmddFormula(row) {
+  var a = 'A' + row;
+  var parts = 'SPLIT(REGEXREPLACE(TRIM(' + a + '),"[^0-9]+","/"),"/")';
+  return '=IF(TRIM(' + a + ')="","",' +
+    'IF(ISNUMBER(' + a + '),IF(' + a + '>=10000,TEXT(' + a + ',"mmdd"),TEXT(' + a + ',"0000")),' +
+    'IF(REGEXMATCH(TRIM(' + a + '),"^[0-9]+$"),TEXT(VALUE(TRIM(' + a + ')),"0000"),' +
+    'IF(COUNT(' + parts + ')>=3,' +
+    'TEXT(VALUE(INDEX(' + parts + ',1,2)),"00")&TEXT(VALUE(INDEX(' + parts + ',1,3)),"00"),' +
+    'TEXT(VALUE(INDEX(' + parts + ',1,1)),"00")&TEXT(VALUE(INDEX(' + parts + ',1,2)),"00")))))';
+}
+
+function ensureHelperColumn(sh) {
+  // M1 제목 · M2~M(DATA_ROWS+1) 날짜 정규화 수식 · M열 숨김
+  try {
+    if (String(sh.getRange('M1').getValue() || '').trim() === '') {
+      sh.getRange('M1').setValue('날짜키(자동)').setFontColor('#8A9C8F').setFontSize(9);
+    }
+    var f2 = sh.getRange('M2').getFormula();
+    if (!f2) {
+      var formulas = [];
+      for (var r = 2; r <= DATA_ROWS + 1; r++) formulas.push([normalizeMmddFormula(r)]);
+      sh.getRange(2, 13, DATA_ROWS, 1).setFormulas(formulas);
+      sh.getRange(2, 13, DATA_ROWS, 1).setFontColor('#B5C4B8').setFontSize(9);
+    }
+    if (!sh.isColumnHidden(13)) {
+      try { sh.hideColumns(13); } catch (ignore) {}
+    }
+  } catch (ignore) {}
+}
+
+function ensureSummary(sh, title, days) {
+  var totalTitle = '📊 ' + (title || '우리 여행') + ' · 경비 합계 (자동)';
+  var rows = [];
+  function push(a, b, c, d) { rows.push([a, b, c, d]); }
+  push(totalTitle, '', '', '');
+  push('구분', 'JPY (¥)', 'KRW (₩)', '건수');
+  push('전체', '=SUMIF($D$2:$D,"<>KRW",$C$2:$C)', '=SUMIF($D$2:$D,"KRW",$C$2:$C)', '=COUNTIF($B$2:$B,"<>")');
+  push('가족 경비', '=J3-J5', '=K3-K5', '=L3-L5');
+  push('아이 용돈', '=SUMIFS($C$2:$C,$D$2:$D,"<>KRW",$E$2:$E,"아이 용돈")', '=SUMIFS($C$2:$C,$D$2:$D,"KRW",$E$2:$E,"아이 용돈")', '=COUNTIFS($B$2:$B,"<>",$E$2:$E,"아이 용돈")');
+  push('', '', '', '');
+  push('📅 날짜별 지출 (mmdd)', '', '', '');
+  push('날짜', 'JPY (¥)', 'KRW (₩)', '건수');
+  var firstDateRow = 9;
+  var list = days || [];
+  list.forEach(function (mm) {
+    var r = rows.length + 1;
+    push(mm, '=SUMIFS($C$2:$C,$M$2:$M,$I' + r + ',$D$2:$D,"<>KRW")', '=SUMIFS($C$2:$C,$M$2:$M,$I' + r + ',$D$2:$D,"KRW")', '=COUNTIF($M$2:$M,$I' + r + ')');
+  });
+  var lastDateRow = firstDateRow + list.length - 1;
+  if (list.length) {
+    push('기간 외', '=ROUND($J$3-SUM($J$' + firstDateRow + ':$J$' + lastDateRow + '),2)', '=ROUND($K$3-SUM($K$' + firstDateRow + ':$K$' + lastDateRow + '),2)', '=MAX(0,$L$3-SUM($L$' + firstDateRow + ':$L$' + lastDateRow + '))');
+  } else {
+    push('날짜 없음', '', '', '');
+  }
+  var lastRow = rows.length;
+  var curFormulas = sh.getRange(1, 9, lastRow, 4).getFormulas();
+  var curValues = sh.getRange(1, 9, lastRow, 4).getValues();
+  var same = true;
+  for (var r = 0; r < rows.length && same; r++) {
+    for (var c = 0; c < 4; c++) {
+      var want = rows[r][c];
+      var cur = curFormulas[r][c] || curValues[r][c];
+      if (String(want).charAt(0) === '=') {
+        if (String(curFormulas[r][c] || '') !== String(want)) { same = false; break; }
+      } else {
+        if (String(cur == null ? '' : cur) !== String(want == null ? '' : want)) { same = false; break; }
+      }
+    }
+  }
+  if (!same) {
+    // 날짜 칸(I열)은 글자 그대로 ('1228' · '0102') — 숫자로 바뀌지 않게 먼저 텍스트 서식으로
+    if (list.length) {
+      sh.getRange(firstDateRow, 9, list.length, 1).setNumberFormat('@');
+    }
+    // 범위 안의 글자·숫자 칸을 먼저 setValues 로 (수식 칸은 빈칸), 이어서 수식 칸을 setFormula 로
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      out.push(rows[i].map(function (v) {
+        return (typeof v === 'string' && v.charAt(0) === '=') ? '' : v;
+      }));
+    }
+    sh.getRange(1, 9, lastRow, 4).setValues(out);
+    for (var rr = 0; rr < rows.length; rr++) {
+      for (var cc = 0; cc < 4; cc++) {
+        var v = rows[rr][cc];
+        if (typeof v === 'string' && v.charAt(0) === '=') {
+          sh.getRange(1 + rr, 9 + cc).setFormula(v);
+        }
+      }
+    }
+    sh.getRange(2, 9, 4, 4).setFontWeight('bold');
+    sh.getRange(1, 9, 1, 4).setFontWeight('bold').setBackground('#E2EDE4');
+    sh.getRange(7, 9, 1, 4).setFontWeight('bold').setBackground('#F4F9F2');
+    sh.getRange(8, 9, 1, 4).setFontWeight('bold');
+    sh.getRange(3, 10, 3, 2).setNumberFormat('#,##0');
+    if (list.length) sh.getRange(firstDateRow, 10, list.length + 1, 2).setNumberFormat('#,##0');
+    // 제목 줄 병합
+    try { if (!sh.getRange('I1').isPartOfMerge()) sh.getRange('I1:L1').merge(); } catch (ignore) {}
+    try { if (!sh.getRange('I7').isPartOfMerge()) sh.getRange('I7:L7').merge(); } catch (ignore) {}
+    // 여행 기간이 짧아져 줄이 줄었을 때 예전 아래쪽 요약 줄이 남지 않게 비운다
+    try { sh.getRange(lastRow + 1, 9, 60, 4).clearContent(); } catch (ignore) {}
+  }
+  ensureHelperColumn(sh);
+}
+
+function dataLastRow(sh) {
+  var last = sh.getLastRow();
+  if (last < 2) return 1;
+  var vals = sh.getRange(2, 1, last - 1, 7).getValues();
+  for (var i = vals.length - 1; i >= 0; i--) {
+    for (var c = 0; c < 7; c++) {
+      var v = vals[i][c];
+      if (v !== '' && v !== null && v !== undefined) return i + 2;
+    }
+  }
+  return 1;
+}
+
+function readSheetRows(sh) {
+  var last = dataLastRow(sh);
+  if (last < 2) return { rows: [], idWrites: [] };
+  var vals = sh.getRange(2, 1, last - 1, 7).getValues();
+  var out = [];
+  var idWrites = [];
+  for (var i = 0; i < vals.length; i++) {
+    var row = vals[i];
+    var a = row[0], b = row[1], c = row[2], d = row[3], e = row[4], f = row[5], g = row[6];
+    if (String(a === null ? '' : a).trim() === '' && String(b === null ? '' : b).trim() === '' && (c === '' || c === null) && String(f === null ? '' : f).trim() === '' && String(g === null ? '' : g).trim() === '') continue;
+    var mmdd = mmddFromCell(a);
+    var name = String(b == null ? '' : b).trim();
+    var amount = toNumber(c);
+    if (!name && !mmdd && !amount) continue;
+    if (!name) name = '경비';
+    var curRaw = String(d == null ? '' : d).trim().toUpperCase();
+    var cur = (curRaw === 'KRW' || curRaw === 'JPY') ? curRaw : 'JPY'; // 비워 두면 JPY
+    var budget = String(e == null ? '' : e).trim() === '아이 용돈' ? '아이 용돈' : '가족 경비'; // 비워 두면 가족 경비
+    var memo = String(f == null ? '' : f).trim();
+    var id = String(g == null ? '' : g).trim();
+    if (!id) {
+      id = newExpenseId();
+      idWrites.push({ row: i + 2, id: id });
+    }
+    out.push({ row: i + 2, date: mmdd, name: name, amount: amount, cur: cur, budget: budget, memo: memo, id: id });
+  }
+  return { rows: out, idWrites: idWrites };
+}
+
+/* ------------------------------------------------ GET sheet_pull : 시트 → 앱 */
+function apiSheetPull(p) {
+  var ss = resolveSpreadsheet(p.sheetId);
+  if (!ss) return { ok: false, error: 'no_sheet' };
+  var tab = sanitizeTabName(p.tab || '후쿠오카');
+  var info = ensureSheetTab(ss, tab);
+  var sh = info.sheet;
+  var days = isoDaysToMmddList(p.days);
+  ensureSummary(sh, String(p.title || ''), days);
+  var read = readSheetRows(sh);
+  // ID 가 비어 있던 행(신랑이 직접 추가한 행)에 ID 를 채워 넣는다
+  read.idWrites.forEach(function (w) {
+    var cell = sh.getRange(w.row, COL_ID);
+    cell.setNumberFormat('@');
+    cell.setValue(w.id);
+  });
+  return { ok: true, tab: tab, created: info.created, empty: read.rows.length === 0, rows: read.rows };
+}
+
+/* ------------------------------------------------ POST sheet_push : 앱 → 시트 (추가·수정·삭제) */
+function apiSheetPush(body) {
+  var ss = resolveSpreadsheet(body.sheetId);
+  if (!ss) return { ok: false, error: 'no_sheet' };
+  var tab = sanitizeTabName(body.tab || '후쿠오카');
+  var info = ensureSheetTab(ss, tab);
+  var sh = info.sheet;
+  var days = isoDaysToMmddList(body.days);
+  ensureSummary(sh, String(body.title || ''), days);
+
+  var deletes = Array.isArray(body.deletes) ? body.deletes.map(function (x) { return String(x || '').trim(); }).filter(String) : [];
+  var deleted = [];
+  if (deletes.length) {
+    var lastD = dataLastRow(sh);
+    if (lastD >= 2) {
+      var gVals = sh.getRange(2, COL_ID, lastD - 1, 1).getValues();
+      var rowsToDelete = [];
+      for (var i = 0; i < gVals.length; i++) {
+        var gid = String(gVals[i][0] || '').trim();
+        if (gid && deletes.indexOf(gid) >= 0) rowsToDelete.push(i + 2);
+      }
+      rowsToDelete.sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
+      deleted = deletes.slice();
+    } else {
+      deleted = deletes.slice();
+    }
+  }
+
+  var rows = Array.isArray(body.rows) ? body.rows : [];
+  var applied = [];
+  var appended = 0, updated = 0;
+  if (rows.length) {
+    var last = dataLastRow(sh);
+    var idRow = {};
+    if (last >= 2) {
+      var ids = sh.getRange(2, COL_ID, last - 1, 1).getValues();
+      for (var k = 0; k < ids.length; k++) {
+        var key = String(ids[k][0] || '').trim();
+        if (key && !idRow[key]) idRow[key] = k + 2;
+      }
+    }
+    var nextRow = last + 1;
+    if (nextRow < 2) nextRow = 2;
+    rows.forEach(function (row) {
+      var id = String(row.id || '').trim();
+      if (!id) return;
+      var mmdd = mmddFromCell(row.date);
+      // 앱이 보내는 mmdd 는 '1228' 같은 4자리 문자열
+      if (!mmdd) mmdd = String(row.date || '').trim();
+      var name = String(row.name == null ? '' : row.name).trim() || '경비';
+      var amount = toNumber(row.amount);
+      var curRaw = String(row.cur == null ? '' : row.cur).trim().toUpperCase();
+      var cur = (curRaw === 'KRW' || curRaw === 'JPY') ? curRaw : 'JPY';
+      var budget = String(row.budget == null ? '' : row.budget).trim() === '아이 용돈' ? '아이 용돈' : '가족 경비';
+      var memo = String(row.memo == null ? '' : row.memo).trim();
+      var r = idRow[id];
+      if (r) {
+        var dateCell = sh.getRange(r, COL_DATE);
+        dateCell.setNumberFormat('@');
+        dateCell.setValue(mmdd);
+        sh.getRange(r, COL_NAME, 1, 5).setValues([[name, amount, cur, budget, memo]]);
+        updated++;
+      } else {
+        r = nextRow;
+        nextRow++;
+        var dc = sh.getRange(r, COL_DATE);
+        dc.setNumberFormat('@');
+        dc.setValue(mmdd);
+        sh.getRange(r, COL_NAME, 1, 5).setValues([[name, amount, cur, budget, memo]]);
+        var idCell = sh.getRange(r, COL_ID);
+        idCell.setNumberFormat('@');
+        idCell.setValue(id);
+        sh.getRange(r, COL_AMOUNT).setNumberFormat('#,##0');
+        idRow[id] = r;
+        appended++;
+      }
+      applied.push(id);
+    });
+  }
+  return { ok: true, tab: tab, applied: applied, deleted: deleted, appended: appended, updated: updated };
+}

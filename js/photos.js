@@ -223,6 +223,10 @@
   async function preload(trip) {
     if (!trip) return;
     const ids = Object.keys(trip.photos || {});
+    // v1.2.0 — 종이 여행일지·그림 사진 썸네일도 함께 읽어 둔다
+    Object.keys(trip.diaryPhotos || {}).forEach((day) => {
+      (trip.diaryPhotos[day] || []).forEach((p) => { if (p && p.id && ids.indexOf(p.id) < 0) ids.push(p.id); });
+    });
     for (let i = 0; i < ids.length; i++) await getThumb(ids[i]);
     const caps = (trip.shopping || []).map((s) => s.captureId).filter(Boolean);
     for (let i = 0; i < caps.length; i++) await getCapture(caps[i]);
@@ -319,12 +323,62 @@
     }
   }
 
+  /* ------------------------------------------------ v1.2.0 종이 여행일지·그림 사진
+     · 카메라·갤러리 사진을 900px 이하 JPEG(0.8)로 가볍게 줄여 IndexedDB 에만 둔다
+     · 드라이브가 연결돼 있으면 원본만 내 드라이브에도 백업한다 (다른 사진과 같은 규칙) */
+  async function addDiaryPhotos(trip, day, files) {
+    const result = { added: 0, uploaded: 0, failed: 0, errors: [], items: [] };
+    const list = Array.from(files || []);
+    for (let i = 0; i < list.length; i++) {
+      const file = list[i];
+      try {
+        const thumb = await makeThumb(file, 900, 0.8);
+        const photoId = FT.Store.uid('dp');
+        await putThumb(photoId, thumb.dataUrl, trip.id);
+        const meta = {
+          id: photoId, w: thumb.w, h: thumb.h, kb: thumb.kb, createdAt: Date.now(),
+          driveFileId: null, driveName: '', origKb: Math.round((file.size || 0) / 1024), name: file.name || 'diary.jpg'
+        };
+        FT.Store.addDiaryPhotoMeta(trip, day, meta);
+        result.added++;
+        result.items.push(meta);
+        if (FT.Sync.isConfigured()) {
+          try {
+            const up = await uploadOriginal(trip, day, photoId, file);
+            if (up.ok && up.fileId) {
+              FT.Store.updateDiaryPhotoMeta(trip, day, photoId, { driveFileId: up.fileId, driveName: up.name, origKb: up.kb });
+              result.uploaded++;
+            }
+          } catch (e) {
+            result.failed++;
+            result.errors.push(e.message || String(e));
+          }
+        }
+      } catch (e) {
+        result.failed++;
+        result.errors.push(e.message || String(e));
+      }
+    }
+    return result;
+  }
+
+  async function deleteDiaryPhoto(trip, day, photoId) {
+    const photo = FT.Store.removeDiaryPhotoMeta(trip, day, photoId);
+    thumbCache.delete(photoId);
+    await idbDel('thumbs', photoId);
+    if (photo && photo.driveFileId && FT.Sync.isConfigured()) {
+      try { await FT.Sync.postJson({ action: 'photo_delete', fileId: photo.driveFileId }, 15000); } catch (e) { /* 원본 정리는 다음에 */ }
+    }
+    return photo;
+  }
+
   FT.Photos = {
     makeThumb: makeThumb, fileToDataUrl: fileToDataUrl, kbOfDataUrl: kbOfDataUrl,
     peekThumb: peekThumb, peekCapture: peekCapture,
     putThumb: putThumb, getThumb: getThumb, putCapture: putCapture, getCapture: getCapture,
     deleteCapture: deleteCapture, preload: preload, purgeTrip: purgeTrip,
     addPhotosToItem: addPhotosToItem, uploadOriginal: uploadOriginal, getOriginalUrl: getOriginalUrl,
-    deletePhoto: deletePhoto, releaseUrl: releaseUrl, releaseAll: releaseAll, openUrlCount: openUrlCount
+    deletePhoto: deletePhoto, addDiaryPhotos: addDiaryPhotos, deleteDiaryPhoto: deleteDiaryPhoto,
+    releaseUrl: releaseUrl, releaseAll: releaseAll, openUrlCount: openUrlCount
   };
 })(window.FT = window.FT || {});

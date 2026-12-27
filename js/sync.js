@@ -33,8 +33,10 @@
   function errText(data) {
     const code = data && data.error;
     if (code === 'unauthorized') return '가족 코드가 맞지 않아요 (Apps Script의 FAMILY_CODE 확인)';
-    if (code === 'unknown_action') return '웹 앱이 이 기능을 모릅니다 — 가족여행 Apps Script를 새로 배포해 주세요';
+    if (code === 'unknown_action') return '웹 앱이 이 기능을 모릅니다 — famtrip Apps Script를 새로 배포해 주세요';
     if (code === 'not_found') return '드라이브에 아직 저장된 기록이 없어요';
+    if (code === 'no_sheet') return '가계부 시트를 찾을 수 없어요 — 설정의 시트 주소나 배포 위치를 확인해 주세요';
+    if (code === 'no_sheet_permission') return '가계부 시트에 접근할 수 없어요 — 시트를 연 상태에서 스크립트를 배포해 주세요';
     return '드라이브 오류' + (code ? ' — ' + code : '');
   }
 

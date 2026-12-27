@@ -94,14 +94,65 @@
     }
     const label = (t.dayLabels && t.dayLabels[day]) || S.dayLabel(t, day) || '';
     const diaryText = (t.diaries && t.diaries[day]) || '';
+    /* v1.2.0 — 종이에 쓰고 그린 일기·그림 사진 첨부 */
+    const diaryPhotoStrip = (FT.Adult && FT.Adult.diaryPhotoStripHTML) ? FT.Adult.diaryPhotoStripHTML(t, day, 'kid') : '';
     const diary = '<aside class="diary" aria-label="오늘의 생각">' +
       '<div class="diary-head"><div class="d-title">📝 오늘의 생각</div><div class="d-date">' + S.dateWithWeek(day) + (label ? ' · ' + esc(label) : '') + '</div></div>' +
-      '<div class="diary-paper"><textarea class="diary-input" id="diaryInput" placeholder="오늘은 어땠어요? 여기에 적어 보세요!" spellcheck="false">' + esc(diaryText) + '</textarea></div>' +
+      '<div class="diary-paper"><textarea class="diary-input" id="diaryInput" data-day="' + day + '" placeholder="오늘은 어땠어요? 여기에 적어 보세요!" spellcheck="false">' + esc(diaryText) + '</textarea></div>' +
+      diaryPhotoStrip +
       '<div class="diary-foot"><span class="saved" id="diarySaved">✓ 저장됐어요</span><span class="d-hint">눌러서 고쳐 쓸 수 있어요</span></div>' +
       '</aside>';
     return '<div class="kid-body">' +
       '<div class="' + (many ? 'date-strip many' : 'date-strip') + '" role="tablist" aria-label="날짜">' + chips + '</div>' +
       '<div class="kid-main">' + main + diary + '</div></div>';
+  }
+
+  /* ========================================================== 내 용돈 탭 (v1.2.0)
+     가족 경비는 숨기고, 아이 용돈으로 산 것만 모아 보여 준다 */
+  function allowIcon(cat) {
+    const map = { '식비': '🍙', '교통': '🚃', '숙소': '🏨', '입장료': '🎟️', '쇼핑': '🛍️', '기타': '🧾' };
+    return map[cat] || '🪙';
+  }
+  function allowanceBody(t) {
+    const kidList = S.expensesByBudget(t, 'kid');
+    const totals = S.totalsByCur(t, kidList);
+    const totalHTML = totals.length
+      ? totals.map((x) => '<span class="at-amt"><i>' + esc(S.curSym(x.cur)) + '</i>' + S.fmtNum(x.total) + '<em>' + esc(S.curName(x.cur)) + ' ' + x.count + '개</em></span>').join('')
+      : '<span class="at-amt zero"><i>₩</i>0</span>';
+    const dayOrder = (t.days || []).slice();
+    const extraDates = Array.from(new Set(kidList.map((e) => e.date).filter((d) => dayOrder.indexOf(d) < 0))).sort();
+    const allDates = dayOrder.concat(extraDates);
+    const groups = allDates.map((d) => ({ d: d, items: kidList.filter((e) => e.date === d) })).filter((g) => g.items.length);
+    const daySum = S.totalsByDate(t, kidList);
+    const sumMap = {};
+    daySum.forEach((g) => { sumMap[g.date] = g.totals; });
+    const groupsHTML = groups.map((g) => {
+      const tot = sumMap[g.d] || [];
+      const rows = g.items.map((e) => '<li class="arow">' +
+        '<span class="aico">' + allowIcon(e.cat) + '</span>' +
+        '<span class="atxt"><b>' + esc(e.name) + '</b>' + (e.memo ? '<small>' + esc(e.memo) + '</small>' : '') + '</span>' +
+        '<span class="aamt">' + esc(S.money(e.cur, e.amount)) + '</span></li>').join('');
+      const sumTxt = tot.map((x) => S.money(x.cur, x.total)).join(' · ');
+      return '<section class="agroup">' +
+        '<div class="ag-head"><span class="ag-date">' + S.dateWithWeek(g.d) + '</span><span class="ag-sum">' + esc(sumTxt) + ' · ' + g.items.length + '개</span></div>' +
+        '<ul class="alist">' + rows + '</ul></section>';
+    }).join('');
+    const listHTML = groups.length
+      ? '<div class="ag-wrap">' + groupsHTML + '</div>'
+      : '<div class="allow-empty"><div class="ae-ico">🪙</div><b>아직 내 용돈으로 산 게 없어요</b><span>어른이 「아이 용돈」으로 산 걸 적어 주면 여기에 모여요!</span></div>';
+    return '<div class="allow-body">' +
+      '<aside class="allow-side">' +
+        '<div class="allow-total"><span class="at-ico">💰</span><div class="at-main"><div class="at-title">내 용돈으로 산 것</div>' +
+          '<div class="at-sums">' + totalHTML + '</div>' +
+          '<div class="at-cnt">모두 ' + kidList.length + '개</div></div></div>' +
+        '<div class="allow-note"><span>🙈</span><div><b>가족 경비는 여기 안 보여요!</b><p>내가 용돈으로 산 것만 모았어요</p></div></div>' +
+        '<div class="allow-next"><span>다음엔 뭐 살까? 아껴 써 보자!</span><span class="pen">🪙</span></div>' +
+      '</aside>' +
+      '<section class="allow-list" aria-label="내 용돈 사용내역">' +
+        '<div class="al-top"><h2>💰 내 용돈 사용내역</h2><p>루카가 용돈으로 산 것만 모았어요</p></div>' +
+        listHTML +
+      '</section>' +
+      '</div>';
   }
 
   /* ========================================================== 추억 지도 탭 */
@@ -248,17 +299,18 @@
   /* ========================================================== afterRender */
   function afterRender(t) {
     if (ui().kidTab === 'map') { applyMapClasses(t); return; }
+    if (ui().kidTab === 'allowance') return;
     const ta = document.getElementById('diaryInput');
     if (!ta) return;
     const saved = document.getElementById('diarySaved');
-    const day = ui().day;
+    const day = ta.getAttribute('data-day') || ui().day;
     let timer = null;
     ta.addEventListener('input', () => {
+      t.diaries = t.diaries || {};
+      t.diaries[day] = ta.value;
       if (saved) { saved.classList.add('off'); saved.textContent = '저장 중…'; }
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        t.diaries = t.diaries || {};
-        t.diaries[day] = ta.value;
         S.saveQuiet();
         if (saved) { saved.classList.remove('off'); saved.textContent = '✓ 저장됐어요'; }
       }, 450);
@@ -270,6 +322,7 @@
     'kid-tab': function (el) {
       ui().kidTab = el.getAttribute('data-tab');
       FT.App.render();
+      if (ui().kidTab === 'allowance' && FT.Sheet && FT.Sheet.syncSoon) FT.Sheet.syncSoon(150);
     },
     'kid-day': function (el) {
       ui().day = el.getAttribute('data-date');
@@ -410,7 +463,7 @@
 
   FT.Kid = {
     svgs: { world: '', lens: '', korea: '' },
-    schedBody: schedBody, mapBody: mapBody, afterRender: afterRender,
+    schedBody: schedBody, mapBody: mapBody, allowanceBody: allowanceBody, afterRender: afterRender,
     applyMapClasses: applyMapClasses,
     worldPct: worldPct, lensPct: lensPct, koreaPct: koreaPct
   };
