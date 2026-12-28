@@ -135,7 +135,13 @@
         '2027-01-05': '드디어 도쿄에 왔어요!\n비행기를 타서 너무 신났어요.\n호텔에서 창밖을 보니 바다가 보여요!',
         '2027-01-06': '오늘은 디즈니랜드에 갔어요!\n미키를 만나서 너무 신났어요!\n퍼레이드에 불꽃놀이도 최고!\n내일은 또 뭐 하지?'
       },
+      diaryPhotos: {},
       itinerary: itinerary, photos: photos,
+      /* v1.3.0 — 기간별 숙소 (기간이 겹치지 않게 두 곳) */
+      stays: [
+        { id: 'st-demo-1', name: '호텔 체크인 (Kaigan)', checkIn: '2027-01-05', checkOut: '2027-01-09', place: '미나토구 카이간 3-3-18', memo: '조식 포함 · 바다 보이는 방', mapUrl: '' },
+        { id: 'st-demo-2', name: '아사쿠사 료칸', checkIn: '2027-01-09', checkOut: '2027-01-12', place: '아사쿠사 센소지 근처', memo: '온천 · 조식 포함', mapUrl: '' }
+      ],
       expenses: expenses, expenseCats: ['식비', '교통', '숙소', '입장료', '쇼핑'], rates: [],
       packing: packing, packingCats: ['아이 옷', '어른', '세면/약'],
       shopping: shopping, stores: ['돈키호테', '포켓몬센터', '디즈니스토어'],

@@ -266,6 +266,17 @@
     t.packingCats = (Array.isArray(t.packingCats) && t.packingCats.length) ? t.packingCats : ['아이 옷', '어른', '세면/약'];
     t.shopping = Array.isArray(t.shopping) ? t.shopping : [];
     t.stores = (Array.isArray(t.stores) && t.stores.length) ? t.stores : (t.kind === 'domestic' ? ['편의점', '기념품가게', '마트'] : ['돈키호테', '포켓몬센터', '디즈니스토어']);
+    // v1.3.0 — 기간별 숙소: [{ id, name, checkIn, checkOut, place, mapUrl, memo }]
+    t.stays = Array.isArray(t.stays) ? t.stays.filter((s) => s && typeof s === 'object').map((s) => {
+      let checkIn = parseIso(s.checkIn) ? s.checkIn : (parseIso(s.from) ? s.from : (t.start || todayIso()));
+      let checkOut = parseIso(s.checkOut) ? s.checkOut : (parseIso(s.to) ? s.to : checkIn);
+      if (daysBetween(checkIn, checkOut) < 0) { const x = checkIn; checkIn = checkOut; checkOut = x; }
+      return {
+        id: s.id || uid('st'), name: String(s.name || '').trim() || '숙소',
+        checkIn: checkIn, checkOut: checkOut,
+        place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim()
+      };
+    }) : [];
     t.visits = t.visits && typeof t.visits === 'object' ? t.visits : { countries: [], regions: [] };
     t.visits.countries = Array.isArray(t.visits.countries) ? t.visits.countries : [];
     t.visits.regions = Array.isArray(t.visits.regions) ? t.visits.regions : [];
@@ -297,13 +308,13 @@
     getSettings();
     return state();
   }
-  function state() { return active === 'demo' ? (demo || (demo = FT.Demo ? FT.Demo.state() : blankState())) : real; }
+  function state() { return active === 'demo' ? (demo || (demo = ensureState(FT.Demo ? FT.Demo.state() : blankState()))) : real; }
   function isDemo() { return active === 'demo'; }
   function realState() { return real; }
   function demoState() { return demo; }
   function setActive(name) {
     active = name === 'demo' ? 'demo' : 'real';
-    if (active === 'demo' && !demo) demo = FT.Demo ? FT.Demo.state() : blankState();
+    if (active === 'demo' && !demo) demo = ensureState(FT.Demo ? FT.Demo.state() : blankState());
     emit('active');
   }
   function clearDemo() {
@@ -326,8 +337,11 @@
   function saveQuiet() {
     persistActive();
   }
-  function subscribe(fn) { listeners.push(fn); }
-  function emit(reason) { listeners.forEach((fn) => { try { fn(reason); } catch (e) { console.error(e); } }); }
+  function subscribe(fn) {
+    listeners.push(fn);
+    return function unsubscribe() { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
+  }
+  function emit(reason) { listeners.slice().forEach((fn) => { try { fn(reason); } catch (e) { console.error(e); } }); }
 
   /* ---------------------------------------------------------- trips */
   function getTrip(id) { return state().trips.find((t) => t.id === id) || null; }
@@ -482,6 +496,97 @@
     if (v) trip.dayLabels[date] = v; else delete trip.dayLabels[date];
     trip.updatedAt = Date.now();
     save('day');
+  }
+
+  /* v1.3.0 — 하루 통째 ⇄ 날 바꾸기: 일정 · 날짜 태그 · 그날 여행일지 · 일지 사진을 서로 맞바꾼다
+     (경비와 숙소는 날짜 그대로 둔다) */
+  function swapDays(trip, a, b) {
+    if (!trip || !a || !b || a === b) return false;
+    if (!Array.isArray(trip.days) || !trip.days.includes(a) || !trip.days.includes(b)) return false;
+    trip.itinerary.forEach((it) => {
+      if (it.date === a) it.date = b;
+      else if (it.date === b) it.date = a;
+    });
+    sortDay(trip, a);
+    sortDay(trip, b);
+    const swapKey = (obj, delEmpty) => {
+      obj = obj || {};
+      const hasA = Object.prototype.hasOwnProperty.call(obj, a);
+      const hasB = Object.prototype.hasOwnProperty.call(obj, b);
+      const va = obj[a], vb = obj[b];
+      if (hasB) obj[a] = vb; else delete obj[a];
+      if (hasA) obj[b] = va; else delete obj[b];
+      if (delEmpty && obj[a] && Array.isArray(obj[a]) && !obj[a].length) delete obj[a];
+      if (delEmpty && obj[b] && Array.isArray(obj[b]) && !obj[b].length) delete obj[b];
+      return obj;
+    };
+    trip.dayLabels = swapKey(trip.dayLabels || {});
+    trip.diaries = swapKey(trip.diaries || {});
+    trip.diaryPhotos = swapKey(trip.diaryPhotos || {}, true);
+    trip.updatedAt = Date.now();
+    save('swap');
+    return true;
+  }
+
+  /* ---------------------------------------------------------- v1.3.0 기간별 숙소 */
+  function stayMapLink(stay) {
+    const u = String((stay && stay.mapUrl) || '').trim();
+    if (/^https?:\/\//i.test(u)) return u;
+    return mapsSearchLink([(stay && stay.name) || '', (stay && stay.place) || '', u && !/^https?:/i.test(u) ? u : ''].filter(Boolean).join(' '));
+  }
+  /** 이 날(date)에 묵는 숙소 — 체크인일 ~ 체크아웃일까지 보여 준다 */
+  function staysForDay(trip, date) {
+    if (!trip || !Array.isArray(trip.stays)) return [];
+    return trip.stays.filter((s) => s && s.checkIn <= date && date <= s.checkOut)
+      .sort((x, y) => (x.checkIn < y.checkIn ? -1 : x.checkIn > y.checkIn ? 1 : 0));
+  }
+  function staysAll(trip) {
+    if (!trip || !Array.isArray(trip.stays)) return [];
+    return trip.stays.slice().sort((x, y) => (x.checkIn < y.checkIn ? -1 : x.checkIn > y.checkIn ? 1 : 0));
+  }
+  function stayRangeText(stay) {
+    if (!stay) return '';
+    const nights = Math.max(0, daysBetween(stay.checkIn, stay.checkOut));
+    const tail = nights === 0 ? '당일' : nights + '박';
+    return shortDate(stay.checkIn) + '(' + weekdayOf(stay.checkIn) + ') ~ ' + shortDate(stay.checkOut) + '(' + weekdayOf(stay.checkOut) + ') · ' + tail;
+  }
+  function addStay(trip, s) {
+    if (!trip) return null;
+    const name = String((s && s.name) || '').trim();
+    if (!name) return null;
+    let checkIn = parseIso(s.checkIn) ? s.checkIn : ((trip.days && trip.days[0]) || todayIso());
+    let checkOut = parseIso(s.checkOut) ? s.checkOut : checkIn;
+    if (daysBetween(checkIn, checkOut) < 0) { const x = checkIn; checkIn = checkOut; checkOut = x; }
+    const item = {
+      id: uid('st'), name: name, checkIn: checkIn, checkOut: checkOut,
+      place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim()
+    };
+    trip.stays = Array.isArray(trip.stays) ? trip.stays : [];
+    trip.stays.push(item);
+    trip.updatedAt = Date.now();
+    save('stay');
+    return item;
+  }
+  function updateStay(trip, id, patch) {
+    const it = trip && Array.isArray(trip.stays) ? trip.stays.find((x) => x.id === id) : null;
+    if (!it) return null;
+    Object.assign(it, patch || {});
+    if (patch && patch.name != null) it.name = String(it.name || '').trim() || it.name;
+    if (patch && patch.place != null) it.place = String(it.place || '').trim();
+    if (patch && patch.mapUrl != null) it.mapUrl = String(it.mapUrl || '').trim();
+    if (patch && patch.memo != null) it.memo = String(it.memo || '').trim();
+    if (it.checkIn && it.checkOut && daysBetween(it.checkIn, it.checkOut) < 0) { const x = it.checkIn; it.checkIn = it.checkOut; it.checkOut = x; }
+    trip.updatedAt = Date.now();
+    save('stay');
+    return it;
+  }
+  function deleteStay(trip, id) {
+    const i = trip && Array.isArray(trip.stays) ? trip.stays.findIndex((x) => x.id === id) : -1;
+    if (i < 0) return null;
+    const [removed] = trip.stays.splice(i, 1);
+    trip.updatedAt = Date.now();
+    save('stay');
+    return removed;
   }
 
   /* ---------------------------------------------------------- expenses */
@@ -881,7 +986,9 @@
     sortDay: sortDay, dayItems: dayItems, addItinerary: addItinerary, updateItineraryItem: updateItineraryItem,
     deleteItineraryItem: deleteItineraryItem, moveItineraryItem: moveItineraryItem,
     mapLinkFor: mapLinkFor, mapsSearchLink: mapsSearchLink,
-    dayLabel: dayLabel, setDayLabel: setDayLabel,
+    dayLabel: dayLabel, setDayLabel: setDayLabel, swapDays: swapDays,
+    stayMapLink: stayMapLink, staysForDay: staysForDay, staysAll: staysAll, stayRangeText: stayRangeText,
+    addStay: addStay, updateStay: updateStay, deleteStay: deleteStay,
     addExpense: addExpense, updateExpense: updateExpense, deleteExpense: deleteExpense,
     totalsByCur: totalsByCur, catTotals: catTotals, totalsText: totalsText, totalsByDate: totalsByDate,
     addRate: addRate, updateRate: updateRate, deleteRate: deleteRate,

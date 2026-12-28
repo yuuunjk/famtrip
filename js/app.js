@@ -127,11 +127,19 @@
   const App = {
     ui: {
       tab: 'route', day: null, expCat: null, expScope: 'all', packCat: null, store: null,
-      kidTab: 'schedule', mapView: 'world', regionSel: 'JPN'
+      /* v1.3.0 — 경비 보기(분류별|날짜별) · 날짜 필터 */
+      expView: 'date', expDate: 'all',
+      kidTab: 'schedule', mapView: 'world', regionSel: 'JPN',
+      /* v1.3.0 — 아이 모드 꽉 찬 하루 카드 현재 위치 · 여행 목록 선택 여부 */
+      kidItemIdx: 0, kidTripPicked: false,
+      /* v1.3.0 — 추억 지도: 우리나라 행정구역 단위(prov|muni) · 자동/직접 선택 · 두 손가락 확대 상태 */
+      mapMode: 'prov', mapManual: false,
+      mapZoom: { world: { s: 1, x: 0, y: 0 }, korea: { s: 1, x: 0, y: 0 } }
     },
     ready: false
   };
   FT.App = App;
+  FT.VERSION = 'v1.3.0';
 
   function currentTrip() { return S.currentTrip(); }
 
@@ -145,11 +153,16 @@
     }
     if (!trip.expenseCats.includes(ui.expCat)) ui.expCat = trip.expenseCats[0];
     if (ui.expScope !== 'all' && ui.expScope !== 'family' && ui.expScope !== 'kid') ui.expScope = 'all';
+    if (ui.expView !== 'cat' && ui.expView !== 'date') ui.expView = 'date';
+    if (!ui.expDate) ui.expDate = 'all';
     if (!trip.packingCats.includes(ui.packCat)) ui.packCat = trip.packingCats[0];
     if (!trip.stores.includes(ui.store)) ui.store = trip.stores[0];
     if (ui.tab !== 'route' && ui.tab !== 'expense' && ui.tab !== 'packing' && ui.tab !== 'shopping') ui.tab = 'route';
     if (ui.kidTab !== 'schedule' && ui.kidTab !== 'map' && ui.kidTab !== 'allowance') ui.kidTab = 'schedule';
     if (ui.mapView !== 'world' && ui.mapView !== 'korea') ui.mapView = 'world';
+    if (ui.mapMode !== 'prov' && ui.mapMode !== 'muni') ui.mapMode = 'prov';
+    if (!ui.mapZoom || !ui.mapZoom.world || !ui.mapZoom.korea) ui.mapZoom = { world: { s: 1, x: 0, y: 0 }, korea: { s: 1, x: 0, y: 0 } };
+    if (typeof ui.kidItemIdx !== 'number' || ui.kidItemIdx < 0) ui.kidItemIdx = 0;
   }
 
   /* v1.0.1 — 사용자가 모드를 직접 고른 적이 없으면 기기 폭으로 첫 모드를 정한다:
@@ -232,7 +245,7 @@
 
   function kidShellHTML(trip) {
     if (!trip) {
-      return '<div class="pad"><header class="pad-head">' +
+      return '<div class="pad" data-kidtab="empty"><header class="pad-head">' +
         '<div class="pad-brand"><div class="logo">' + logoSvg(23) + '</div><div><div class="pad-brand-t">우리 가족 여행 기록</div><div class="pad-brand-s"><span class="kid-dot"></span>아이 모드 · 우리 아이 화면</div></div></div>' +
         '<div class="pad-tabs"></div>' +
         '<div class="pad-right"><button class="pad-mode" type="button" data-act="mode-adult">← 어른 모드로</button><button class="pad-gear" type="button" data-act="open-settings" aria-label="설정">⚙️</button></div>' +
@@ -240,12 +253,12 @@
         '<div class="kid-body"><div class="kid-empty" style="flex:1"><div class="wi" style="font-size:44px">🧳</div><b>아직 여행이 없어요</b><span>어른 모드에서 여행을 먼저 만들어 주세요.</span>' +
         '<button class="btn primary" type="button" data-act="mode-adult" style="max-width:260px;margin-top:6px">어른 모드로 가기</button></div></div></div>';
     }
-    return '<div class="pad">' +
+    return '<div class="pad" data-kidtab="' + esc(App.ui.kidTab) + '">' +
       '<header class="pad-head">' +
         '<div class="pad-brand"><div class="logo">' + logoSvg(23) + '</div>' +
           '<div><div class="pad-brand-t">우리 가족 여행 기록</div><div class="pad-brand-s"><span class="kid-dot"></span>아이 모드 · 우리 아이 화면' + (S.isDemo() ? ' · 예시' : '') + '</div></div></div>' +
         '<nav class="pad-tabs" aria-label="아이 모드 탭">' +
-          '<button class="pad-tab' + (App.ui.kidTab === 'schedule' ? ' on' : '') + '" type="button" data-act="kid-tab" data-tab="schedule"><span class="ti">📅</span>일정</button>' +
+          '<button class="pad-tab' + (App.ui.kidTab === 'schedule' ? ' on' : '') + '" type="button" data-act="kid-tab" data-tab="schedule"><span class="ti">✈️</span>여행</button>' +
           '<button class="pad-tab' + (App.ui.kidTab === 'map' ? ' on' : '') + '" type="button" data-act="kid-tab" data-tab="map"><span class="ti">🗺️</span>추억 지도</button>' +
           '<button class="pad-tab' + (App.ui.kidTab === 'allowance' ? ' on' : '') + '" type="button" data-act="kid-tab" data-tab="allowance"><span class="ti">💰</span>내 용돈</button>' +
         '</nav>' +
@@ -287,18 +300,20 @@
   /* ====================================================== init */
   async function init() {
     S.init();
-    // 지도 SVG 미리 받아 두기
+    // 지도 SVG 미리 받아 두기 (v1.3.0 — 대한민국 중심 세계지도 + 시·도 + 251개 시·군·구)
     try {
-      const [w, l, k] = await Promise.all([
-        fetch('assets/geo/world-shapes.svg').then((r) => r.text()),
-        fetch('assets/geo/lens-shapes.svg').then((r) => r.text()),
-        fetch('assets/geo/korea-shapes.svg').then((r) => r.text())
+      const [w, k, m] = await Promise.all([
+        fetch('assets/geo/world-pacific.svg').then((r) => r.text()),
+        fetch('assets/geo/korea-shapes.svg').then((r) => r.text()),
+        fetch('assets/geo/korea-muni.svg').then((r) => r.text())
       ]);
-      FT.Kid.svgs = { world: w, lens: l, korea: k };
+      FT.Kid.svgs = { world: w, korea: k, koreaMuni: m };
     } catch (e) {
-      FT.Kid.svgs = { world: '', lens: '', korea: '' };
+      FT.Kid.svgs = { world: '', korea: '', koreaMuni: '' };
       console.error(e);
     }
+    const trip0 = currentTrip();
+    if (mode() === 'kid' && !App.ui.kidTripPicked && trip0 && FT.Kid.autoPickTrip) FT.Kid.autoPickTrip();
     const trip = currentTrip();
     if (trip) { try { await FT.Photos.preload(trip); } catch (e) { /* 사진이 없어도 동작 */ } }
     App.ready = true;
@@ -356,6 +371,11 @@
 
   App.setMode = function (m) {
     S.setSettings({ mode: m === 'kid' ? 'kid' : 'adult', modeChosen: true });
+    if (m === 'kid') {
+      // v1.3.0 — 아이 모드 첫 화면: 진행 중 → 가장 가까운 예정 → 가장 직전 여행 순으로 여행을 골라 둔다
+      App.ui.kidTripPicked = false;
+      if (FT.Kid && FT.Kid.autoPickTrip) FT.Kid.autoPickTrip();
+    }
     render();
     window.scrollTo(0, 0);
   };
@@ -600,7 +620,8 @@
         '</div>' +
         '<div class="sheet-foot">' +
           '<button class="btn primary" type="button" id="btnSetSave">저장하고 닫기</button>' +
-        '</div>'
+        '</div>' +
+        '<p class="app-ver">🌿 famtrip ' + esc(FT.VERSION || 'v1.3.0') + ' · 세이지 그린 가족 여행 노트</p>'
     });
 
     const $ = (sel) => sh.body.querySelector(sel);
