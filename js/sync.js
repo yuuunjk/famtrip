@@ -2,9 +2,11 @@
    sync.js — 가족 공유용 구글 드라이브 텍스트 동기화 (Apps Script)
 
    · 같은 URL + 가족 코드를 넣은 가족 모두가 같은 기록을 본다
-   · 오직 사용자의 구글 드라이브(피클_가족여행_백업)와만 이야기한다
+   · 오직 사용자의 구글 드라이브(가족여행_백업)와만 이야기한다
    · 앱 설정(API 키·가족 코드)은 드라이브로 보내지 않는다
    · 연결이 없어도 앱은 localStorage 로 100% 동작한다
+   · v1.4.0-r2: Apps Script 콜드 스타트·느린 응답을 넉넉히 기다리도록 타임아웃 확대
+     (health 25초 · push/pull 35초) · 타임아웃(AbortError)은 영어 원문 대신 쉬운 안내로 바꿔 보여 준다
    ============================================================ */
 (function (FT) {
   'use strict';
@@ -54,9 +56,13 @@
     }
     return data;
   }
+  const TIMEOUT_TEXT = '서버 응답이 지연되고 있어요 · 잠시 후 다시 한 번 눌러 주세요';
   function niceError(e) {
     const m = (e && e.message) ? e.message : String(e);
+    const name = (e && e.name) || '';
     if (isOfflineError(e)) return '오프라인 저장됨 — 인터넷이 연결되면 다시 확인할 수 있어요';
+    /* AbortController 타임아웃(DOMException 'signal is aborted without reason')을 그대로 보여 주지 않는다 */
+    if (name === 'AbortError' || /AbortError|aborted|signal is aborted|The operation was aborted/i.test(m)) return TIMEOUT_TEXT;
     if (/Failed to fetch|NetworkError|Load failed|ERR_/i.test(m)) return '인터넷 연결과 웹 앱 주소를 확인해 주세요';
     return m;
   }
@@ -75,12 +81,14 @@
     const q = Object.assign({ code: c.code }, params || {});
     const qs = Object.keys(q).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(q[k])).join('&');
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs || 15000) : null;
+    let timedOut = false;
+    const timer = ctrl ? setTimeout(() => { timedOut = true; try { ctrl.abort(); } catch (e) { /* ignore */ } }, timeoutMs || 30000) : null;
     let res;
     try {
       res = await fetch(c.url + '?' + qs, { method: 'GET', cache: 'no-store', redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
     } catch (e) {
       if (timer) clearTimeout(timer);
+      if (timedOut) throw new Error(TIMEOUT_TEXT);
       throw new Error(niceError(e));
     }
     if (timer) clearTimeout(timer);
@@ -94,7 +102,8 @@
     if (!c.url || !c.code) throw new Error('설정(⚙️)에서 Apps Script 주소와 가족 코드를 먼저 넣어 주세요.');
     if (isOffline()) throw new Error('오프라인 저장됨 — 인터넷이 연결되면 다시 확인할 수 있어요');
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs || 20000) : null;
+    let timedOut = false;
+    const timer = ctrl ? setTimeout(() => { timedOut = true; try { ctrl.abort(); } catch (e) { /* ignore */ } }, timeoutMs || 35000) : null;
     let res;
     try {
       res = await fetch(c.url, {
@@ -107,6 +116,7 @@
       });
     } catch (e) {
       if (timer) clearTimeout(timer);
+      if (timedOut) throw new Error(TIMEOUT_TEXT);
       throw new Error(niceError(e));
     }
     if (timer) clearTimeout(timer);
@@ -116,7 +126,7 @@
   }
 
   async function health() {
-    const data = await getJson({ action: 'health' }, 12000);
+    const data = await getJson({ action: 'health' }, 25000);
     setStatus('ok', '연결됐어요');
     return data;
   }
@@ -163,7 +173,7 @@
 
   async function pullNow() {
     if (!isConfigured()) throw new Error('설정(⚙️)에서 Apps Script 주소와 가족 코드를 먼저 넣어 주세요.');
-    const data = await getJson({ action: 'family_load' }, 20000);
+    const data = await getJson({ action: 'family_load' }, 35000);
     if (!data.exists || !data.state) return { ok: true, exists: false };
     return { ok: true, exists: true, rev: data.rev, updatedAt: data.updatedAt, state: data.state };
   }
@@ -211,6 +221,7 @@
   }
 
   FT.Sync = {
+    TIMEOUT_TEXT: TIMEOUT_TEXT,
     cfg: cfg, isConfigured: isConfigured, getStatus: getStatus, setStatus: setStatus, statusText: statusText,
     isOfflineError: isOfflineError,
     getJson: getJson, postJson: postJson,

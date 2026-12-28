@@ -1265,11 +1265,11 @@
     FT.UI.toast('캡쳐를 분석하는 중… (잠시만요)');
     try {
       const stored = await FT.Photos.makeThumb(files[0], 800, 0.72);   // 앱에 보관할 압축 캡쳐
-      const forApi = await FT.Photos.fileToDataUrl(files[0], 1280, 0.85); // Gemini에 보낼 1장
-      const r = await FT.AI.analyzeShoppingCapture({ dataUrl: forApi.dataUrl, tripKind: t.kind, store: storeNow });
+      const forApi = await FT.Photos.fileToAiParts(files[0]);          // Gemini에 보낼 JPEG (긴 세로 캡처는 위→아래 조각으로)
+      const r = await FT.AI.analyzeShoppingCapture({ dataUrls: forApi.dataUrls, tripKind: t.kind, store: storeNow });
       openShoppingPreview(t, r, stored, storeNow);
     } catch (e) {
-      FT.UI.toast(e.message || '캡쳐를 분석하지 못했어요', { ms: 4400 });
+      FT.UI.toast((e && e.message) || '캡쳐를 분석하지 못했어요', { ms: 5600, cls: 'err' });
     }
   }
 
@@ -1339,15 +1339,15 @@
     if (!files.length) return;
     FT.UI.toast('영수증을 읽는 중… (잠시만요)');
     try {
-      const img = await FT.Photos.fileToDataUrl(files[0], 1500, 0.88);
+      const img = await FT.Photos.fileToAiParts(files[0]);   // Gemini에 보낼 JPEG (긴 세로 캡처는 위→아래 조각으로)
       const r = await FT.AI.recognizeReceipt({
-        dataUrl: img.dataUrl,
+        dataUrls: img.dataUrls,
         tripYear: String(t.start || '').slice(0, 4) || String(new Date().getFullYear()),
         categories: t.expenseCats.concat(['쇼핑', '기타'])
       });
       openReceiptPreview(t, r);
     } catch (e) {
-      FT.UI.toast(e.message || '영수증을 읽지 못했어요', { ms: 4400 });
+      FT.UI.toast((e && e.message) || '영수증을 읽지 못했어요', { ms: 5600, cls: 'err' });
     }
   }
 

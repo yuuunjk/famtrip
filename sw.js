@@ -13,8 +13,10 @@
    · v1.4.0: 💌 하트 아이콘 맞춤 부티크 디자인 전면 리뉴얼 — 웜 크림 바탕 #FAF8F4 · 딥 틸 #1D4D54 · 소프트 코랄 #D96B52
      · 헤더 하트 아이콘 통합 · 딥 틸 히어로(D-day 코랄 블록 · 점선 비행 궤도) · 4탭 언더라인 · 코랄 날짜 칩
      · 타임라인 점선 레일 · 여행일지 카드 · 태블릿 우측 요약 카드 3장(여정·경비·짐/쇼핑) · 전 화면·모달·지도·아이 모드 톤 통일
-   · v1.4.0-r1: 태블릿 가로(2열) 정렬 — 히어로 배너(D-Day 영역)와 우측 첫 카드 '여정 요약' 상단 top 정확히 0px 일치(사이드 padding-top 제거 · grid align-items:start) */
-const CACHE = 'famtrip-v1.4.0-r1';
+   · v1.4.0-r1: 태블릿 가로(2열) 정렬 — 히어로 배너(D-Day 영역)와 우측 첫 카드 '여정 요약' 상단 top 정확히 0px 일치(사이드 padding-top 제거 · grid align-items:start)
+   · v1.4.0-r2: Gemini 새 키 404 대응 모델 체인(3.5 Flash → 3 Flash → 3.5 Flash-Lite → flash-latest → …) · 404 대체 모델 힌트·429/503 폴백 · 긴 세로 캡처 조각 전송(최대 6장 · JPEG 0.85 · 1600px) · JSON 파싱 방어·원인별 안내
+     · Apps Script 타임아웃 확대(health 25초 · push/pull 35초) 및 쉬운 지연 안내 · 백업 폴더 이름 「가족여행_백업」 */
+const CACHE = 'famtrip-v1.4.0-r2';
 const CORE = [
   './',
   './index.html',

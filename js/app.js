@@ -15,7 +15,7 @@
     const root = document.getElementById('toastRoot');
     if (!root) return;
     const el = document.createElement('div');
-    el.className = 'toast';
+    el.className = 'toast' + (opts && opts.cls ? ' ' + opts.cls : '');
     el.setAttribute('role', 'status');
     const span = document.createElement('span');
     span.textContent = msg;
@@ -746,7 +746,7 @@
       body: '' +
         '<div class="field"><span>🔑 Gemini API 키</span>' +
           '<input class="input" id="setGemini" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..." value="' + esc(s.geminiKey) + '">' +
-          '<small class="hint">오직 <b>쇼핑 캡쳐 분석</b>·<b>영수증 인식</b> 버튼을 직접 눌렀을 때만, 그때 고른 사진 1장에 한해 이 키로 Gemini에 보내요. 가족 사진에는 절대 쓰지 않고, 키는 이 기기에만 저장돼요.</small></div>' +
+          '<small class="hint">오직 <b>쇼핑 캡쳐 분석</b>·<b>영수증 인식</b> 버튼을 직접 눌렀을 때만, 그때 고른 캡처 1장(긴 화면은 잘라서)에 한해 이 키로 Gemini에 보내요. ✨ 추천 일정은 사진 없이 글자만 보내요. 가족 사진에는 절대 쓰지 않고, 키는 이 기기에만 저장돼요.</small></div>' +
         '<div class="field"><span>☁️ 구글 드라이브 Apps Script 주소 (가족 공유)</span>' +
           '<input class="input" id="setUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec" value="' + esc(s.appsUrl) + '"></div>' +
         '<div class="row2">' +
@@ -765,7 +765,7 @@
         '<div class="btn-row" style="margin-top:6px">' +
           '<button class="btn soft sm" type="button" id="btnSheetNow">📊 가계부 시트와 지금 맞추기</button>' +
         '</div>' +
-        '<div class="note-box">같은 주소 + 가족 코드를 배우자분 폰에도 넣으면 같은 기록을 함께 보고 고쳐요. 기록은 <b>내 구글 드라이브의 「피클_가족여행_백업」 폴더</b>에만 저장되고, 다른 앱 백업과는 섞이지 않아요.<br>📊 같은 주소가 <b>부부 가계부 시트의 지정 탭(기본 후쿠오카)</b>과도 12초마다 양방향으로 맞춰져요. 탭 이름은 여행 편집에서 바꿔요.</div>' +
+        '<div class="note-box">같은 주소 + 가족 코드를 배우자분 폰에도 넣으면 같은 기록을 함께 보고 고쳐요. 기록은 <b>내 구글 드라이브의 「가족여행_백업」 폴더</b>에만 저장되고, 다른 앱 백업과는 섞이지 않아요.<br>📊 같은 주소가 <b>부부 가계부 시트의 지정 탭(기본 후쿠오카)</b>과도 12초마다 양방향으로 맞춰져요. 탭 이름은 여행 편집에서 바꿔요.</div>' +
         '<details style="margin-top:8px"><summary style="font-size:12px;font-weight:700;color:var(--deep);cursor:pointer;padding:4px 0">Apps Script 설치 방법 보기</summary>' +
           '<div class="note-box" style="font-weight:400">' +
           '1. 부부 가계부로 쓰는 구글 시트를 열고 <b>[확장 프로그램] → [Apps Script]</b>를 눌러요.<br>' +
@@ -814,7 +814,7 @@
       try {
         const d = await FT.Sync.health();
         st.className = 'note-box';
-        st.innerHTML = '<b>연결됐어요!</b> 가족여행 폴더: ' + esc(d.folder || '피클_가족여행_백업') + (d.sheet ? '<br>📊 가계부 시트: ' + esc(d.sheet) : '');
+        st.innerHTML = '<b>연결됐어요!</b> 가족여행 폴더: ' + esc(d.folder || '가족여행_백업') + (d.sheet ? '<br>📊 가계부 시트: ' + esc(d.sheet) : '');
       } catch (e) {
         st.className = 'note-box err'; st.textContent = e.message || String(e);
       }

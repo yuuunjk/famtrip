@@ -176,7 +176,7 @@
       days: (trip.days || []).join(','),
       rows: rows,
       deletes: dels
-    }, 25000);
+    }, 35000);
     // 시트에 반영된 항목만 깨끗한 상태로 표시
     const applied = (data && Array.isArray(data.applied)) ? data.applied : rows.map((r) => r.id);
     const appliedSet = new Set(applied.map(String));
@@ -201,7 +201,7 @@
       start: trip.start || '',
       end: trip.end || '',
       days: (trip.days || []).join(',')
-    }, 15000);
+    }, 35000);
     const res = applyRows(trip, data);
     lastSync.tab = String(data.tab || tabNameOf(trip));
     return { ok: true, res: res, data: data };

@@ -140,6 +140,83 @@
     return { dataUrl: dataUrl, w: w, h: h, kb: kbOfDataUrl(dataUrl) };
   }
 
+  /* v1.4.0-r2 — Gemini 로 보낼 캡처 준비 (항상 JPEG · 흰 배경 합성이라 PNG 투명도 없음 · 품질 0.85)
+     · 보통 사진·캡처: 긴 변 ≤ 1600px 한 장
+     · 휴대폰 긴 세로 스크린샷(세로 > 가로×1.6): 가로는 최대 1400px 까지 살리고 세로를 '가로×2' 이하 조각으로
+       위에서 아래로 나눠(최대 6장) 글자가 작아지지 않게 보낸다 (긴 캡처도 읽힌다) */
+  const AI_MAX_DIM = 1600;
+  const AI_TALL_WIDTH = 1400;
+  const AI_MAX_TILES = 6;
+  const AI_TILE_ASPECT = 2;
+  const AI_TILE_MAX_CHARS = 2800000; // 조각 하나 dataURL 최대(약 2MB) — 넘으면 품질을 조금 낮춰 다시 굽는다
+  function sliceToJpeg(bmp, sx, sy, sw, sh, dw, dh, q) {
+    const canvas = document.createElement('canvas');
+    canvas.width = dw; canvas.height = dh;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, dw, dh);
+    ctx.imageSmoothingEnabled = true;
+    try { ctx.imageSmoothingQuality = 'high'; } catch (e) { /* ignore */ }
+    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, dw, dh);
+    let quality = q;
+    let url = canvas.toDataURL('image/jpeg', quality);
+    while (url.length > AI_TILE_MAX_CHARS && quality > 0.5) {
+      quality = Math.round((quality - 0.12) * 100) / 100;
+      url = canvas.toDataURL('image/jpeg', quality);
+    }
+    return url;
+  }
+  /** 캡처 파일 → Gemini에 보낼 JPEG dataUrl 조각들 (긴 세로 캡처는 위→아래 조각으로 나눔) */
+  async function fileToAiParts(file, quality) {
+    const q = quality || 0.85;
+    const openErr = () => new Error('이 이미지를 열 수 없어요. 다른 캡처로 다시 시도해 주세요.');
+    let bmp;
+    try { bmp = await loadBitmap(file); } catch (e) { throw openErr(); }
+    const w0 = (bmp && (bmp.width || bmp.naturalWidth)) || 0;
+    const h0 = (bmp && (bmp.height || bmp.naturalHeight)) || 0;
+    if (!w0 || !h0) { if (bmp && bmp.close) { try { bmp.close(); } catch (e0) { /* ignore */ } } throw openErr(); }
+    try {
+      const urls = [];
+      if (h0 <= w0 * 1.6) {
+        /* 일반 사진·가로 캡처·영수증 사진: 긴 변 1600px 한 장 */
+        const scale = Math.min(1, AI_MAX_DIM / Math.max(w0, h0));
+        const w = Math.max(1, Math.round(w0 * scale));
+        const h = Math.max(1, Math.round(h0 * scale));
+        urls.push(sliceToJpeg(bmp, 0, 0, w0, h0, w, h, q));
+        return { dataUrls: urls, mime: 'image/jpeg', tiles: 1, w: w, h: h, srcW: w0, srcH: h0, kb: kbOfDataUrl(urls[0]) };
+      }
+      /* 세로로 긴 스크린샷 */
+      let scale = Math.min(1, AI_TALL_WIDTH / w0);
+      let w = Math.max(1, Math.round(w0 * scale));
+      let h = Math.max(1, Math.round(h0 * scale));
+      const ratio = h0 / w0;
+      if (ratio > AI_MAX_TILES * AI_TILE_ASPECT) {
+        /* 아주 긴 전체 페이지 캡처: 6조각 안에 들어오도록 더 줄인다 */
+        scale = Math.min(scale, (AI_MAX_TILES * AI_TILE_ASPECT) / ratio);
+        w = Math.max(1, Math.round(w0 * scale));
+        h = Math.max(1, Math.round(h0 * scale));
+      }
+      const maxTileH = Math.max(1, Math.round(w * AI_TILE_ASPECT));
+      const n = Math.max(1, Math.min(AI_MAX_TILES, Math.ceil(h / maxTileH)));
+      const tileH = Math.ceil(h / n);
+      const syRatio = h0 / h;
+      let kb = 0;
+      for (let i = 0; i < n; i++) {
+        const y0 = i * tileH;
+        const th = Math.min(tileH, h - y0);
+        if (th <= 0) break;
+        const srcY = y0 * syRatio;
+        const srcH = Math.max(1, Math.min(h0 - srcY, th * syRatio));
+        const url = sliceToJpeg(bmp, 0, srcY, w0, srcH, w, th, q);
+        urls.push(url);
+        kb += kbOfDataUrl(url);
+      }
+      return { dataUrls: urls, mime: 'image/jpeg', tiles: urls.length, w: w, h: h, srcW: w0, srcH: h0, kb: kb };
+    } finally {
+      if (bmp && bmp.close) { try { bmp.close(); } catch (e1) { /* ignore */ } }
+    }
+  }
+
   /** 외부로 보내지 않고 이 기기 안에서만 읽기 위한 데이터 URL (용량 줄인 사본) */
   async function fileToDataUrl(file, maxSide, quality) {
     const bmp = await loadBitmap(file);
@@ -373,7 +450,7 @@
   }
 
   FT.Photos = {
-    makeThumb: makeThumb, fileToDataUrl: fileToDataUrl, kbOfDataUrl: kbOfDataUrl,
+    makeThumb: makeThumb, fileToDataUrl: fileToDataUrl, fileToAiParts: fileToAiParts, kbOfDataUrl: kbOfDataUrl,
     peekThumb: peekThumb, peekCapture: peekCapture,
     putThumb: putThumb, getThumb: getThumb, putCapture: putCapture, getCapture: getCapture,
     deleteCapture: deleteCapture, preload: preload, purgeTrip: purgeTrip,

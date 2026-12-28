@@ -7,16 +7,28 @@
 
    · 가족 여행 사진은 이 파일을 절대 거치지 않는다 (호출 경로 없음)
    · 사용자가 그 자리에서 고른 이미지 1장만, 버튼을 누른 그 순간에 보낸다
+     (긴 세로 스크린샷은 글자가 작아지지 않게 위에서 아래로 조각내어 보낸다 — photos.js fileToAiParts)
    · 추천 일정은 여행 조건·일정 글자만 보낸다 (사진·원본은 보내지 않는다)
    · API 키는 이 기기의 localStorage 에만 있고, 저장된 사진·원본은 보내지 않는다
-   ============================================================ */
+
+   v1.4.0-r2 — 2026-12 기준 새 Google AI Studio 키는 gemini-2.5-flash 가 404("no longer available to new users")로
+   막혀 있어, japan-shopping v1.1.0-r3 에서 검증한 모델 체인(3.5 Flash → 3 Flash → 3.5 Flash-Lite → flash-latest → …)대로
+   GET /v1beta/models 동적 조회 + 404 대체 모델 힌트 + 429/503 폴백을 적용. 실패 시 원인·모델명을 붙여 정확히 안내한다. */
 (function (FT) {
   'use strict';
 
   const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
   const LIST_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
-  const MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
-  let modelCache = null;
+
+  /* 목록을 못 받아도 이 순서로 시도한다 — 앞일수록 우선 (japan-shopping v1.1.0-r3 · kidsnews 와 같은 검증 순서) */
+  const MODEL_PREF = [
+    'gemini-3.5-flash', 'gemini-3-flash', 'gemini-3.5-flash-lite',
+    'gemini-flash-latest', 'gemini-flash-lite-latest',
+    'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'
+  ];
+  const MODEL_SKIP_RE = /tts|image|embedding|audio|native|live|learnlm/i;
+  const MAX_CANDIDATES = 8;
+  let modelCache = null; // { key, at, names } — 성공한 목록만 키별로 10분 캐시
 
   function apiKey() {
     const s = FT.Store.getSettings();
@@ -24,145 +36,325 @@
   }
   function hasKey() { return !!apiKey(); }
 
-  /* v1.3.0 — 동적 모델 조회: 이 키로 지금 쓸 수 있는 generateContent 모델을 받아와
-     flash 계열 → 안정(stable) 모델 순으로 고른다. 실패하면 기본 목록을 그대로 쓴다. */
-  function modelScore(n) {
-    let s = 0;
-    if (/gemini[- ]?2\.5[- ]?flash(?![- ]?lite)/i.test(n)) s += 100;
-    if (/gemini[- ]?2\.0[- ]?flash(?![- ]?lite)/i.test(n)) s += 80;
-    if (/flash/i.test(n)) s += 40;
-    if (/lite/i.test(n)) s -= 10;
-    if (/latest/i.test(n)) s += 12;
-    if (/preview|exp|thinking|image|tts|audio|embedding|learnlm/i.test(n)) s -= 80;
-    return s;
-  }
-  async function listModels(key) {
-    if (modelCache && Date.now() - modelCache.at < 10 * 60 * 1000) return modelCache.names;
+  /* v1.4.0-r2 — 이 키로 generateContent 가 되는 gemini 모델을 우선순위대로 돌려준다.
+     GET /v1beta/models (생성 토큰은 쓰지 않음) · 조회 실패 시 null → MODEL_PREF 그대로 쓴다. */
+  async function fetchAvailableModels(key) {
+    if (modelCache && modelCache.key === key && Date.now() - modelCache.at < 10 * 60 * 1000) return modelCache.names.slice();
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => { if (ctrl) { try { ctrl.abort(); } catch (e) { /* ignore */ } } }, 8000);
     try {
-      const res = await fetch(LIST_ENDPOINT + '?key=' + encodeURIComponent(key) + '&pageSize=1000');
+      const res = await fetch(LIST_ENDPOINT + '?key=' + encodeURIComponent(key) + '&pageSize=200', ctrl ? { signal: ctrl.signal } : undefined);
       if (!res.ok) return null;
       const data = await res.json();
-      const names = (data && Array.isArray(data.models) ? data.models : [])
-        .filter((m) => m && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.indexOf('generateContent') >= 0)
-        .map((m) => String(m.name || '').replace(/^models\//, ''))
-        .filter((n) => /^gemini/i.test(n));
+      const avail = [];
+      ((data && Array.isArray(data.models)) ? data.models : []).forEach((m) => {
+        const name = String((m && m.name) || '').split('/').pop();
+        const methods = (m && m.supportedGenerationMethods) || [];
+        if (name && name.indexOf('gemini') === 0 && methods.indexOf('generateContent') >= 0 && !MODEL_SKIP_RE.test(name) && avail.indexOf(name) < 0) avail.push(name);
+      });
+      if (!avail.length) return null;
+      const names = MODEL_PREF.filter((m) => avail.indexOf(m) >= 0);
+      avail.slice().sort().forEach((m) => { if (names.indexOf(m) < 0 && !/pro/i.test(m)) names.push(m); });
+      avail.slice().sort().forEach((m) => { if (names.indexOf(m) < 0) names.push(m); });
       if (!names.length) return null;
-      names.sort((a, b) => modelScore(b) - modelScore(a));
-      modelCache = { at: Date.now(), names: names };
-      return names;
-    } catch (e) { return null; }
+      modelCache = { key: key, at: Date.now(), names: names };
+      return names.slice();
+    } catch (e) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  /* 공개용: 이 키로 지금 쓸 수 있는 모델 이름 목록 (동적 조회 실패 시 null) */
+  function listModels(key) {
+    return fetchAvailableModels(key || apiKey());
   }
   async function candidateModels(key) {
-    const dyn = await listModels(key);
-    const out = [];
-    const add = (n) => { if (n && out.indexOf(n) < 0) out.push(n); };
-    if (dyn) dyn.slice(0, 4).forEach(add);
-    MODELS.forEach(add);
-    return out.slice(0, 6);
+    const dyn = await fetchAvailableModels(key);
+    if (dyn && dyn.length) return dyn.slice(0, MAX_CANDIDATES);
+    return MODEL_PREF.slice(0, MAX_CANDIDATES);
   }
 
-  function friendly(status, detail) {
-    const d = String(detail || '');
-    if (status === 400 && /API key not valid|API_KEY_INVALID/i.test(d)) return 'Gemini API 키가 맞지 않아요. 설정(⚙️)에서 다시 확인해 주세요.';
-    if (status === 403) return 'Gemini API 키 권한을 확인해 주세요 (Google AI Studio에서 키·API 사용 설정).';
-    if (status === 429) return 'Gemini 무료 한도를 잠시 넘었어요. 조금 뒤 다시 해 보세요.';
-    if (status === 0) return '인터넷에 연결하지 못했어요. 연결을 확인해 주세요.';
-    return 'Gemini가 답하지 못했어요' + (status ? ' (' + status + ')' : '') + (d ? ' — ' + d.slice(0, 120) : '');
+  function makeErr(status, model, message) {
+    const e = new Error(message || ('HTTP ' + status));
+    e.status = status || 0;
+    e.model = model || '';
+    e.apiMsg = message || '';
+    return e;
+  }
+  function aiErrDebug(e) {
+    if (!e) return '';
+    const bits = [];
+    if (e.status) bits.push(String(e.status));
+    if (e.model) bits.push(String(e.model));
+    return bits.length ? ' (' + bits.join(' · ') + ')' : '';
+  }
+  /* 사용자에게 보여 줄 한국어 안내 — 원인별로 정확히 구분하고 끝에 진단용 (상태 · 모델) 꼬리표를 붙인다 */
+  function aiErrText(e) {
+    if (!e) return 'Gemini가 답하지 못했어요. 다시 한 번 해 보세요.';
+    if (e.code === 'nokey') return '먼저 설정(⚙️)에서 Gemini API 키를 넣어 주세요.';
+    if (e.code === 'noimg') return '보낼 캡처 이미지가 없어요. 다시 한 번 골라 주세요.';
+    const debug = aiErrDebug(e);
+    if (e.code === 'empty') return 'Gemini가 사진에서 내용을 찾지 못했어요. 캡처를 조금 더 크게·선명하게 올려 다시 해 보세요.' + debug;
+    if (e.code === 'parse') return 'Gemini의 답을 읽지 못했어요. 다시 한 번 해 보세요.' + debug;
+    const st = e.status;
+    const raw = String(e.apiMsg || '') + ' ' + String(e.apiReason || '') + ' ' + String(e.message || '');
+    if (!st) {
+      if (e.timedOut || e.name === 'AbortError' || /abort/i.test(raw)) return 'Gemini 응답이 너무 늦어요(시간 초과). 연결이 느리면 잠시 뒤 다시 해 보세요.' + debug;
+      return '인터넷에 연결하지 못했어요. 연결을 확인해 주세요.';
+    }
+    if ((st === 400 || st === 401) && /api.?key|API_KEY_INVALID|API key not valid/i.test(raw)) return 'Gemini API 키가 맞지 않아요. 설정(⚙️)에서 다시 확인해 주세요.' + debug;
+    if (st === 401) return 'Gemini API 키가 맞지 않아요. 설정(⚙️)에서 다시 확인해 주세요.' + debug;
+    if (st === 403) return '이 Gemini API 키로는 쓸 수 없어요. Google AI Studio에서 API 사용 설정을 확인해 주세요.' + debug;
+    if (st === 429) return (/quota|exceed|billing|limit/i.test(raw) ? 'Gemini 무료 한도를 넘었어요. 조금 뒤 다시 해 보세요.' : 'Gemini 요청이 너무 잦아요. 잠시 뒤 다시 해 보세요.') + debug;
+    if (st === 400 && /location is not supported|country/i.test(raw)) return '이 지역에서는 이 키로 Gemini를 쓸 수 없어요.' + debug;
+    if (st === 404 || (st === 400 && /not found|no longer available|not available to new users|deprecated|does not exist|not supported/i.test(raw))) return 'Gemini 사진 읽기 모델을 찾지 못했어요. 잠시 뒤 다시 해 보세요.' + debug;
+    if (st >= 500) return 'Gemini 서버가 잠시 응답하지 않아요. 조금 뒤 다시 해 보세요.' + debug;
+    return 'Gemini가 답하지 못했어요' + debug + (e.apiMsg ? ' — ' + String(e.apiMsg).slice(0, 80) : '');
+  }
+  function finalize(e) {
+    if (e && e.aiFinal) return e;
+    const err = e || new Error();
+    err.aiFinal = true;
+    err.message = aiErrText(err);
+    return err;
   }
 
-  async function callOnce(model, key, parts, schema, temperature) {
-    let res;
+  /* 키 오류(400·401)·권한(403)·지역 미지원은 다른 모델로 재시도해도 소용없으니 즉시 중단 */
+  function isFatalAiError(e) {
+    if (!e || !e.status) return false;
+    const st = e.status;
+    const raw = String(e.apiMsg || '') + ' ' + String(e.apiReason || '');
+    if (st === 401 || st === 403) return true;
+    if (st === 400 && /api.?key|API_KEY_INVALID|SERVICE_DISABLED|location is not supported|country/i.test(raw)) return true;
+    return false;
+  }
+  /* 이 모델을 지금 키로 쓸 수 없다(404·모델 없음/신규 키 차단) */
+  function isModelUnsupported(e) {
+    if (!e || !e.status) return false;
+    if (e.status === 404) return true;
+    const raw = String(e.apiMsg || '') + ' ' + String(e.apiReason || '') + ' ' + String(e.message || '');
+    return e.status === 400 && /not found|no longer available|not available to new users|deprecated|does not exist|is not supported for generatecontent/i.test(raw);
+  }
+  /* 404 응답문에서 'use models/gemini-3.5-flash' 처럼 알려 주는 대체 모델 이름을 꺼낸다 */
+  function hintModel(msg, current) {
+    const hits = String(msg || '').match(/models\/(gemini-[a-z0-9.-]+)/gi) || [];
+    const cur = String(current || '').toLowerCase();
+    for (let i = 0; i < hits.length; i++) {
+      const n = hits[i].replace(/^models\//i, '').replace(/[.,)\]]+$/, '').toLowerCase();
+      if (n && n !== cur) return n;
+    }
+    return '';
+  }
+
+  /* 응답 텍스트에서 JSON 객체 하나를 안전하게 뽑는다 (코드펜스·설명 문장·중첩 중괄호가 섞여도 OK) */
+  function extractJsonText(text) {
+    let t = String(text || '').trim();
+    if (!t) return null;
+    t = t.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+    const tryParse = (s) => {
+      try { const o = JSON.parse(s); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : null; } catch (e) { return null; }
+    };
+    const direct = tryParse(t);
+    if (direct) return direct;
+    for (let s = t.indexOf('{'); s >= 0; s = t.indexOf('{', s + 1)) {
+      let depth = 0, inStr = false, escp = false;
+      for (let i = s; i < t.length; i++) {
+        const ch = t[i];
+        if (inStr) {
+          if (escp) escp = false;
+          else if (ch === '\\') escp = true;
+          else if (ch === '"') inStr = false;
+          continue;
+        }
+        if (ch === '"') { inStr = true; continue; }
+        if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            const o = tryParse(t.slice(s, i + 1));
+            if (o) return o;
+            break;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /* generateContent 한 번 호출.
+     opts.useSchema === false 면 responseSchema 없이 JSON 모드(responseMimeType)로만 보낸다 (스키마 거부·잘림 방어). */
+  async function callOnce(model, key, parts, schema, opts) {
+    const o = opts || {};
+    const gen = { temperature: o.temperature == null ? 0.1 : o.temperature };
+    if (o.json !== false) {
+      gen.responseMimeType = 'application/json';
+      if (schema && o.useSchema !== false) gen.responseSchema = schema;
+    }
+    if (o.maxOutputTokens) gen.maxOutputTokens = o.maxOutputTokens;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; if (ctrl) { try { ctrl.abort(); } catch (e) { /* ignore */ } } }, o.timeoutMs || 90000);
+    let res = null, raw = '';
     try {
-      res = await fetch(ENDPOINT + model + ':generateContent?key=' + encodeURIComponent(key), {
+      res = await fetch(ENDPOINT + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: parts }],
-          generationConfig: {
-            temperature: temperature == null ? 0.1 : temperature,
-            responseMimeType: 'application/json',
-            responseSchema: schema
-          }
-        })
+        body: JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: gen }),
+        signal: ctrl ? ctrl.signal : undefined
       });
+      raw = await res.text();
     } catch (e) {
-      const err = new Error(friendly(0, e && e.message));
-      err.status = 0;
+      const err = makeErr(0, model, String((e && e.message) || e || ''));
+      err.timedOut = timedOut;
+      if (e && e.name === 'AbortError') err.name = 'AbortError';
       throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    const raw = await res.text();
     let data = null;
     try { data = JSON.parse(raw); } catch (e) { data = null; }
     if (!res.ok) {
-      const detail = data && data.error ? data.error.message : raw;
-      const err = new Error(friendly(res.status, detail));
-      err.status = res.status;
+      const apiMsg = (data && data.error && data.error.message) || raw || ('HTTP ' + res.status);
+      const details = (data && data.error && data.error.details) || [];
+      let apiReason = '';
+      details.forEach((d) => { if (d && d.reason) apiReason += d.reason + ' '; });
+      const err = makeErr(res.status, model, String(apiMsg));
+      err.apiReason = apiReason;
       throw err;
     }
     const cand = data && data.candidates && data.candidates[0];
-    const text = cand && cand.content && cand.content.parts ? cand.content.parts.map((p) => p.text || '').join('') : '';
-    return text || '';
+    const outParts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+    let text = '';
+    outParts.forEach((p) => { if (p && typeof p.text === 'string' && !p.thought) text += p.text; });
+    return {
+      text: text,
+      model: model,
+      finishReason: (cand && cand.finishReason) ? String(cand.finishReason) : '',
+      blockReason: (data && data.promptFeedback && data.promptFeedback.blockReason) ? String(data.promptFeedback.blockReason) : ''
+    };
   }
 
-  /* v1.3.0 — 동적 모델 목록 + 404(모델 없음)·429(한도) 폴백 */
+  /* v1.4.0-r2 — 동적 모델 목록 + 404(모델 없음·신규 키 차단)·429(한도)·503(몰림) 폴백 + 응답 비었을 때 스키마 없이 한 번 더 */
   async function callGemini(parts, schema, opts) {
     const key = apiKey();
-    if (!key) throw new Error('먼저 설정(⚙️)에서 Gemini API 키를 넣어 주세요.');
+    if (!key) {
+      const e = new Error('먼저 설정(⚙️)에서 Gemini API 키를 넣어 주세요.');
+      e.code = 'nokey';
+      throw e;
+    }
     const models = await candidateModels(key);
-    let lastErr = null;
-    for (let i = 0; i < models.length; i++) {
-      try {
-        const text = await callOnce(models[i], key, parts, schema, opts && opts.temperature);
-        return extractJson(text);
-      } catch (e) {
-        lastErr = e;
-        if (e.status === 404) continue;
-        if (e.status === 400 && /not found|not supported/i.test(e.message || '')) continue;
-        if (e.status === 429) continue; // 무료 한도를 넘은 모델은 건너뛰고 다음 모델로
-        if (e.status === 503 || e.status === 500) continue; // 잠깐 바쁜 모델도 건너뛴다
-        throw e;
-      }
-    }
-    throw lastErr || new Error('Gemini 모델을 찾지 못했어요');
-  }
+    const queue = models.slice();
+    const hints = [];
+    const tried = {};
+    let lastErr = null, last429 = null, guard = 0, softFails = 0;
 
-  function extractJson(text) {
-    let t = String(text || '').trim();
-    t = t.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
-    try { return JSON.parse(t); } catch (e) { /* fallthrough */ }
-    const a = t.indexOf('{');
-    const b = t.lastIndexOf('}');
-    if (a >= 0 && b > a) {
-      try { return JSON.parse(t.slice(a, b + 1)); } catch (e2) { /* fallthrough */ }
+    while ((queue.length || hints.length) && guard < 20) {
+      guard++;
+      const model = hints.length ? hints.shift() : queue.shift();
+      if (!model || tried[model]) continue;
+      tried[model] = true;
+      let out = null;
+      try {
+        out = await callOnce(model, key, parts, schema, Object.assign({}, opts, { useSchema: true }));
+      } catch (e) {
+        if (e.status === 0 || isFatalAiError(e)) throw finalize(e);
+        if (e.status === 429) { last429 = e; continue; }
+        if (isModelUnsupported(e)) {
+          const h = hintModel(e.apiMsg, model);
+          if (h && !tried[h] && hints.indexOf(h) < 0) hints.unshift(h);
+          lastErr = e;
+          continue;
+        }
+        if (e.status === 400) {
+          /* 스키마 때문일 수 있으니 같은 모델을 스키마 없이 한 번 더 */
+          try { out = await callOnce(model, key, parts, schema, Object.assign({}, opts, { useSchema: false })); }
+          catch (e2) {
+            if (e2.status === 0 || isFatalAiError(e2)) throw finalize(e2);
+            if (e2.status === 429) last429 = e2; else lastErr = e2;
+            continue;
+          }
+        } else { lastErr = e; continue; } /* 5xx */
+      }
+      let obj = extractJsonText(out.text);
+      if (!obj) {
+        /* 응답이 비었거나(잘림·필터) JSON이 아니면 같은 모델을 스키마 없이 한 번 더 */
+        let out2 = null;
+        try {
+          out2 = await callOnce(model, key, parts, schema, Object.assign({}, opts, { useSchema: false }));
+        } catch (e2) {
+          if (e2.status === 0 || isFatalAiError(e2)) throw finalize(e2);
+          if (e2.status === 429) last429 = e2; else lastErr = e2;
+          continue;
+        }
+        obj = extractJsonText(out2.text);
+        if (!obj) {
+          const e = makeErr(0, model, '');
+          e.code = (out2.text || out.text) ? 'parse' : 'empty';
+          e.finishReason = out2.finishReason || out.finishReason || '';
+          e.blockReason = out2.blockReason || out.blockReason || '';
+          softFails++;
+          if (softFails >= 2) throw finalize(e);   /* 다른 모델 하나까지만 더 시도하고 멈춘다(한도 절약) */
+          lastErr = e;
+          continue;
+        }
+      }
+      return obj;
     }
-    throw new Error('Gemini의 답을 읽지 못했어요. 다시 한 번 해 보세요.');
+    if (last429) throw finalize(last429);
+    if (lastErr) throw finalize(lastErr);
+    throw finalize(makeErr(0, '', ''));
   }
 
   function splitDataUrl(dataUrl) {
     const s = String(dataUrl || '');
     const i = s.indexOf(',');
-    const m = /^data:([^;]+);base64,/.exec(s);
-    return { mime: m ? m[1] : 'image/jpeg', base64: i >= 0 ? s.slice(i + 1) : s };
+    const m = /^data:([^;,]+)[^,]*,/.exec(s);
+    const mime = (m && /^image\//i.test(m[1])) ? m[1].toLowerCase() : 'image/jpeg';
+    return { mime: mime, base64: i >= 0 ? s.slice(i + 1) : s };
+  }
+  /* dataUrl 한 장 또는 여러 조각(dataUrls) → inlineData parts */
+  function imageParts(urls) {
+    const list = Array.isArray(urls) ? urls : [urls];
+    const parts = [];
+    list.forEach((d) => {
+      if (!d) return;
+      const img = splitDataUrl(d);
+      if (img.base64) parts.push({ inlineData: { mimeType: img.mime, data: img.base64 } });
+    });
+    if (!parts.length) {
+      const e = new Error('보낼 캡처 이미지가 없어요. 다시 한 번 골라 주세요.');
+      e.code = 'noimg';
+      throw e;
+    }
+    return parts;
+  }
+  function sliceNote(n) {
+    return n > 1 ? '지금 사진 ' + n + '장은 휴대폰 긴 화면을 위에서 아래로 잘라 보낸 조각이야. 순서대로 이어 붙인 한 장면으로 보고 읽어.' : '';
   }
 
   /* ---------------------------------------------------------- ① 쇼핑 캡쳐 분석 */
   async function analyzeShoppingCapture(opts) {
-    const img = splitDataUrl(opts.dataUrl);
-    const domestic = opts.tripKind === 'domestic';
-    const storeHint = opts.store ? String(opts.store) : '';
+    const o = opts || {};
+    const imgParts = imageParts(o.dataUrls || o.images || o.dataUrl);
+    const domestic = o.tripKind === 'domestic';
+    const storeHint = o.store ? String(o.store) : '';
     const prompt = [
-      '너는 여행 쇼핑 캡처(상품 페이지·매장 사진·가격표)에서 상품 정보를 뽑는 도우미야.',
+      '너는 여행 쇼핑 캡처(휴대폰 화면 스크린샷·상품 페이지·판매 앱·가격표·매장 진열대 사진)에서 상품 정보를 뽑는 도우미야.',
+      sliceNote(imgParts.length),
+      '화면 속 글자(상품명·가격·통화·가게 이름)를 최대한 그대로 읽어. 글자가 작거나 흐려도 보이는 부분까지 읽으려고 해.',
       '이미지에 보이는 대표 상품 하나에 대해 아래 JSON만 답해.',
       domestic
         ? '- 국내 여행이야: nameKo(우리말 상품명)만 채우고 nameOrig 는 빈 문자열로 둬.'
         : '- nameOrig: 이미지에 적힌 상품명 그대로(원문 언어, 번역하지 말 것). 한국어면 빈 문자열.',
       '- nameKo: 자연스럽고 짧은 한국어 상품명(예: "피카츄 키링").',
-      '- price: 숫자만(쉼표·통화기호 없이). 이미지에 없으면 null.',
-      '- currency: ISO 통화 코드(JPY, KRW, USD, EUR, CNY, TWD, THB, VND, HKD, SGD, GBP, AUD, PHP). 이미지에 통화 표시가 없으면 상품 언어·가게 이름으로 추정' + (domestic ? ' (국내 여행이면 KRW)' : '') + '.',
+      '- price: 숫자만(쉼표·통화기호 없이). 예: "¥1,280" → 1280, "1,280원" → 1280. 이미지에 없으면 null.',
+      '- currency: ISO 통화 코드(JPY, KRW, USD, EUR, CNY, TWD, THB, VND, HKD, SGD, GBP, AUD, PHP). 이미지에 통화 표시(¥, 円, $, ₩, 원 등)가 없으면 상품 언어·가게 이름으로 추정' + (domestic ? ' (국내 여행이면 KRW)' : '') + '.',
       '- store: 이미지에서 확인되는 구매처 이름(한국어로 알 수 있으면 한국어). 없으면 빈 문자열' + (storeHint ? ' (지금 보고 있는 구매처 힌트: ' + storeHint + ')' : '') + '.',
       '- memo: 상품의 짧은 특징 한 줄(선택, 없으면 빈 문자열).',
-      '이미지에 상품이 여러 개면 가장 크게 보이는 하나만 골라.'
-    ].join('\n');
+      '이미지에 상품이 여러 개면 가장 크게 보이는 하나만 골라. 화면 캡처에 가격이 여러 개면 실제 판매가·대표 가격을 골라.',
+      '확실하지 않은 값은 지어내지 말고 빈 문자열 또는 null 로 둬.'
+    ].filter(Boolean).join('\n');
     const schema = {
       type: 'OBJECT',
       properties: {
@@ -175,34 +367,41 @@
       },
       required: ['nameOrig', 'nameKo', 'currency', 'store']
     };
-    const out = await callGemini([
-      { inlineData: { mimeType: img.mime, data: img.base64 } },
-      { text: prompt }
-    ], schema);
-    return {
+    const out = await callGemini(imgParts.concat([{ text: prompt }]), schema);
+    const res = {
       nameOrig: domestic ? '' : String(out.nameOrig || '').trim(),
       nameKo: String(out.nameKo || out.nameOrig || '').trim(),
-      price: (out.price === null || out.price === undefined || out.price === '') ? null : (Number(out.price) || null),
+      price: (out.price === null || out.price === undefined || out.price === '') ? null : (Number(String(out.price).replace(/[^0-9.-]/g, '')) || null),
       currency: String(out.currency || (domestic ? 'KRW' : 'JPY')).trim().toUpperCase().slice(0, 4),
       store: String(out.store || '').trim(),
       memo: String(out.memo || '').trim()
     };
+    if (!res.nameKo && !res.nameOrig && res.price === null) {
+      const e = new Error('empty');
+      e.code = 'empty';
+      throw finalize(e);
+    }
+    return res;
   }
 
   /* ---------------------------------------------------------- ② 영수증 인식 */
   async function recognizeReceipt(opts) {
-    const img = splitDataUrl(opts.dataUrl);
-    const year = opts.tripYear || new Date().getFullYear();
-    const cats = (opts.categories || ['식비', '교통', '숙소', '입장료']).join(', ');
+    const o = opts || {};
+    const imgParts = imageParts(o.dataUrls || o.images || o.dataUrl);
+    const year = o.tripYear || new Date().getFullYear();
+    const cats = (o.categories || ['식비', '교통', '숙소', '입장료']).join(', ');
     const prompt = [
-      '너는 여행 영수증·계산서 사진을 읽는 도우미야. 영수증 1장에서 아래 JSON만 뽑아.',
-      '- date: 영수증 날짜를 YYYY-MM-DD 로. 연도가 안 보이면 ' + year + '년으로. 못 읽으면 빈 문자열.',
+      '너는 여행 영수증·계산서·카드 승인 내역 사진(또는 휴대폰 영수증·결제 내역 캡처)을 읽는 도우미야. 영수증 1장에서 아래 JSON만 뽑아.',
+      sliceNote(imgParts.length),
+      '글자가 작거나 흐려도 보이는 부분까지 읽으려고 해.',
+      '- date: 영수증 날짜(결제일·승인일)를 YYYY-MM-DD 로. 연도가 안 보이면 ' + year + '년으로. 못 읽으면 빈 문자열.',
       '- store: 가게·식당 이름(알 수 있으면 한국어로).',
       '- currency: ISO 통화 코드(JPY, KRW, USD, EUR, CNY, TWD, THB, VND, HKD, SGD, GBP, AUD, PHP) — 영수증의 통화 표시(¥, 円, ₩, $ 등)를 보고 정해.',
-      '- total: 최종 결제 합계 금액(숫자만, 세금 포함 총액).',
+      '- total: 최종 결제 합계 금액(숫자만, 세금 포함 총액). "합계", "총액", "결제금액", "승인금액", "받을금액" 같은 줄을 찾아. 쉼표·통화기호는 빼고 숫자만.',
       '- category: ' + cats + ', 기타 중 가장 알맞은 것 하나.',
-      '- memo: 짧은 한국어 메모(예: "돈카츠 저녁", "공항 편의점").'
-    ].join('\n');
+      '- memo: 짧은 한국어 메모(예: "돈카츠 저녁", "공항 편의점").',
+      '확실하지 않은 값은 지어내지 말고 빈 문자열 또는 null 로 둬.'
+    ].filter(Boolean).join('\n');
     const schema = {
       type: 'OBJECT',
       properties: {
@@ -215,18 +414,21 @@
       },
       required: ['date', 'store', 'currency', 'category', 'memo']
     };
-    const out = await callGemini([
-      { inlineData: { mimeType: img.mime, data: img.base64 } },
-      { text: prompt }
-    ], schema);
-    return {
+    const out = await callGemini(imgParts.concat([{ text: prompt }]), schema);
+    const res = {
       date: /^\d{4}-\d{2}-\d{2}$/.test(String(out.date || '')) ? out.date : '',
       store: String(out.store || '').trim(),
       currency: String(out.currency || 'JPY').trim().toUpperCase().slice(0, 4),
-      total: (out.total === null || out.total === undefined || out.total === '') ? null : (Number(out.total) || null),
+      total: (out.total === null || out.total === undefined || out.total === '') ? null : (Number(String(out.total).replace(/[^0-9.-]/g, '')) || null),
       category: String(out.category || '').trim(),
       memo: String(out.memo || '').trim()
     };
+    if (!res.store && res.total === null) {
+      const e = new Error('empty');
+      e.code = 'empty';
+      throw finalize(e);
+    }
+    return res;
   }
 
   /* ---------------------------------------------------------- ③ 추천 일정 (v1.3.0)
@@ -364,6 +566,8 @@
     listModels: listModels,
     analyzeShoppingCapture: analyzeShoppingCapture,
     recognizeReceipt: recognizeReceipt,
-    recommendItinerary: recommendItinerary
+    recommendItinerary: recommendItinerary,
+    aiErrText: aiErrText,
+    extractJsonText: extractJsonText
   };
 })(window.FT = window.FT || {});
