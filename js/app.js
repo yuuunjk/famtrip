@@ -116,10 +116,15 @@
     const s = size || 21;
     return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none"><path d="M3 11.5 21 4l-4.2 15.5-5.2-5.3-3.1 2.7.2-4.3z" fill="#fff"/><path d="M8.8 12.6 21 4" stroke="#CBE0D0" stroke-width="1.3" stroke-linecap="round"/></svg>';
   }
+  /* v1.4.0 — 하트 아이콘 맞춤 부티크: 아이콘 스프라이트(index.html)를 쓰는 선 아이콘 */
+  const ICON_SRC = 'icons/icon-192.png?v=130r3';
+  function icon(id, cls) {
+    return '<svg class="ic' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#' + id + '"/></svg>';
+  }
 
   FT.UI = {
     toast: toast, openSheet: openSheet, closeAllSheets: closeAllSheets, closeTopSheet: closeTopSheet,
-    confirm: confirmDlg, pickFiles: pickFiles, logoSvg: logoSvg,
+    confirm: confirmDlg, pickFiles: pickFiles, logoSvg: logoSvg, icon: icon,
     hasOpenSheet: function () { return sheetStack.length > 0; }
   };
 
@@ -139,7 +144,7 @@
     ready: false
   };
   FT.App = App;
-  FT.VERSION = 'v1.3.0';
+  FT.VERSION = 'v1.4.0';
 
   function currentTrip() { return S.currentTrip(); }
 
@@ -183,49 +188,204 @@
     return autoMode;
   }
 
-  /* ====================================================== shell HTML */
-  function adultShellHTML(trip) {
-    const st = S.state();
-    const demo = S.isDemo();
-    return '' +
-      '<header class="ph-head">' +
-        '<div class="brand"><div class="logo">' + logoSvg(21) + '</div>' +
-          '<div><div class="brand-t">우리 가족 여행 기록</div>' +
-          '<div class="brand-s">' + (demo ? '예시 여행 둘러보기' : (trip && trip.kind === 'domestic' ? '국내 가족 여행 노트' : '가족 여행 노트 · 세이지 그린')) + '</div></div></div>' +
-        '<div class="head-tools">' +
-          '<button class="mode-chip" type="button" data-act="mode-kid" title="아이 모드로 바꾸기"><i class="dot"></i>어른 모드</button>' +
-          '<button class="icon-btn" type="button" data-act="open-settings" aria-label="설정">⚙️</button>' +
-        '</div>' +
-      '</header>' +
-      (demo ? demoBannerHTML() : '') +
-      (trip ? tripBarHTML(trip) : '') +
-      (trip ? '<nav class="tabs" aria-label="여행 기록 탭">' +
-        tabBtn('route', '🗺️', '경로') + tabBtn('expense', '💰', '경비') + tabBtn('packing', '🎒', '짐') + tabBtn('shopping', '🛍️', '쇼핑') +
-        '</nav>' : '') +
-      '<main class="view" id="view">' + (trip ? renderAdultTab(trip) : welcomeHTML()) + '</main>';
+  /* ====================================================== v1.4.0 부티크 헬퍼 */
+  const WEEK_EN = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+  const MON_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  function enDate(iso) {
+    const d = S.parseIso(iso);
+    return d ? WEEK_EN[d.getUTCDay()] + ', ' + MON_EN[d.getUTCMonth()] + ' ' + d.getUTCDate() : '';
+  }
+  function seasonOf(iso) {
+    const m = +String(iso || '').slice(5, 7);
+    return (m === 12 || m <= 2) ? 'WINTER' : m <= 5 ? 'SPRING' : m <= 8 ? 'SUMMER' : 'AUTUMN';
+  }
+  function tripNights(t) { return Math.max(0, S.daysBetween(t.start, t.end)); }
+  function ddayInfo(t) {
+    const today = S.todayIso();
+    const toStart = S.daysBetween(today, t.start);
+    const toEnd = S.daysBetween(today, t.end);
+    if (toStart > 0) return { state: 'before', big: 'D-' + toStart, label: 'DAYS TO GO', days: toStart };
+    if (toEnd >= 0) {
+      const idx = Math.max(0, S.daysBetween(t.start, today));
+      return { state: 'during', big: idx === 0 ? 'D-DAY' : 'D+' + idx, label: idx === 0 ? 'TODAY' : 'TRIP DAY', days: 0, idx: idx };
+    }
+    return { state: 'after', big: 'D+' + Math.max(1, S.daysBetween(t.start, today)), label: 'MEMORIES', days: 0 };
+  }
+  function heroMeta(t) {
+    const d = S.parseIso(t.start), e = S.parseIso(t.end);
+    const nights = tripNights(t);
+    const a = d ? (d.getUTCMonth() + 1) + '.' + d.getUTCDate() + '(' + S.weekdayOf(t.start) + ')' : '';
+    const b = e ? (e.getUTCMonth() + 1) + '.' + e.getUTCDate() + '(' + S.weekdayOf(t.end) + ')' : '';
+    const bits = ['<b>' + esc(nights ? a + ' — ' + b : a) + '</b>'];
+    bits.push(nights ? nights + '박 ' + (nights + 1) + '일' : '당일치기');
+    if (t.people) bits.push(esc(t.people));
+    return bits.join('<i>·</i>');
+  }
+  function stayShortText(stay) {
+    if (!stay) return '';
+    const nights = Math.max(0, S.daysBetween(stay.checkIn, stay.checkOut));
+    return S.shortDate(stay.checkIn) + '–' + S.shortDate(stay.checkOut) + ' · ' + (nights === 0 ? '당일' : nights + '박');
+  }
+  const HERO_ART_M = '<svg class="hero-art art-m" viewBox="0 0 376 132" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+    '<path d="M58 92 C 116 94 176 91 224 81" fill="none" stroke="rgba(255,255,255,.26)" stroke-width="1.6" stroke-dasharray="1 7" stroke-linecap="round"/>' +
+    '<g transform="translate(230 75) rotate(-24) scale(.58)"><path d="M21 3.5L3.5 10.8l6 2.4 2.4 6L21 3.5z" fill="#E08C77"/></g>' +
+    '<g transform="translate(46 86) rotate(-12) scale(.34)" opacity=".85"><path d="M12 20.5s-7.2-4.5-9.4-8.5C1 9.1 3 5.6 6.4 5.6c2 0 3.5 1 4.4 2.4.5.8 1.9.8 2.4 0 .9-1.4 2.4-2.4 4.4-2.4 3.4 0 5.4 3.5 3.8 6.4-2.2 4-9.4 8.5-9.4 8.5z" fill="#E08C77"/></g></svg>';
+  const HERO_ART_D = '<svg class="hero-art art-d" viewBox="0 0 900 158" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+    '<circle cx="772" cy="44" r="76" fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.11)" stroke-width="1"/>' +
+    '<ellipse cx="772" cy="44" rx="29" ry="76" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1"/>' +
+    '<ellipse cx="772" cy="44" rx="76" ry="24" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="1"/>' +
+    '<path d="M-6 144 C 110 152 214 108 326 114 S 526 86 600 48" fill="none" stroke="rgba(255,255,255,.26)" stroke-width="1.8" stroke-dasharray="1 8" stroke-linecap="round"/>' +
+    '<g transform="translate(596 40) rotate(-30) scale(.92)"><path d="M21 3.5L3.5 10.8l6 2.4 2.4 6L21 3.5z" fill="#E08C77"/></g>' +
+    '<g transform="translate(142 116) rotate(-12) scale(.46)" opacity=".85"><path d="M12 20.5s-7.2-4.5-9.4-8.5C1 9.1 3 5.6 6.4 5.6c2 0 3.5 1 4.4 2.4.5.8 1.9.8 2.4 0 .9-1.4 2.4-2.4 4.4-2.4 3.4 0 5.4 3.5 3.8 6.4-2.2 4-9.4 8.5-9.4 8.5z" fill="#E08C77"/></g></svg>';
+
+  function heroHTML(t) {
+    const dd = ddayInfo(t);
+    const day = App.ui.day;
+    const dayStays = (day && day !== S.UNDECIDED) ? S.staysForDay(t, day) : [];
+    const stay = dayStays[0] || S.staysAll(t)[0] || null;
+    const eyebrow = (t.kind === 'domestic' ? 'KOREA TRIP' : 'FAMILY TRIP') + ' — ' + seasonOf(t.start) + ' ' + String(t.start).slice(0, 4);
+    const stayHTML = stay
+      ? '<div class="hero-stay">' + icon('i-bed') + '<b>' + esc(stay.name) + '</b><em>' + esc(stayShortText(stay)) + '</em></div>'
+      : '<div class="hero-stay">' + icon('i-bed') + '<b>아직 숙소가 없어요</b></div>';
+    return '<section class="hero" aria-label="여행 요약">' + HERO_ART_M + HERO_ART_D +
+      '<div class="hero-row"><div class="hero-main">' +
+        '<span class="eyebrow">' + esc(eyebrow) + '</span>' +
+        '<h1>' + esc(t.title) + '</h1>' +
+        '<p class="hero-meta">' + heroMeta(t) + '</p>' +
+      '</div>' +
+      '<div class="hero-dday"><b>' + esc(dd.big) + '</b><span>' + esc(dd.label) + '</span></div></div>' +
+      '<div class="hero-strip">' + stayHTML +
+        '<button class="trip-mini" type="button" data-act="open-trips">여행 선택 ' + icon('i-chev') + '</button>' +
+      '</div></section>';
   }
 
+  function primaryMoney(t, list) {
+    const ts = S.totalsByCur(t, list);
+    if (!ts.length) return '0';
+    const foreign = ts.find((x) => x.cur !== 'KRW');
+    const x = foreign || ts[0];
+    return S.money(x.cur, x.total);
+  }
+
+  function sideHTML(t) {
+    const dd = ddayInfo(t);
+    const nights = tripNights(t);
+    const total = nights + 1;
+    const stops = (t.itinerary || []).filter((it) => !S.isUndecided(it)).length;
+    const stays = S.staysAll(t).length;
+    const photos = Object.keys(t.photos || {}).length;
+    const d = S.parseIso(t.start), e = S.parseIso(t.end);
+    const dateLine = d && e ? (d.getUTCFullYear() + '.' + (d.getUTCMonth() + 1) + '.' + d.getUTCDate() + ' — ' + (e.getUTCMonth() + 1) + '.' + e.getUTCDate()) : '';
+    let progLabel, progVal, progPct;
+    if (dd.state === 'before') { progLabel = '여행까지'; progVal = dd.days + '일 남음'; progPct = Math.round(100 / (dd.days + 1)); }
+    else if (dd.state === 'during') { progLabel = '여행 진행'; progVal = (dd.idx + 1) + '일차 / ' + total + '일'; progPct = Math.min(100, Math.round((dd.idx + 1) / total * 100)); }
+    else { progLabel = '여행'; progVal = '잘 다녀왔어요'; progPct = 100; }
+    const ddSub = dd.state === 'before' ? '여행까지' : (dd.state === 'during' ? '여행 중' : '여행 후');
+    const totals = S.totalsByCur(t, t.expenses);
+    const ordered = totals.filter((x) => x.cur !== 'KRW').concat(totals.filter((x) => x.cur === 'KRW'));
+    const moneyHTML = ordered.length
+      ? ordered.slice(0, 3).map((x) => '<div class="money-row"><span>' + esc(S.curName(x.cur)) + ' 지출</span><b><small>' + esc(S.curSym(x.cur)) + '</small>' + S.fmtNum(x.total) + '</b></div>').join('')
+      : '<div class="money-row"><span>아직 적은 경비가 없어요</span><b><small>₩</small>0</b></div>';
+    const famMoney = primaryMoney(t, S.expensesByBudget(t, 'family'));
+    const kidMoney = primaryMoney(t, S.expensesByBudget(t, 'kid'));
+    const pk = t.packing || []; const pkDone = pk.filter((p) => p.done).length;
+    const pkPct = pk.length ? Math.round(pkDone / pk.length * 100) : 0;
+    const sh = t.shopping || []; const shBought = sh.filter((s) => s.bought).length;
+    const shPct = sh.length ? Math.round(shBought / sh.length * 100) : 0;
+    return '<aside class="side" aria-label="여행 요약 카드">' +
+      '<section class="scard dark">' +
+        '<svg class="side-art" viewBox="0 0 170 150" aria-hidden="true">' +
+          '<circle cx="128" cy="30" r="54" fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.13)" stroke-width="1"/>' +
+          '<ellipse cx="128" cy="30" rx="20" ry="54" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="1"/>' +
+          '<ellipse cx="128" cy="30" rx="54" ry="17" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="1"/>' +
+          '<circle cx="128" cy="30" r="68" fill="none" stroke="rgba(224,140,119,.32)" stroke-width="1.4" stroke-dasharray="1 7" stroke-linecap="round"/></svg>' +
+        '<div class="sc-kick">TRIP OVERVIEW</div>' +
+        '<div class="sc-title">여정 요약</div>' +
+        '<div class="ov-row"><div class="ov-dday"><b>' + esc(dd.big) + '</b><span>' + ddSub + '</span></div>' +
+          '<div class="ov-dates"><b>' + esc(dateLine) + '</b>' + esc([nights ? nights + '박 ' + total + '일' : '당일치기', t.people].filter(Boolean).join(' · ')) + '</div></div>' +
+        '<div class="ov-stats">' +
+          '<div class="ov-stat"><span>일정</span><b>' + stops + '곳</b></div>' +
+          '<div class="ov-stat"><span>숙소</span><b>' + stays + '곳</b></div>' +
+          '<div class="ov-stat"><span>사진</span><b>' + photos + '장</b></div>' +
+        '</div>' +
+        '<div class="ov-prog"><div class="ov-prog-top"><span>' + progLabel + '</span><b>' + esc(progVal) + '</b></div>' +
+          '<div class="bar"><i style="width:' + progPct + '%"></i></div></div>' +
+      '</section>' +
+      '<section class="scard">' +
+        '<div class="sc-kick">BUDGET SNAPSHOT</div>' +
+        '<div class="sc-title">경비 요약</div>' +
+        '<div class="money">' + moneyHTML + '</div>' +
+        '<div class="money-split"><div class="ms"><span>가족 경비</span><b>' + esc(famMoney) + '</b></div>' +
+          '<div class="ms"><span>아이 용돈</span><b>' + esc(kidMoney) + '</b></div></div>' +
+        '<button class="sc-link" type="button" data-act="tab" data-tab="expense">경비 탭에서 보기' + icon('i-chev-r') + '</button>' +
+      '</section>' +
+      '<section class="scard">' +
+        '<div class="sc-kick">PACKING &amp; SHOPPING</div>' +
+        '<div class="sc-title">짐 · 쇼핑 준비</div>' +
+        '<button class="pk-row" type="button" data-act="tab" data-tab="packing"><span>짐 챙기기</span><em>' + pkDone + ' / ' + pk.length + '개 · ' + pkPct + '%</em></button>' +
+        '<div class="bar"><i style="width:' + pkPct + '%"></i></div>' +
+        '<button class="pk-row" type="button" data-act="tab" data-tab="shopping"><span>쇼핑리스트</span><em>' + shBought + ' / ' + sh.length + '개 구매</em></button>' +
+        '<div class="bar coral"><i style="width:' + shPct + '%"></i></div>' +
+      '</section>' +
+    '</aside>';
+  }
+
+  /* ====================================================== shell HTML */
+  function tabsHTML(cls) {
+    return '<nav class="tabs ' + cls + '" aria-label="여행 기록 탭">' +
+      tabBtn('route', 'i-route', '경로') + tabBtn('expense', 'i-wallet', '경비') + tabBtn('packing', 'i-suitcase', '짐') + tabBtn('shopping', 'i-bag', '쇼핑') +
+      '</nav>';
+  }
   function tabBtn(key, ico, label) {
-    return '<button class="tab' + (App.ui.tab === key ? ' on' : '') + '" type="button" data-act="tab" data-tab="' + key + '"><span class="ti">' + ico + '</span>' + label + '</button>';
+    return '<button class="tab' + (App.ui.tab === key ? ' on' : '') + '" type="button" data-act="tab" data-tab="' + key + '">' + icon(ico) + label + '</button>';
+  }
+  function tripSwitchMeta(t) {
+    return [S.rangeLabel(t), t.people].filter(Boolean).join(' · ');
+  }
+  function tripSlimHTML(t) {
+    return '<button class="trip-slim" type="button" data-act="open-trips">' +
+      '<span class="ts-txt"><b>' + esc(t.title) + '</b><em>' + esc(tripSwitchMeta(t)) + '</em></span>' +
+      '<span class="ts-chev">' + icon('i-chev') + '</span></button>';
+  }
+
+  function adultShellHTML(trip) {
+    const demo = S.isDemo();
+    const tab = App.ui.tab;
+    const topbar = '<header class="topbar">' +
+        '<div class="brand"><img class="logo" src="' + ICON_SRC + '" alt="우리 가족 여행 기록 아이콘">' +
+          '<div class="brand-txt"><div class="brand-t">우리 가족 여행 기록</div>' +
+          '<div class="brand-s">FAMTRIP · FAMILY JOURNAL</div></div></div>' +
+        (trip ? '<button class="trip-switch" type="button" data-act="open-trips">' +
+          '<span class="ts-txt"><b>' + esc(trip.title) + '</b><em>' + esc(tripSwitchMeta(trip)) + '</em></span>' +
+          '<span class="ts-chev">' + icon('i-chev') + '</span></button>' : '') +
+        (trip ? tabsHTML('tabs-desk') : '') +
+        '<div class="head-tools top-right">' +
+          '<button class="mode-chip" type="button" data-act="mode-kid" title="아이 모드로 바꾸기"><i class="dot"></i>어른 모드</button>' +
+          '<button class="icon-btn" type="button" data-act="open-settings" aria-label="설정">' + icon('i-gear') + '</button>' +
+        '</div>' +
+      '</header>';
+    let body = '';
+    if (!trip) {
+      body = '<main class="amain view welcome-main">' + welcomeHTML() + '</main>';
+    } else if (tab === 'route') {
+      body = '<main class="amain view" data-tab="route">' + heroHTML(trip) + tabsHTML('tabs-m') +
+        renderAdultTab(trip) + sideHTML(trip) + '</main>';
+    } else {
+      body = '<main class="amain view tab-main" data-tab="' + esc(tab) + '">' + tabsHTML('tabs-m') + tripSlimHTML(trip) +
+        '<div class="tab-body">' + renderAdultTab(trip) + '</div></main>';
+    }
+    return topbar + (demo ? demoBannerHTML() : '') + body;
   }
 
   function demoBannerHTML() {
-    return '<div class="demo-banner"><b>🌿 예시 여행을 둘러보는 중이에요.</b> 실제 내 기록과 섞이지 않아요.' +
+    return '<div class="demo-banner"><b>✈️ 예시 여행을 둘러보는 중이에요.</b> 실제 내 기록과 섞이지 않아요.' +
       '<div class="db-btns"><button class="save" type="button" data-act="demo-to-real">이 예시 여행 내 것으로 저장</button>' +
       '<button type="button" data-act="demo-close">예시 닫기</button></div></div>';
   }
 
-  function tripBarHTML(trip) {
-    const meta = [S.rangeLabel(trip), trip.people].filter(Boolean).join(' · ');
-    return '<button class="trip" type="button" data-act="open-trips">' +
-      '<span class="trip-ico">' + (trip.kind === 'domestic' ? '🚗' : '✈️') + '</span>' +
-      '<span class="trip-txt"><b>' + esc(trip.title) + '</b><small>' + esc(meta) + '</small></span>' +
-      '<span class="trip-chev">▾</span></button>';
-  }
-
   function welcomeHTML() {
     return '<div class="welcome">' +
-      '<div class="w-logo">' + logoSvg(34) + '</div>' +
+      '<div class="w-logo"><img src="' + ICON_SRC + '" alt="우리 가족 여행 기록 아이콘"></div>' +
       '<h1>우리 가족 여행 기록</h1>' +
       '<p class="lead">어른은 폰에서, 아이는 패드에서<br>우리 가족의 여행을 차곡차곡 쌓아요</p>' +
       '<div class="w-feats">' +
@@ -236,7 +396,7 @@
       '</div>' +
       '<div class="w-actions">' +
         '<button class="btn primary" type="button" data-act="new-trip">＋ 새 여행 만들기</button>' +
-        (S.demoState() ? '<button class="btn soft" type="button" data-act="start-demo">🌿 예시 여행 이어 보기</button>' : '<button class="btn soft" type="button" data-act="start-demo">🌿 예시 여행 둘러보기</button>') +
+        (S.demoState() ? '<button class="btn soft" type="button" data-act="start-demo">✈️ 예시 여행 이어 보기</button>' : '<button class="btn soft" type="button" data-act="start-demo">✈️ 예시 여행 둘러보기</button>') +
       '</div>' +
       '<p class="w-privacy">🔒 가족 사진은 기기·내 구글 드라이브에만 보관 (AI·공유 절대 안 함)</p>' +
       '<button class="w-link" type="button" data-act="import-file">JSON·TXT 기록 가져오기</button>' +
@@ -246,7 +406,7 @@
   function kidShellHTML(trip) {
     if (!trip) {
       return '<div class="pad" data-kidtab="empty"><header class="pad-head">' +
-        '<div class="pad-brand"><div class="logo">' + logoSvg(23) + '</div><div><div class="pad-brand-t">우리 가족 여행 기록</div><div class="pad-brand-s"><span class="kid-dot"></span>아이 모드 · 우리 아이 화면</div></div></div>' +
+        '<div class="pad-brand"><img class="logo" src="' + ICON_SRC + '" alt="우리 가족 여행 기록 아이콘"><div><div class="pad-brand-t">우리 가족 여행 기록</div><div class="pad-brand-s"><span class="kid-dot"></span>아이 모드 · 우리 아이 화면</div></div></div>' +
         '<div class="pad-tabs"></div>' +
         '<div class="pad-right"><button class="pad-mode" type="button" data-act="mode-adult">← 어른 모드로</button><button class="pad-gear" type="button" data-act="open-settings" aria-label="설정">⚙️</button></div>' +
         '</header>' +
@@ -255,7 +415,7 @@
     }
     return '<div class="pad" data-kidtab="' + esc(App.ui.kidTab) + '">' +
       '<header class="pad-head">' +
-        '<div class="pad-brand"><div class="logo">' + logoSvg(23) + '</div>' +
+        '<div class="pad-brand"><img class="logo" src="' + ICON_SRC + '" alt="우리 가족 여행 기록 아이콘">' +
           '<div><div class="pad-brand-t">우리 가족 여행 기록</div><div class="pad-brand-s"><span class="kid-dot"></span>아이 모드 · 우리 아이 화면' + (S.isDemo() ? ' · 예시' : '') + '</div></div></div>' +
         '<nav class="pad-tabs" aria-label="아이 모드 탭">' +
           '<button class="pad-tab' + (App.ui.kidTab === 'schedule' ? ' on' : '') + '" type="button" data-act="kid-tab" data-tab="schedule"><span class="ti">✈️</span>여행</button>' +
@@ -265,7 +425,7 @@
         '<div class="pad-right">' +
           '<span class="pad-privacy"><span class="lk">🔒</span>우리 가족만 보는 사진이에요</span>' +
           '<button class="pad-mode" type="button" data-act="mode-adult">어른 모드</button>' +
-          '<button class="pad-gear" type="button" data-act="open-settings" aria-label="설정">⚙️</button>' +
+          '<button class="pad-gear" type="button" data-act="open-settings" aria-label="설정">' + icon('i-gear') + '</button>' +
         '</div>' +
       '</header>' +
       (App.ui.kidTab === 'map' ? FT.Kid.mapBody(trip) : App.ui.kidTab === 'allowance' ? FT.Kid.allowanceBody(trip) : FT.Kid.schedBody(trip)) +
@@ -625,7 +785,7 @@
         '<div class="sheet-foot">' +
           '<button class="btn primary" type="button" id="btnSetSave">저장하고 닫기</button>' +
         '</div>' +
-        '<p class="app-ver">🌿 famtrip ' + esc(FT.VERSION || 'v1.3.0') + ' · 세이지 그린 가족 여행 노트</p>'
+        '<p class="app-ver">💌 famtrip ' + esc(FT.VERSION || 'v1.4.0') + ' · FAMTRIP · FAMILY JOURNAL</p>'
     });
 
     const $ = (sel) => sh.body.querySelector(sel);
@@ -641,6 +801,7 @@
     }
     $('#btnSetSave').addEventListener('click', () => {
       grab(); sh.close(); toast('설정을 저장했어요');
+      render();
       if (FT.Sheet && FT.Sheet.syncSoon) FT.Sheet.syncSoon(200);
     });
     sh.wrap.addEventListener('click', (e) => { if (e.target === sh.wrap) grab(); });

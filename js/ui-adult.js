@@ -60,17 +60,31 @@
     return ['🍙', '🚃', '🏨', '🎟️'][i % 4];
   }
 
-  /* ========================================================== v1.3.0 기간별 숙소 */
+  /* v1.4.0 — 날짜 칸을 시안처럼: DAY 01 — TUESDAY, JAN 5 */
+  const WEEK_EN = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+  const MON_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  function enDateOf(iso) {
+    const d = S.parseIso(iso);
+    return d ? WEEK_EN[d.getUTCDay()] + ', ' + MON_EN[d.getUTCMonth()] + ' ' + d.getUTCDate() : '';
+  }
+  const ICO = function (id) { return FT.UI.icon(id); };
+
+  /* ========================================================== v1.3.0 기간별 숙소 (v1.4.0 스테이 바) */
   function stayCardHTML(t, s) {
-    const memoLine = [s.place, s.memo].filter(Boolean).join(' · ');
+    const placeLine = [s.place, s.memo].filter(Boolean).join(' · ');
+    const nights = Math.max(0, S.daysBetween(s.checkIn, s.checkOut));
+    const tail = nights === 0 ? '당일' : nights + '박';
+    const dateTxt = S.shortDate(s.checkIn) + '(' + S.weekdayOf(s.checkIn) + ') — ' + S.shortDate(s.checkOut) + '(' + S.weekdayOf(s.checkOut) + ') · ' + tail;
     const link = S.stayMapLink(s);
-    return '<section class="stay-card" aria-label="숙소">' +
-      '<div class="sc-top"><span class="sc-ico">🏨</span>' +
-        '<div class="sc-main"><div class="sc-name">' + esc(s.name) + '</div>' +
-          (memoLine ? '<div class="sc-memo">' + esc(memoLine) + '</div>' : '') + '</div>' +
-        '<a class="mapbtn sc-map" href="' + esc(link) + '" target="_blank" rel="noopener">📍 구글맵</a></div>' +
-      '<div class="sc-foot"><span class="sc-period">🗓 ' + esc(S.stayRangeText(s)) + '</span>' +
-        '<button class="sc-manage" type="button" data-act="manage-stays">✎ 기간별 숙소 관리</button></div>' +
+    return '<section class="staybar stay-card" aria-label="숙소">' +
+      '<div class="stay-top">' +
+        '<span class="stay-ico">' + ICO('i-bed') + '</span>' +
+        '<div class="stay-main"><div class="stay-name"><span class="stay-kicker">STAY</span><b>' + esc(s.name) + '</b></div>' +
+          (placeLine ? '<div class="stay-place">' + esc(placeLine) + '</div>' : '') + '</div>' +
+        '<a class="gm stay-map" href="' + esc(link) + '" target="_blank" rel="noopener">' + ICO('i-pin') + '구글맵</a>' +
+      '</div>' +
+      '<div class="stay-foot"><span class="stay-dates">' + ICO('i-cal') + esc(dateTxt) + '</span>' +
+        '<button class="stay-manage" type="button" data-act="manage-stays">기간별 숙소 관리' + ICO('i-chev-r') + '</button></div>' +
       '</section>';
   }
   function stayAreaHTML(t, day) {
@@ -79,10 +93,10 @@
     const all = S.staysAll(t);
     if (all.length) {
       return '<div class="stay-area"><button class="stay-none" type="button" data-act="manage-stays">' +
-        '<span class="sn-ico">🏨</span><b>이 날은 숙소 없음</b><small>기간별 숙소 관리 ›</small></button></div>';
+        '<span class="sn-ico">' + ICO('i-bed') + '</span><b>이 날은 숙소 없음</b><small>기간별 숙소 관리' + ICO('i-chev-r') + '</small></button></div>';
     }
     return '<div class="stay-area"><button class="stay-none add" type="button" data-act="manage-stays">' +
-      '<span class="sn-ico">🏨</span><b>숙소 추가</b><small>기간별로 묶어 관리해요 ›</small></button></div>';
+      '<span class="sn-ico">' + ICO('i-bed') + '</span><b>숙소 추가</b><small>기간별로 묶어 관리해요' + ICO('i-chev-r') + '</small></button></div>';
   }
 
   /* ========================================================== ① 경로 */
@@ -98,14 +112,15 @@
     const time = it.time ? '<span class="time">' + esc(it.time) + '</span>' : '<span class="time none">시간 미정</span>';
     const link = S.mapLinkFor(it);
     return '<article class="icard" data-act="edit-item" data-id="' + it.id + '">' +
-      '<div class="icard-top">' + time +
-        '<div class="icard-ttl"><h3>' + esc(it.place) + '</h3>' + (it.memo ? '<p class="icard-sub">' + esc(it.memo) + '</p>' : '') + '</div>' +
-        '<a class="mapbtn" href="' + esc(link) + '" target="_blank" rel="noopener">📍 구글맵</a>' +
+      '<div class="icard-top">' +
+        '<div class="icard-ttl">' + time + '<h3>' + esc(it.place) + '</h3></div>' +
+        '<a class="mapbtn gm" href="' + esc(link) + '" target="_blank" rel="noopener">' + ICO('i-pin') + '구글맵</a>' +
       '</div>' +
+      (it.memo ? '<p class="icard-sub">' + esc(it.memo) + '</p>' : '') +
       '<div class="icard-thumbs">' +
-        (photos.length ? thumbs + more : '<span class="no-photo">아직 사진이 없어요</span>') +
-        '<button class="add-photo" type="button" data-act="add-photo" data-item="' + it.id + '">＋ 사진</button>' +
-        (photos.length ? '<span class="ph-count">사진 ' + photos.length + '장</span>' : '') +
+        (photos.length ? '<span class="thumbs">' + thumbs + more + '</span>' : '') +
+        '<button class="add-photo" type="button" data-act="add-photo" data-item="' + it.id + '">' + ICO('i-cam') + '사진</button>' +
+        (photos.length ? '<span class="ph-count">사진 ' + photos.length + '장</span>' : '<span class="no-photo">아직 사진이 없어요</span>') +
       '</div>' +
       '</article>';
   }
@@ -123,7 +138,9 @@
             '<option value="" selected disabled>날짜 고르기</option>' + opts +
           '</select></label>' +
         '<a class="mapbtn mapico" href="' + esc(link) + '" target="_blank" rel="noopener" aria-label="구글맵" title="구글맵">📍</a>' +
-      '</div></article>';
+      '</div>' +
+      (it.memo ? '<p class="icard-sub">' + esc(it.memo) + '</p>' : '') +
+      '</article>';
   }
 
   function tabRoute(t) {
@@ -131,18 +148,21 @@
     const undecided = day === S.UNDECIDED;
     const items = S.dayItems(t, day);
     const undCount = S.dayItems(t, S.UNDECIDED).length;
-    /* v1.3.0-r1 — 날짜 줄: 맨 왼쪽 고정 [📌 미정] + 가운데 날짜 칩만 가로 스크롤 */
-    const pinChip = '<button class="dchip pin-chip' + (undecided ? ' on' : '') + '" type="button" data-act="pick-day" data-date="' + S.UNDECIDED + '" id="undecidedChip" aria-label="미정 · 날짜 미정 가고 싶은 곳"><b>📌 미정</b><span>' + (undCount ? undCount + '곳' : '가고 싶은 곳') + '</span></button>';
+    /* v1.3.0-r1 — 날짜 줄: 맨 왼쪽 고정 [📌 미정] + 날짜 칩 (8일 이하: 한 줄에 꽉 차게 / 9일 이상: 가로 스크롤) */
+    const many = t.days.length > 8;
+    const pinChip = '<button class="dchip pin-chip' + (undecided ? ' on' : '') + '" type="button" data-act="pick-day" data-date="' + S.UNDECIDED + '" id="undecidedChip" aria-label="미정 · 날짜 미정 가고 싶은 곳"><b>' + ICO('i-pin') + '미정</b><span>' + (undCount ? undCount + '곳' : '가고 싶은') + '</span></button>';
     const chips = t.days.map((d) => '<button class="dchip' + (d === day ? ' on' : '') + '" type="button" data-act="pick-day" data-date="' + d + '"><b>' + S.shortDate(d) + '</b><span>' + S.weekdayOf(d) + '</span></button>').join('');
-    const chipsBar = '<div class="dates-bar" role="tablist" aria-label="날짜">' + pinChip +
-      '<div class="chips-scroll dates-scroll" role="presentation">' + chips + '</div></div>';
+    const chipsBar = '<div class="dates-bar' + (many ? ' many' : '') + '" role="tablist" aria-label="날짜">' + pinChip +
+      '<div class="chips-scroll dates-scroll" role="presentation"' + (many ? '' : ' style="--n:' + Math.max(1, t.days.length) + '"') + '>' + chips + '</div></div>';
     const label = (t.dayLabels && t.dayLabels[day]) || '';
+    const dayIdx = t.days.indexOf(day);
+    const kicker = undecided ? 'UNDECIDED — WISH LIST' : 'DAY ' + String(dayIdx + 1).padStart(2, '0') + ' — ' + enDateOf(day);
     const head = undecided
-      ? '<div class="day-head"><h2>📌 미정</h2><div class="dh-right"><span class="day-sum">' + items.length + '곳</span></div></div>'
-      : '<div class="day-head"><h2>' + S.dateWithWeek(day) +
-      ' <button class="day-tag' + (label ? '' : ' empty') + '" type="button" data-act="edit-day-label">' + esc(label || '＋ 이름 붙이기') + '</button></h2>' +
+      ? '<div class="day-head"><div class="day-title"><div class="day-kicker">' + kicker + '</div><h2>📌 미정</h2></div><div class="dh-right"><span class="day-sum">' + items.length + '곳</span></div></div>'
+      : '<div class="day-head"><div class="day-title"><div class="day-kicker">' + esc(kicker) + '</div><h2>' + S.dateWithWeek(day) +
+      ' <button class="day-tag' + (label ? '' : ' empty') + '" type="button" data-act="edit-day-label">' + esc(label || '＋ 이름 붙이기') + '</button></h2></div>' +
       '<div class="dh-right"><span class="day-sum">일정 ' + items.length + '곳</span>' +
-      '<button class="swap-btn" type="button" data-act="swap-day">⇄ 날 바꾸기</button></div></div>';
+      '<button class="swap-btn" type="button" data-act="swap-day">' + ICO('i-swap') + '날 바꾸기</button></div></div>';
     const cards = items.length
       ? (undecided
         ? '<section class="icards" aria-label="📌 미정">' + items.map((it) => undecidedCard(t, it)).join('') + '</section>'
@@ -151,25 +171,26 @@
         ? '<div class="empty-day"><div class="ed-ico">📌</div><b>날짜를 아직 정하지 않은 곳이 없어요</b><span>가고 싶은 식당 · 카페 · 장소를<br>＋ 일정 추가에서 날짜를 📌 미정으로 골라 모아 두고, 나중에 날짜로 옮겨요.</span></div>'
         : '<div class="empty-day"><div class="ed-ico">🗺️</div><b>이 날 일정이 아직 없어요</b><span>위의 ＋ 일정 추가로 하나씩 넣거나,<br>붙여 넣기로 한 번에 넣어 보세요.</span></div>');
     const quick = '<div class="quickbar four">' +
-      '<button class="qbtn main" type="button" data-act="add-item">＋ 일정 추가</button>' +
-      '<button class="qbtn alt" type="button" data-act="paste-schedule">붙여 넣기</button>' +
-      '<button class="qbtn rec" type="button" data-act="recommend-open">✨ 추천 일정</button>' +
-      '<button class="qbtn map" type="button" data-act="open-map" aria-label="일정 지도 열기">🗺️ 지도</button>' +
+      '<button class="qbtn main" type="button" data-act="add-item">' + ICO('i-plus') + '일정 추가</button>' +
+      '<button class="qbtn alt" type="button" data-act="paste-schedule">' + ICO('i-clip') + '붙여 넣기</button>' +
+      '<button class="qbtn rec" type="button" data-act="recommend-open">' + ICO('i-spark') + '추천 일정</button>' +
+      '<button class="qbtn map" type="button" data-act="open-map" aria-label="일정 지도 열기">' + ICO('i-map') + '지도</button>' +
       '</div>';
     /* v1.2.0 — 종이 여행일지·그림 사진 첨부 (글 입력 + 사진 업로드) */
     const diaryText = undecided ? '' : ((t.diaries && t.diaries[day]) || '');
     const diaryCard = '<section class="adult-diary" aria-label="오늘의 여행일지">' +
-      '<div class="ad-head"><div class="ad-title">📔 여행일지 <small>' + S.dateWithWeek(day) + '</small></div>' +
+      '<svg class="diary-deco" viewBox="0 0 68 40" aria-hidden="true"><path d="M2 34 C 16 36 24 26 34 24 S 48 12 56 7" fill="none" stroke="rgba(29,77,84,.35)" stroke-width="1.4" stroke-dasharray="1 5" stroke-linecap="round"/><g transform="translate(52 2) rotate(-32) scale(.5)"><path d="M21 3.5L3.5 10.8l6 2.4 2.4 6L21 3.5z" fill="rgba(217,107,82,.75)"/></g></svg>' +
+      '<div class="ad-head"><div class="ad-title">' + ICO('i-book') + '<b>여행일지</b><small>' + S.dateWithWeek(day) + ' · 자동 저장</small></div>' +
         '<div class="ad-tools">' +
-          '<button class="ad-btn" type="button" data-act="diary-add-camera" data-day="' + day + '">📷 일지 찍기</button>' +
-          '<button class="ad-btn" type="button" data-act="diary-add-gallery" data-day="' + day + '">🖼 사진 올리기</button>' +
+          '<button class="ad-btn" type="button" data-act="diary-add-camera" data-day="' + day + '">' + ICO('i-cam') + '일지 찍기</button>' +
+          '<button class="ad-btn" type="button" data-act="diary-add-gallery" data-day="' + day + '">' + ICO('i-img') + '사진 올리기</button>' +
         '</div></div>' +
-      '<textarea class="ad-input" id="adultDiaryInput" data-day="' + day + '" placeholder="오늘은 어땠어요? 종이에 쓰고 그린 일기·그림은 사진으로 올려도 돼요!" spellcheck="false">' + esc(diaryText) + '</textarea>' +
+      '<textarea class="ad-input diary-text" id="adultDiaryInput" data-day="' + day + '" placeholder="오늘은 어땠어요? 종이에 쓰고 그린 일기·그림은 사진으로 올려도 돼요!" spellcheck="false">' + esc(diaryText) + '</textarea>' +
       diaryPhotoStripHTML(t, day, 'adult') +
-      '<div class="ad-foot"><span class="saved" id="adultDiarySaved">✓ 저장됐어요</span><span class="ad-hint">종이 일지·그림은 가볍게 줄여 이 기기에만 보관</span></div>' +
+      '<div class="ad-foot"><span class="saved" id="adultDiarySaved">✓ 저장했어요</span><span class="ad-hint">종이에 쓴 일기·그림은 사진으로 남겨요</span></div>' +
       '</section>';
-    return chipsBar + quick +
-      '<div class="route-page">' + (undecided ? '' : stayAreaHTML(t, day)) + head + cards + (undecided ? '' : diaryCard) + '</div>';
+    return '<div class="chips-row">' + chipsBar + quick + '</div>' +
+      '<div class="content route-page">' + (undecided ? '' : stayAreaHTML(t, day)) + head + cards + (undecided ? '' : diaryCard) + '</div>';
   }
 
   /* ========================================================== v1.2.0 종이 여행일지 사진 */
@@ -361,8 +382,8 @@
 
     return (view === 'cat' ? '<div class="cats" role="tablist" aria-label="경비 분류">' + cats + '<button class="cat add" type="button" data-act="manage-cats" data-kind="expense" aria-label="분류 편집">＋</button></div>' : '') +
       '<div class="quickbar">' +
-        '<button class="qbtn main" type="button" data-act="add-expense">＋ 경비 추가</button>' +
-        '<button class="qbtn alt" type="button" data-act="receipt-capture">📷 영수증 인식</button>' +
+        '<button class="qbtn main" type="button" data-act="add-expense">' + ICO('i-plus') + '경비 추가</button>' +
+        '<button class="qbtn alt" type="button" data-act="receipt-capture">' + ICO('i-cam') + '영수증 인식</button>' +
       '</div>' +
       '<div class="exp-page">' +
         '<section class="summary" aria-label="경비 합계">' + sumHTML + '</section>' +
@@ -388,8 +409,8 @@
     const listHTML = mine.length ? '<ul class="packlist">' + rows + '</ul>' : '<div class="empty-line">' + esc(cat) + ' 항목이 아직 없어요. 위의 ＋ 항목 추가로 넣어 보세요.</div>';
     return '<div class="cats" role="tablist" aria-label="짐 분류">' + cats + '<button class="cat add" type="button" data-act="manage-cats" data-kind="packing" aria-label="분류 편집">＋</button></div>' +
       '<div class="quickbar">' +
-        '<button class="qbtn main" type="button" data-act="add-pack">＋ 항목 추가</button>' +
-        '<button class="qbtn alt" type="button" data-act="load-prev-pack">이전 여행</button>' +
+        '<button class="qbtn main" type="button" data-act="add-pack">' + ICO('i-plus') + '항목 추가</button>' +
+        '<button class="qbtn alt" type="button" data-act="load-prev-pack">' + ICO('i-suitcase') + '이전 여행</button>' +
       '</div>' +
       '<div class="pack-page">' +
         '<section class="pack-sum" aria-label="짐 준비 진행">' +
@@ -438,8 +459,8 @@
     }).join('');
     return '<div class="stores" role="tablist" aria-label="구매처">' + chips + '<button class="store add" type="button" data-act="manage-cats" data-kind="store" aria-label="구매처 편집">＋</button></div>' +
       '<div class="quickbar">' +
-        '<button class="qbtn main" type="button" data-act="add-shop">＋ 상품 추가</button>' +
-        '<button class="qbtn alt" type="button" data-act="shopping-capture">📷 캡쳐 올리기</button>' +
+        '<button class="qbtn main" type="button" data-act="add-shop">' + ICO('i-plus') + '상품 추가</button>' +
+        '<button class="qbtn alt" type="button" data-act="shopping-capture">' + ICO('i-cam') + '캡처 올리기</button>' +
       '</div>' +
       '<div class="shop-page"><div class="shop-head"><h2>' + esc(store) + ' 살 것</h2>' +
         '<div class="shop-right"><a class="shop-map" href="' + esc(S.mapsSearchLink(store)) + '" target="_blank" rel="noopener">📍 근처 ' + esc(store) + '</a>' +
@@ -1843,8 +1864,12 @@
       if (!ta) return;
       const saved = document.getElementById('adultDiarySaved');
       const day = ta.getAttribute('data-day') || ui().day;
+      /* v1.4.0 — 일지 입력칸이 쓴 만큼 부드럽게 늘어난다 */
+      const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.max(66, Math.min(260, ta.scrollHeight + 2)) + 'px'; };
+      fit();
       let timer = null;
       ta.addEventListener('input', () => {
+        fit();
         t.diaries = t.diaries || {};
         t.diaries[day] = ta.value;
         if (saved) { saved.classList.add('off'); saved.textContent = '저장 중…'; }
