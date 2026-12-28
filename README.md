@@ -6,7 +6,8 @@
 - 라이브: https://yuuunjk.github.io/famtrip/ (저장소 `yuuunjk/famtrip`)
 - 테마: 세이지 그린 (`#6E947A` · `#4E7059` · 바탕 `#F6F8F3`)
 - 글꼴: **부산단디고딕** (`assets/fonts/busanM.woff2` 400~500 · `busanB.woff2` 600~800). 제목·금액·버튼은 700, 본문·입력은 400~500. 저장소에 함께 둔 woff2 로 오프라인에서도 그대로 불러요. 모든 요소에 `!important` 로 직접 지정해 삼성 인터넷의 '기기 글꼴 사용' 설정에서도 기기 글꼴로 바뀌지 않는다.
-- **v1.3.0-r1** (`sw.js` 캐시 `famtrip-v1.3.0-r1` · 화면 버전 `v1.3.0` 유지 · 아이콘 파일 `icons/*` 는 색 조정 전까지 그대로):
+- **v1.3.0-r2** (`sw.js` 캐시 `famtrip-v1.3.0-r2` · 화면 버전 `v1.3.0` 유지 · 아이콘 교체): 최종 확정한 가족 여행 아이콘(`downloads/famtrip_icon_family_hair_v2.png`, 512×512 · 엄마 눈매 자연스럽게 수정본)을 원본으로 `icons/icon-512.png` · `icons/icon-192.png` · `icons/apple-touch-icon.png` 를 LANCZOS 리사이즈로 새로 만들었습니다. `index.html` · `manifest.json` · `sw.js` CORE 의 아이콘 경로에 `?v=130r2` 를 붙여 이미 설치한 기기에서도 새 아이콘으로 갱신됩니다.
+- **v1.3.0-r1** (`sw.js` 캐시 `famtrip-v1.3.0-r1` · 화면 버전 `v1.3.0` 유지 · 아이콘 파일 `icons/*` 는 r2 까지 그대로):
   - **🗺️ 일정 지도**(어른 모드 경로 탭 상단 `[🗺️ 지도]` 버튼) — `psy6742/family-travel`의 일정 지도(`travel-map.js` + 로컬 `vendor/leaflet.*`)를 부산단디고딕 톤으로 이식. `오늘 동선 / 전체 / 📌 미정 포함` 탭, 날짜 칩(📌 미정 + 날짜), OpenStreetMap 타일 + 세이지 필터, 번호 핀 · 🏨 숙소 핀 · 점선 루트, 하단 시트(번호·시간·주소·`✏️ 위치 수정`·`📍 구글맵`·오늘 순서). 숙소는 기간별 숙소(`stays`: `checkIn`~`checkOut` · `place`)와 예전 `trip.hotel` 모두 호환(불러올 때 `stays`로 옮겨 줌). 첫날 `일정→숙소`, 중간 날 `숙소→일정→숙소`, 마지막 날 `숙소→일정`.
   - **위치 수정·좌표 검색** — `✏️ 위치 수정` 모달에서 핀 끌기 · 지도 탭 · 장소 다시 검색(Nominatim 1초 간격 순차, 도쿄·일본 여행은 한·일·영 별칭으로 한 번 더 찾음). 저장한 좌표는 `itinerary[].lat/lng/geoLabel` · `stays[].lat/lng/geoLabel`에 남아 다시 찾지 않음.
   - **📌 미정** — 날짜를 아직 안 정한 '가고 싶은 곳'을 일정 추가의 날짜 `📌 미정`에서 담고, 초슬림 1줄 카드의 `📅`로 원하는 날짜로 바로 옮김. 어른 모드 경로 탭 날짜 줄 맨 왼쪽 고정 칩.
@@ -115,7 +116,7 @@ assets/         글꼴(BusanDandi M/B woff2) · 지도 SVG · 엽서/캡쳐 일�
   geo/korea-shapes.svg   시·도 17개 (+북한 배경)
   geo/korea-muni.svg     시·군·구 251개 경계 (+북한 배경) — v1.3.0 추가
   geo/world-shapes.svg · lens-shapes.svg  (v1.2.0 이전 지도 — 더 이상 쓰지 않지만 파일은 보관)
-icons/          PWA 아이콘 (v1.3.0에서는 수정하지 않음 — 별도 아이콘 작업)
+icons/          PWA 아이콘 (v1.3.0-r2: 가족 여행 아이콘 512 원본을 LANCZOS 리사이즈해 512 · 192 · 180 생성)
 tools/          지도 생성 · 아이콘 생성 · famtrip-apps-script.txt (Apps Script 원본)
 ```
 
@@ -124,6 +125,6 @@ tools/          지도 생성 · 아이콘 생성 · famtrip-apps-script.txt (Ap
 
 ## 📴 오프라인
 
-`sw.js` 캐시 버전 **`famtrip-v1.3.0-r1`**이 글꼴(부산단디고딕 woff2 두 굵기) · 아이콘 · 지도 SVG(`world-pacific` · `korea-shapes` · `korea-muni`) · 엽서·캡쳐 일러스트 · `vendor/leaflet.*` · 모든 CSS/JS를 미리 캐시합니다. (OpenStreetMap 타일·Nominatim 은 앱 밖 주소라 캐시하지 않고 서비스 워커가 건드리지 않아요 — 온라인일 때만 불러옵니다.)
+`sw.js` 캐시 버전 **`famtrip-v1.3.0-r2`**가 글꼴(부산단디고딕 woff2 두 굵기) · 아이콘 · 지도 SVG(`world-pacific` · `korea-shapes` · `korea-muni`) · 엽서·캡쳐 일러스트 · `vendor/leaflet.*` · 모든 CSS/JS를 미리 캐시합니다. (OpenStreetMap 타일·Nominatim 은 앱 밖 주소라 캐시하지 않고 서비스 워커가 건드리지 않아요 — 온라인일 때만 불러옵니다.)
 오프라인에서도 4개 탭과 아이 모드(여행·추억 지도·내 용돈)가 그대로 열리고, 드라이브·시트 동기화는 오류 대신 **`오프라인 저장됨`**으로 차분하게 표시합니다 (인터넷이 돌아오면 자동으로 다시 보냄). Gemini 를 쓰는 `✨ 추천 일정`·영수증·캡쳐는 인터넷이 필요해요.
 `yuuunjk.github.io` 아래 다른 앱과 Cache Storage를 함께 쓰므로, `activate`에서는 **`famtrip-` 접두사가 붙은 자기 옛 캐시만** 지웁니다.

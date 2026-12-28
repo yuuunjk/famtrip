@@ -7,8 +7,9 @@
    · v1.3.0: 기간별 숙소 · 계속 추가 모달 · 날 바꾸기 · 경비 날짜별 모아보기 · 아이 모드 꽉 찬 하루/여행 목록
      · 추억 지도(대한민국 중심 세계지도 · 시도/251개 시군구 · 핀치 줌) · ✨ 추천 일정(Gemini)
    · v1.3.0-r1: 🗺️ 일정 지도(③ 미니멀 OpenStreetMap · Leaflet 로컬 벤더 vendor/leaflet.*) · 📌 미정(날짜 미정 가고 싶은 곳)
-     · OpenStreetMap 타일·Nominatim 검색은 앱 밖 주소라 캐시하지 않고 서비스 워커가 건드리지 않는다 */
-const CACHE = 'famtrip-v1.3.0-r1';
+     · OpenStreetMap 타일·Nominatim 검색은 앱 밖 주소라 캐시하지 않고 서비스 워커가 건드리지 않는다
+   · v1.3.0-r2: 최종 가족 여행 아이콘 교체(엄마 눈매 수정본 · LANCZOS 리사이즈) · 아이콘 경로 캐시 버스팅 ?v=130r2 */
+const CACHE = 'famtrip-v1.3.0-r2';
 const CORE = [
   './',
   './index.html',
@@ -28,9 +29,9 @@ const CORE = [
   './js/ui-kid.js',
   './js/ui-adult.js',
   './js/app.js',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/apple-touch-icon.png',
+  './icons/icon-192.png?v=130r2',
+  './icons/icon-512.png?v=130r2',
+  './icons/apple-touch-icon.png?v=130r2',
   './assets/fonts/busanM.woff2',
   './assets/fonts/busanB.woff2',
   './assets/geo/world-pacific.svg',
