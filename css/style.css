@@ -658,8 +658,10 @@ body[data-mode="kid"] .bg-dots{opacity:.42;background-image:radial-gradient(rgba
 @media (max-width: 999px){
   body[data-mode="kid"] .shell{padding:10px 12px 24px}
   .pad{height:auto;min-height:calc(100vh - 34px);overflow:visible}
-  .pad-head{height:auto;flex-wrap:wrap;gap:8px;padding:4px 2px 2px}
-  .pad-brand{width:auto;flex:1 1 180px}
+  .pad-head{height:auto;flex-wrap:wrap;gap:8px;padding:4px 0 6px}
+  .pad-brand{width:auto;flex:1 1 180px;min-width:0}
+  .pad-brand > div{min-width:0}
+  .pad-brand-t{overflow:hidden;text-overflow:ellipsis}
   .pad-tabs{order:3;flex:1 1 100%;justify-content:stretch}
   .pad-tab{flex:1;min-width:0;height:44px;font-size:18px;padding:0 10px}
   .pad-privacy{font-size:11.5px;height:32px;padding:0 10px}
@@ -1153,6 +1155,56 @@ body[data-mode="kid"] .bg-dots{opacity:.42;background-image:radial-gradient(rgba
 
 @media (min-width: 1000px){
   .kid-trips{justify-content:center}
+}
+
+/* ============================================================
+   v1.4.0-r3 — 아이 모드 세로형(태블릿 800×1280 · 폰 412×915 · 360×800) 정렬 정리
+     · 상단 머리: 좌우 끝선을 본문(12px)과 맞추고, 폰에서는 브랜드가 한 줄을 차지
+     · 여행 고르기 칩: 좁은 화면에서 가로 가득 채워 날짜 줄·카드와 좌우 끝선 일치
+     · 날짜 줄: 폰 폭에서는 8칸 압축 대신 가로 스와이프(칩 74px, 라벨 한 줄)
+     · 빈 하루 카드: 가운데 정렬 누수 제거 · 비행기 그림이 왼쪽 위에 붙던 문제 수정
+     · 추억 지도(태블릿 세로): 세계 지도 캔버스 높이 제한 · 다녀온 곳 카드가 남는 높이를 채움
+     · 내 용돈(태블릿 세로): 왼쪽 합계 카드 + 오른쪽 사용내역 2열
+     · 아주 좁은 폰: 우리나라 지도 핀치 안내가 시·도 토글과 겹치지 않게 아래 왼쪽으로
+   ============================================================ */
+@media (max-width: 480px){
+  .pad-brand{flex:1 1 100%}
+}
+
+@media (max-width: 640px){
+  .date-strip{display:flex;overflow-x:auto;scrollbar-width:none;gap:4px;padding:1px 0}
+  .date-strip::-webkit-scrollbar{display:none}
+  .date-strip .kdate,.date-strip.many .kdate{flex:0 0 74px}
+  .date-strip .kdate .kd-sub{display:block;white-space:nowrap;text-align:center;font-size:10px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;word-break:keep-all;-webkit-line-clamp:unset}
+}
+
+@media (max-width: 999px){
+  .kid-trips .ktrip{flex:1 0 auto;justify-content:center}
+  .kid-trips .ktrip b{min-width:0}
+}
+
+/* 태블릿 세로(600~999): 지도·내 용돈을 화면 높이에 맞춰 균형 있게 */
+@media (min-width: 600px) and (max-width: 999px){
+  .map-card{flex:none}
+  .map-canvas{flex:none;height:auto}
+  .map-canvas[data-view="world"]{aspect-ratio:16/9}
+  .map-canvas[data-view="korea"]{aspect-ratio:1/1}
+  .map-side{flex:1;min-height:0}
+  .side-card.places{flex:1;min-height:0;overflow-y:auto}
+  .allow-body{flex-direction:row;gap:12px}
+  .allow-side{width:280px}
+  .allow-list{padding:12px 13px;border-radius:24px}
+  .ag-wrap{overflow-y:auto}
+}
+
+/* 빈 하루 카드 (모든 아이 모드 폭) — .empty-day 공용 규칙의 가운데 정렬·절대 위치 그림 되돌림 */
+.kbig.empty-day{text-align:left}
+.kbig.empty-day .kb-photo.empty img{position:static;inset:auto;width:220px;max-width:62%;height:auto;object-fit:contain;margin:0 auto}
+.kbig.empty-day .kb-photo.empty b{max-width:520px;line-height:1.35}
+
+@media (max-width: 400px){
+  .pinch-hint.tl{top:auto;bottom:8px;left:8px}
+  .plabel2{font-size:10px}
 }
 
 
