@@ -1646,7 +1646,7 @@ body[data-mode="adult"] .tabs{margin-top:11px}
   .trip-slim{display:none}
   .topbar .head-tools.top-right{margin-left:12px}
   .demo-banner{margin:10px 30px 0}
-  .amain{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"hero side" "chips side" "content side";column-gap:20px;padding:16px 30px 10px;max-width:1320px}
+  .amain{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"hero side" "chips side" "content side";column-gap:20px;row-gap:0;align-items:start;padding:16px 30px 10px;max-width:1320px}
   .amain.tab-main{display:block;max-width:1120px;padding:16px 30px 30px}
   .amain.welcome-main{display:block;max-width:520px}
   .hero{grid-area:hero;border-radius:22px;height:158px;display:flex;flex-direction:column}
@@ -1691,7 +1691,7 @@ body[data-mode="adult"] .tabs{margin-top:11px}
   .icard-ttl h3{font-size:14px}
   .adult-diary{margin-top:10px;padding:11px 14px 10px}
   .ad-input{margin-top:7px;padding:8px 12px;line-height:1.55;min-height:58px}
-  .side{grid-area:side;display:flex;flex-direction:column;gap:11px;padding-top:16px;min-width:0}
+  .side{grid-area:side;display:flex;flex-direction:column;gap:11px;padding-top:0;margin-top:0;min-width:0;align-self:start}
   .scard{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 17px 15px;box-shadow:var(--shadow)}
   .sc-kick{font-size:8px;font-weight:700;letter-spacing:.17em;color:var(--coral);white-space:nowrap}
   .sc-title{font-family:"BusanDandi",sans-serif;font-size:13px;font-weight:700;color:var(--ink);margin-top:2px;white-space:nowrap}
