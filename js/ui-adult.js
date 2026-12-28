@@ -89,7 +89,9 @@
   function flightBarHTML(t) {
     const list = Array.isArray(t.flights) ? t.flights : [];
     if (!list.length) {
-      return '<div class="flight-area"><button class="flight-add" type="button" data-act="manage-flights">✈️ 항공·교통 추가</button></div>';
+      /* v1.5.0-r1 — 숙소 추가 바와 같은 가로 꽉 찬 카드 바(좌우 끝선·높이 44px·여백 동일) */
+      return '<div class="flight-area"><button class="flight-none flight-add" type="button" data-act="manage-flights">' +
+        '<span class="fn-ico" aria-hidden="true">✈️</span><b>항공·교통 추가</b><small>항공편 · 기차를 관리해요' + ICO('i-chev-r') + '</small></button></div>';
     }
     const rows = list.map((f) => {
       const times = [f.depTime, f.arrTime].filter(Boolean).join(' → ');

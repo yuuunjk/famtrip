@@ -1944,3 +1944,75 @@ body[data-mode="adult"] .tabs{margin-top:11px}
   .sd-row,.sd-sec{break-inside:avoid}
   .sd-total{background:#1D4D54!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* ============================================================
+   v1.5.0-r1 — 세로형(폰 412×915 · 태블릿 세로 800×1280) 정렬·간격 칼정렬
+     · 세로 리듬 통일 — 블록 사이 12px · 묶음 안 8px · 머리→목록 10px
+     · 경로 탭: 날짜 칩 ↔ 4버튼 8px, 4버튼 동일 4열 그리드(좌우 끝선·간격 일치)
+     · ✈️ 항공·교통 추가도 숙소 추가 바와 같은 가로 꽉 찬 카드 바(높이 44px·여백 동일)
+     · DAY 헤더 2줄 구조 — 1줄: 날짜·이름(왼쪽) / 일정 N곳(오른쪽), 2줄: 시간순 정렬·날 바꾸기(오른쪽)
+     · 경비·짐·쇼핑 탭 머리·목록 좌우 끝선(패딩 0)과 간격 리듬 정리
+     · 가로 1368×855(≥1000px) 레이아웃은 바꾸지 않는다
+   ============================================================ */
+@media (max-width: 999px){
+  /* ---------- 1) 탭 ↔ 첫 블록 12px · 탭 앞 12px ---------- */
+  body[data-mode="adult"] .tabs.tabs-m{margin-top:12px}
+  .amain .chips-row{margin-top:12px}
+  .tab-content > .cats,.tab-content > .stores{margin-top:12px}
+  body[data-mode="adult"] .tab-content > .quickbar{margin-top:10px}
+  body[data-mode="adult"] .tab-content > .quickbar:first-child{margin-top:12px}
+
+  /* ---------- 2) 경로: 날짜 칩 ↔ 4버튼 8px · 4버튼 동일 4열 ---------- */
+  .chips-row .quickbar.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%;margin-top:8px}
+  .chips-row .quickbar.four > .qbtn{width:100%;min-width:0;margin:0}
+
+  /* ---------- 3) 경로 콘텐츠 세로 리듬 (블록 12px · 머리→목록 10px) ---------- */
+  .content.route-page > .stay-area{margin-top:12px}
+  .content.route-page > .flight-area{margin-top:12px}
+  .content.route-page > .flightbar{margin-top:12px}
+  .content.route-page > .day-head{margin-top:12px}
+  .stay-area + .day-head{margin-top:12px}
+  .content.route-page > .icards{margin-top:10px}
+  .content.route-page > .empty-day{margin-top:10px}
+  .content.route-page > .adult-diary{margin-top:12px}
+  .stay-area{gap:8px}
+
+  /* ---------- 4) ✈️ 항공·교통 빈 상태: 숙소 추가 바와 똑같은 가로 꽉 찬 바 ---------- */
+  .flight-area .flight-add.flight-none{align-self:stretch;display:flex;align-items:center;gap:8px;width:100%;height:44px;padding:0 12px;
+    border-radius:14px;border:1px dashed var(--line2);background:var(--card);color:var(--teal);text-align:left;font-size:11.5px;font-weight:700;white-space:normal}
+  .flight-none .fn-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:15px;font-size:14px;line-height:1}
+  .flight-none b{flex:none;font-weight:700;white-space:nowrap}
+  .flight-none small{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:2px;font-size:10px;font-weight:700;color:var(--coral-deep);white-space:nowrap}
+  .flight-none small .ic{width:11px;height:11px}
+
+  /* 항공권이 있을 때 요약 바도 숙소 바와 같은 안쪽 여백·아이콘 크기 */
+  .content.route-page > .flightbar{border-radius:16px}
+  .flightbar .fb-top{padding:9px 12px 9px 13px;gap:10px}
+  .flightbar .fb-ico{width:36px;height:36px;border-radius:11px;font-size:17px}
+
+  /* ---------- 5) DAY 헤더 2줄 구조 (1줄: 날짜·이름 / 일정 N곳, 2줄: 시간순 정렬·날 바꾸기) ---------- */
+  .day-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;column-gap:6px;row-gap:8px;
+    margin-top:12px;padding:0}
+  .day-head .day-title{grid-column:1;grid-row:1;min-width:0}
+  .day-head .dh-right{display:contents}
+  .day-head .dh-right .day-sum{grid-column:2 / 4;grid-row:1;justify-self:end;align-self:end;padding-bottom:3px;font-size:11px}
+  .day-head .dh-right .timesort-btn{grid-column:2;grid-row:2;justify-self:end}
+  .day-head .dh-right .swap-btn:not(.timesort-btn){grid-column:3;grid-row:2;justify-self:end}
+  .day-head .dh-right .swap-btn{height:28px;padding:0 10px;gap:4px;font-size:11px}
+  .day-head .day-tag{height:24px;padding:0 9px;font-size:10.5px}
+
+  /* ---------- 6) 경비·짐·쇼핑 탭: 머리·목록 좌우 끝선 0 · 간격 리듬 ---------- */
+  .tab-content .ex-head,.tab-content .sec-head,.tab-content .shop-head{padding-left:0;padding-right:0}
+  .tab-content .exp-page{margin-top:12px}
+  .tab-content .exp-page .summary{margin-top:0}
+  .tab-content .ex-head{margin-top:10px;padding-bottom:2px}
+  .tab-content .dchips{margin-top:8px}
+  .tab-content .dg-wrap{margin-top:8px}
+  .tab-content .sec-head{margin-top:10px;padding-bottom:6px}
+  .tab-content .pack-page{margin-top:12px}
+  .tab-content .pack-page .pack-sum{margin-top:0}
+  .tab-content .pack-page .packlist,.tab-content .pack-page .empty-line{margin-top:8px}
+  .tab-content .shop-page{margin-top:12px}
+  .tab-content .shop-head{margin-top:0;padding-bottom:8px}
+  .tab-content .shop-page .plist{margin-top:0}
+}
