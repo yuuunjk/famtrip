@@ -7,6 +7,8 @@
    · 연결이 없어도 앱은 localStorage 로 100% 동작한다
    · v1.4.0-r2: Apps Script 콜드 스타트·느린 응답을 넉넉히 기다리도록 타임아웃 확대
      (health 25초 · push/pull 35초) · 타임아웃(AbortError)은 영어 원문 대신 쉬운 안내로 바꿔 보여 준다
+   · v1.5.0: trip.flights(✈️ 항공·교통) · trip.currency(기본 통화)도 다른 여행 기록과 함께
+     trip 객체를 통째로 옮기므로 그대로 동기화된다 (불러올 때 store.ensureTrip 이 모양을 맞춘다)
    ============================================================ */
 (function (FT) {
   'use strict';

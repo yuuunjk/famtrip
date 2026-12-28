@@ -25,7 +25,13 @@
     { code: 'SGD', sym: 'S$', name: '싱가포르 달러' },
     { code: 'GBP', sym: '£', name: '파운드' },
     { code: 'AUD', sym: 'A$', name: '호주 달러' },
-    { code: 'PHP', sym: '₱', name: '페소' }
+    { code: 'PHP', sym: '₱', name: '페소' },
+    /* v1.5.0 — 나라별 자동 통화용 추가 통화 */
+    { code: 'CHF', sym: 'Fr', name: '스위스 프랑' },
+    { code: 'CAD', sym: 'C$', name: '캐나다 달러' },
+    { code: 'NZD', sym: 'NZ$', name: '뉴질랜드 달러' },
+    { code: 'MYR', sym: 'RM', name: '말레이시아 링깃' },
+    { code: 'IDR', sym: 'Rp', name: '인도네시아 루피아' }
   ];
   const CUR_MAP = {};
   CURRENCIES.forEach((c) => { CUR_MAP[c.code] = c; });
@@ -62,7 +68,8 @@
   const RATE_UNIT = {
     JPY: [100, '엔'], VND: [100, '동'], USD: [1, '달러'], EUR: [1, '유로'], CNY: [1, '위안'],
     TWD: [1, '대만 달러'], THB: [1, '바트'], HKD: [1, '홍콩 달러'], SGD: [1, '싱가포르 달러'],
-    GBP: [1, '파운드'], AUD: [1, '호주 달러'], PHP: [1, '페소']
+    GBP: [1, '파운드'], AUD: [1, '호주 달러'], PHP: [1, '페소'],
+    CHF: [1, '프랑'], CAD: [1, '캐나다 달러'], NZD: [1, '뉴질랜드 달러'], MYR: [1, '링깃'], IDR: [100, '루피아']
   };
   function rateMemoText(text, cur) {
     const s = String(text == null ? '' : text).trim();
@@ -274,6 +281,22 @@
     });
     t.expenseCats = (Array.isArray(t.expenseCats) && t.expenseCats.length) ? t.expenseCats : ['식비', '교통', '숙소', '입장료'];
     t.rates = Array.isArray(t.rates) ? t.rates : [];
+    /* v1.5.0 — ✈️ 항공·교통 핵심 정보 (여행 전체에 한 번 적어 두는 비행기·기차·버스 편)
+       [{ id, label:'가는 편', code:'KE703', depTime:'09:00', arrTime:'11:20', terminal:'인천 T2 → 나리타 T1', bookingRef:'ABC123', memo:'' }]
+       동기화(sync.js)는 trip 객체를 통째로 옮기므로 불러올 때 여기서 모양을 맞춰 준다 */
+    t.flights = Array.isArray(t.flights) ? t.flights.filter((f) => f && typeof f === 'object').map((f) => ({
+      id: f.id || uid('fl'),
+      label: String(f.label || '').trim() || '항공·교통',
+      code: String(f.code || '').trim(),
+      depTime: String(f.depTime || '').trim(),
+      arrTime: String(f.arrTime || '').trim(),
+      terminal: String(f.terminal || '').trim(),
+      bookingRef: String(f.bookingRef || '').trim(),
+      memo: String(f.memo || '').trim()
+    })) : [];
+    /* v1.5.0 — 나라별 자동 통화의 수동 기본 통화(비워 두면 여행 지역으로 자동). 예: 'JPY' */
+    const manCur = String(t.currency || '').trim().toUpperCase();
+    t.currency = /^[A-Z]{3}$/.test(manCur) ? manCur : '';
     t.packing = Array.isArray(t.packing) ? t.packing : [];
     t.packingCats = (Array.isArray(t.packingCats) && t.packingCats.length) ? t.packingCats : ['아이 옷', '어른', '세면/약'];
     t.shopping = Array.isArray(t.shopping) ? t.shopping : [];
@@ -397,6 +420,7 @@
       sheetTab: String(input.sheetTab || '').trim() || '후쿠오카', sheetDeletedIds: [],
       days: days, dayLabels: {}, diaries: {}, diaryPhotos: {}, itinerary: [], photos: {},
       expenses: [], expenseCats: cats.expenseCats.slice(), rates: [],
+      flights: [], currency: '',
       packing: [], packingCats: cats.packingCats.slice(),
       shopping: [], stores: cats.stores.slice(),
       visits: { countries: [], regions: [] }, customRegions: [],
@@ -453,6 +477,66 @@
   }
   function dayItems(trip, date) {
     return trip.itinerary.filter((it) => it.date === date);
+  }
+  /* v1.5.0 — ⏰ 시간순 자동 정렬: '09:30' · '오전 9:30' · '오후 2시' · '2시 반' · '14시 30분' 같은 시각을 분(0~1439)으로 읽는다.
+     읽을 수 없으면 null (정렬할 때 맨 뒤로) */
+  function parseTimeMinutes(v) {
+    let s = String(v == null ? '' : v).trim();
+    if (!s) return null;
+    s = s.replace(/\s+/g, ' ');
+    let ampm = '';
+    const pre = /^(오전|오후|새벽|아침|낮|저녁|밤|AM|PM)\s*/i.exec(s);
+    if (pre) { ampm = pre[1].toLowerCase(); s = s.slice(pre[0].length); }
+    if (!ampm) {
+      const post = /\s*(오전|오후|AM|PM)$/i.exec(s);
+      if (post) { ampm = post[1].toLowerCase(); s = s.slice(0, post.index); }
+    }
+    let h = null, m = 0;
+    let siForm = false;
+    let mm = /^(\d{1,2})\s*[:.]\s*(\d{1,2})/.exec(s);
+    if (mm) { h = +mm[1]; m = +mm[2]; }
+    else {
+      mm = /^(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분|\s*(반))?/.exec(s);
+      if (mm) { h = +mm[1]; m = mm[2] ? +mm[2] : (mm[3] ? 30 : 0); siForm = true; }
+    }
+    if (h == null) {
+      if (/^(\d{1,2})\s*$/.test(s)) { h = +s; m = 0; }
+      else return null;
+    }
+    if (m > 59) return null;
+    const isPm = /^(오후|낮|저녁|밤|점심|pm)/.test(ampm);
+    const isAm = /^(오전|새벽|아침|am)/.test(ampm);
+    if (isPm && h < 12) h += 12;
+    if (isAm && h === 12) h = 0;
+    /* parser.js 규칙과 동일: 오전·오후 없이 '1~6시'라고만 적었으면 오후로 본다 ('2시' → 14:00) */
+    if (!ampm && siForm && h >= 1 && h <= 6) h += 12;
+    if (h < 0 || h > 23) return null;
+    return h * 60 + m;
+  }
+  /** 그 날의 일정을 시간 순으로 재정렬한다 (같은 시각 · 시간 없음은 원래 순서 유지, 시간 없는 항목은 맨 뒤) */
+  function sortDayByTime(trip, date) {
+    if (!trip || !date || date === UNDECIDED) return { moved: false, count: 0, timed: 0, untimed: 0 };
+    const list = dayItems(trip, date);
+    const timed = list.filter((it) => parseTimeMinutes(it.time) != null).length;
+    const res = { moved: false, count: list.length, timed: timed, untimed: list.length - timed };
+    if (list.length < 2) return res;
+    const slots = [];
+    trip.itinerary.forEach((it, i) => { if (it.date === date) slots.push(i); });
+    const indexed = list.map((it, i) => ({ it: it, i: i, t: parseTimeMinutes(it.time) }));
+    indexed.sort((a, b) => {
+      const at = a.t == null ? Infinity : a.t;
+      const bt = b.t == null ? Infinity : b.t;
+      if (at !== bt) return at - bt;
+      return a.i - b.i;
+    });
+    let changed = false;
+    slots.forEach((slot, k) => {
+      if (trip.itinerary[slot] !== indexed[k].it) changed = true;
+      trip.itinerary[slot] = indexed[k].it;
+    });
+    if (changed) { trip.updatedAt = Date.now(); save('itinerary'); }
+    res.moved = changed;
+    return res;
   }
   function addItinerary(trip, rows) {
     const added = [];
@@ -648,6 +732,48 @@
     const [removed] = trip.stays.splice(i, 1);
     trip.updatedAt = Date.now();
     save('stay');
+    return removed;
+  }
+
+  /* ---------------------------------------------------------- v1.5.0 ✈️ 항공·교통 */
+  function flightFields(f) {
+    f = f || {};
+    return {
+      id: f.id || uid('fl'),
+      label: String(f.label || '').trim() || '항공·교통',
+      code: String(f.code || '').trim(),
+      depTime: String(f.depTime || '').trim(),
+      arrTime: String(f.arrTime || '').trim(),
+      terminal: String(f.terminal || '').trim(),
+      bookingRef: String(f.bookingRef || '').trim(),
+      memo: String(f.memo || '').trim()
+    };
+  }
+  function addFlight(trip, f) {
+    if (!trip) return null;
+    const item = flightFields(f);
+    if (!item.code && !item.depTime && !item.arrTime && !item.terminal && !item.bookingRef && !item.memo) return null;
+    trip.flights = Array.isArray(trip.flights) ? trip.flights : [];
+    trip.flights.push(item);
+    trip.updatedAt = Date.now();
+    save('flight');
+    return item;
+  }
+  function updateFlight(trip, id, patch) {
+    const it = trip && Array.isArray(trip.flights) ? trip.flights.find((x) => x.id === id) : null;
+    if (!it) return null;
+    const merged = flightFields(Object.assign({}, it, patch || {}, { id: it.id }));
+    Object.assign(it, merged);
+    trip.updatedAt = Date.now();
+    save('flight');
+    return it;
+  }
+  function deleteFlight(trip, id) {
+    const i = trip && Array.isArray(trip.flights) ? trip.flights.findIndex((x) => x.id === id) : -1;
+    if (i < 0) return null;
+    const removed = trip.flights.splice(i, 1)[0];
+    trip.updatedAt = Date.now();
+    save('flight');
     return removed;
   }
 
@@ -1068,13 +1194,15 @@
     getSettings: getSettings, setSettings: setSettings,
     getTrip: getTrip, currentTrip: currentTrip, setCurrentTrip: setCurrentTrip,
     createTrip: createTrip, updateTrip: updateTrip, deleteTrip: deleteTrip,
-    sortDay: sortDay, dayItems: dayItems, addItinerary: addItinerary, updateItineraryItem: updateItineraryItem,
+    sortDay: sortDay, dayItems: dayItems, parseTimeMinutes: parseTimeMinutes, sortDayByTime: sortDayByTime,
+    addItinerary: addItinerary, updateItineraryItem: updateItineraryItem,
     deleteItineraryItem: deleteItineraryItem, moveItineraryItem: moveItineraryItem,
     mapLinkFor: mapLinkFor, mapsSearchLink: mapsSearchLink, setItemGeo: setItemGeo, setStayGeo: setStayGeo,
     dayLabel: dayLabel, setDayLabel: setDayLabel, swapDays: swapDays,
     stayMapLink: stayMapLink, staysForDay: staysForDay, staysAll: staysAll, stayForDate: stayForDate,
     stayPeriodLabel: stayPeriodLabel, stayRangeText: stayRangeText,
     addStay: addStay, updateStay: updateStay, deleteStay: deleteStay,
+    addFlight: addFlight, updateFlight: updateFlight, deleteFlight: deleteFlight,
     addExpense: addExpense, updateExpense: updateExpense, deleteExpense: deleteExpense,
     totalsByCur: totalsByCur, catTotals: catTotals, totalsText: totalsText, totalsByDate: totalsByDate,
     addRate: addRate, updateRate: updateRate, deleteRate: deleteRate,

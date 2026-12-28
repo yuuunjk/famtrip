@@ -143,6 +143,12 @@
         { id: 'st-demo-2', name: '아사쿠사 료칸', checkIn: '2027-01-09', checkOut: '2027-01-12', place: '아사쿠사 센소지 근처', memo: '온천 · 조식 포함', mapUrl: '' }
       ],
       expenses: expenses, expenseCats: ['식비', '교통', '숙소', '입장료', '쇼핑'], rates: [],
+      /* v1.5.0 — ✈️ 항공·교통 핵심 정보 (경로 탭 요약 바 · 관리 모달) */
+      flights: [
+        { id: 'fl-demo-1', label: '가는 편', code: 'KE703', depTime: '09:00', arrTime: '11:20', terminal: '인천 T2 → 나리타 T1', bookingRef: 'ABC123', memo: '좌석 3열 · 수하물 23kg' },
+        { id: 'fl-demo-2', label: '오는 편', code: 'KE704', depTime: '13:00', arrTime: '15:30', terminal: '나리타 T1 → 인천 T2', bookingRef: 'ABC123', memo: '' }
+      ],
+      currency: '',
       packing: packing, packingCats: ['아이 옷', '어른', '세면/약'],
       shopping: shopping, stores: ['돈키호테', '포켓몬센터', '디즈니스토어'],
       visits: { countries: [], regions: ['r:JPN:tokyo', 'r:JPN:osaka', 'kr:11', 'kr:21', 'kr:39'] },

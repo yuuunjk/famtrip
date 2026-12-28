@@ -1127,5 +1127,179 @@
     }, 80);
   }
 
-  FT.TravelMap = { open: openMap, close: closeOverlay, _geocodeCache: geoCache };
+  /* ========================================================== v1.5.0 📍 일정 모달 안 미니 위치 확인 지도
+     root 안의 [data-mm-map] / [data-mm-res] / [data-mm-info] 를 사용한다.
+     · 장소·주소·검색어로 Nominatim 검색(1.1초 간격 순차) → 결과 고르기
+     · 핀 끌기 · 지도 탭 → '지도에서 직접 고른 위치' 로 즉시 확정
+     · getGeo() → { lat, lng, geoLabel } | null */
+  function mountMiniPicker(root, opts) {
+    const t = (opts && opts.trip) || null;
+    const mapEl = root.querySelector('[data-mm-map]');
+    const resEl = root.querySelector('[data-mm-res]');
+    const infoEl = root.querySelector('[data-mm-info]');
+    const st = { map: null, marker: null, target: null, geoLabel: '', seq: 0, results: [], selectedIdx: -1, ready: false, error: '', destroyed: false };
+
+    function setInfo(txt, cls) {
+      if (!infoEl) return;
+      infoEl.textContent = txt || '';
+      infoEl.className = 'mini-map-info' + (cls ? ' ' + cls : '');
+    }
+    function renderRes(loading) {
+      if (!resEl) return;
+      if (loading) { resEl.innerHTML = '<div class="mm-msg">🔍 장소를 찾고 있어요…</div>'; return; }
+      if (st.error) { resEl.innerHTML = '<div class="mm-msg err">' + esc(st.error) + '</div>'; return; }
+      if (!st.results.length) { resEl.innerHTML = ''; return; }
+      resEl.innerHTML = st.results.map((r, i) =>
+        '<button class="mm-res' + (i === st.selectedIdx ? ' on' : '') + '" type="button" data-mm-i="' + i + '">' +
+          '<span class="mm-radio" aria-hidden="true"></span>' +
+          '<span class="mm-res-t"><b>' + esc(resName(r)) + '</b>' + (resDetail(r) ? '<small>' + esc(resDetail(r)) + '</small>' : '') + '</span>' +
+        '</button>').join('');
+    }
+    function infoForTarget() {
+      if (!st.target) { setInfo('지도를 눌러 위치를 찍거나 위에서 검색해 보세요'); return; }
+      setInfo('📍 ' + (st.geoLabel || '지도에서 고른 위치') + ' · ' + Number(st.target.lat).toFixed(5) + ', ' + Number(st.target.lng).toFixed(5), 'ok');
+    }
+    function placeMarker(L, ll) {
+      if (!st.map) return;
+      if (!st.marker) {
+        st.marker = L.marker(ll, { icon: miniPinIcon(L), draggable: true, zIndexOffset: 1000 }).addTo(st.map);
+        st.marker.on('dragend', () => { if (st.destroyed || !st.marker) return; setTarget(st.marker.getLatLng(), true); });
+      } else {
+        st.marker.setLatLng(ll);
+      }
+    }
+    function setTarget(latlng, manual) {
+      if (st.destroyed) return;
+      st.target = window.L.latLng(latlng.lat, latlng.lng);
+      if (manual) { st.geoLabel = '지도에서 직접 고른 위치'; st.selectedIdx = -1; renderRes(false); }
+      infoForTarget();
+    }
+    function selectIdx(i, center) {
+      const r = st.results[i];
+      if (!r || !st.map) return;
+      const lat = parseFloat(r.lat), lon = parseFloat(r.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      st.selectedIdx = i;
+      st.geoLabel = String(r.display_name || r.name || '').trim() || '지도에서 고른 장소';
+      const ll = window.L.latLng(lat, lon);
+      placeMarker(window.L, ll);
+      setTarget(ll, false);
+      if (center !== false) { try { st.map.setView(ll, 16, { animate: false }); } catch (e) { /* ignore */ } }
+      renderRes(false);
+    }
+    async function ensureMap() {
+      if (st.ready && st.map) return true;
+      if (!mapEl) return false;
+      const L = await loadLeaflet();
+      if (st.destroyed) return false;
+      const c0 = fallbackCenter(t);
+      st.map = L.map(mapEl, {
+        zoomControl: true, attributionControl: false,
+        fadeAnimation: false, zoomAnimation: false, markerZoomAnimation: false
+      });
+      addOsmLayer(L, st.map);
+      st.map.setView([c0.lat, c0.lng], 13, { animate: false });
+      st.map.on('click', (e) => { if (!st.destroyed) setTarget(e.latlng, true); });
+      st.ready = true;
+      return true;
+    }
+    async function search(q) {
+      const query = normQuery(q);
+      if (st.destroyed) return;
+      if (!query) {
+        st.results = []; st.error = '';
+        renderRes(false);
+        setInfo('주소나 검색어를 넣고 [검색]을 눌러 주세요');
+        return;
+      }
+      const seq = ++st.seq;
+      st.error = '';
+      renderRes(true);
+      setInfo('🔍 장소를 찾고 있어요…');
+      let out = null;
+      try { out = await searchPlace(query, t); } catch (e) { out = null; }
+      if (st.destroyed || seq !== st.seq) return;
+      if (out === null) {
+        st.results = [];
+        st.error = '검색 결과를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+        renderRes(false);
+        setInfo(st.error, 'err');
+        return;
+      }
+      st.results = out.slice(0, 4);
+      st.selectedIdx = -1;
+      renderRes(false);
+      if (!st.results.length) {
+        setInfo('검색 결과가 없어요. 지도를 직접 눌러 위치를 찍어 보세요.');
+        return;
+      }
+      selectIdx(0, true);
+    }
+    async function open(init) {
+      st.destroyed = false;
+      let ok = false;
+      try { ok = await ensureMap(); } catch (e) { ok = false; }
+      if (st.destroyed) return;
+      if (!ok) { setInfo('지도를 불러오지 못했어요', 'err'); return; }
+      st.results = []; st.selectedIdx = -1; st.error = ''; st.seq++;
+      st.target = null; st.geoLabel = '';
+      if (st.marker) { try { st.map.removeLayer(st.marker); } catch (e) { /* ignore */ } st.marker = null; }
+      renderRes(false);
+      requestAnimationFrame(() => { try { if (st.map) st.map.invalidateSize(false); } catch (e) { /* ignore */ } });
+      const hasCoord = init && Number.isFinite(Number(init.lat)) && Number.isFinite(Number(init.lng)) && init.lat !== null && init.lng !== null && init.lat !== '' && init.lng !== '';
+      if (hasCoord) {
+        const ll = window.L.latLng(Number(init.lat), Number(init.lng));
+        placeMarker(window.L, ll);
+        st.geoLabel = String(init.geoLabel || '저장된 위치').trim() || '저장된 위치';
+        setTarget(ll, false);
+        try { st.map.setView(ll, 16, { animate: false }); } catch (e) { /* ignore */ }
+      } else if (init && init.query) {
+        await search(init.query);
+      } else {
+        setInfo('지도를 눌러 위치를 찍거나 위에서 검색해 보세요');
+      }
+    }
+    function clear() {
+      st.seq++;
+      st.results = []; st.selectedIdx = -1; st.error = '';
+      st.target = null; st.geoLabel = '';
+      if (st.marker && st.map) { try { st.map.removeLayer(st.marker); } catch (e) { /* ignore */ } }
+      st.marker = null;
+      if (resEl) resEl.innerHTML = '';
+    }
+    function invalidate() {
+      if (st.map) { try { st.map.invalidateSize(false); } catch (e) { /* ignore */ } }
+    }
+    function destroy() {
+      st.destroyed = true;
+      if (st.map) { try { st.map.remove(); } catch (e) { /* ignore */ } }
+      st.map = null; st.marker = null; st.ready = false;
+    }
+    function onClick(e) {
+      const b = e.target && e.target.closest ? e.target.closest('[data-mm-i]') : null;
+      if (!b) return;
+      selectIdx(Number(b.getAttribute('data-mm-i')), true);
+    }
+    root.addEventListener('click', onClick);
+    return {
+      open: open, search: search, clear: clear, invalidate: invalidate, destroy: destroy,
+      getGeo: function () {
+        if (!st.target) return null;
+        return { lat: Number(st.target.lat), lng: Number(st.target.lng), geoLabel: st.geoLabel || '지도에서 고른 위치' };
+      },
+      hasGeo: function () { return !!st.target; },
+      _detach: function () { root.removeEventListener('click', onClick); }
+    };
+  }
+  function miniPinIcon(L) {
+    return L.divIcon({
+      className: 'ft-pick-mk', iconSize: [36, 46], iconAnchor: [18, 42],
+      html: '<div class="ft-pick-pin"><span aria-hidden="true">📍</span></div>'
+    });
+  }
+
+  FT.TravelMap = {
+    open: openMap, close: closeOverlay, _geocodeCache: geoCache,
+    mountMiniPicker: mountMiniPicker, searchPlaces: searchPlace
+  };
 })(window.FT = window.FT || {});

@@ -144,7 +144,7 @@
     ready: false
   };
   FT.App = App;
-  FT.VERSION = 'v1.4.0';
+  FT.VERSION = 'v1.5.0';
 
   function currentTrip() { return S.currentTrip(); }
 
@@ -284,7 +284,11 @@
     const totals = S.totalsByCur(t, t.expenses);
     const ordered = totals.filter((x) => x.cur !== 'KRW').concat(totals.filter((x) => x.cur === 'KRW'));
     const moneyHTML = ordered.length
-      ? ordered.slice(0, 3).map((x) => '<div class="money-row"><span>' + esc(S.curName(x.cur)) + ' 지출</span><b><small>' + esc(S.curSym(x.cur)) + '</small>' + S.fmtNum(x.total) + '</b></div>').join('')
+      ? ordered.slice(0, 3).map((x) => {
+          /* v1.5.0 — 외화 합계 옆에 한화 보조 표기 (원래 금액은 그대로) */
+          const krw = (x.cur !== 'KRW' && FT.Rates && FT.Rates.rateFor(x.cur) > 0) ? FT.Rates.krwText(Math.round(x.total * FT.Rates.rateFor(x.cur))) : '';
+          return '<div class="money-row"><span>' + esc(S.curName(x.cur)) + ' 지출' + (krw ? ' · ' + esc(krw) : '') + '</span><b><small>' + esc(S.curSym(x.cur)) + '</small>' + S.fmtNum(x.total) + '</b></div>';
+        }).join('')
       : '<div class="money-row"><span>아직 적은 경비가 없어요</span><b><small>₩</small>0</b></div>';
     const famMoney = primaryMoney(t, S.expensesByBudget(t, 'family'));
     const kidMoney = primaryMoney(t, S.expensesByBudget(t, 'kid'));
@@ -493,6 +497,13 @@
     // v1.2.0 — 부부 가계부 시트 자동 동기화 (12초 폴링 · 탭 전환 · 인터넷 돌아오면)
     if (FT.Sheet && FT.Sheet.start) FT.Sheet.start();
 
+    // v1.5.0 — 환율 불러오기 · 불러오면 경비 목록·합계의 한화 보조 표기를 새로 그린다
+    // (모달은 #modalRoot 에 따로 있어서 render() 해도 열린 시트·입력값은 그대로다)
+    if (FT.Rates && FT.Rates.ensure) {
+      FT.Rates.ensure();
+      FT.Rates.subscribe(() => { render(); });
+    }
+
     // 드라이브에 더 새 기록이 있으면 알려 주기 (오프라인이면 차분한 '오프라인 저장됨' 상태만 둔다)
     if (navigator.onLine === false && FT.Sync.isConfigured() && !S.isDemo()) FT.Sync.setStatus('offline', '오프라인 저장됨');
     if (FT.Sync.isConfigured() && !S.isDemo()) {
@@ -648,6 +659,8 @@
       if (t === 'pick') {
         S.setCurrentTrip(id);
         App.ui.day = null;
+        /* v1.5.0 — 나라별 자동 통화가 새 여행 기준으로 잡히도록 지난 통화 기억은 비운다 */
+        App.ui.lastCur = null;
         sh.close();
         const trip = S.currentTrip();
         await FT.Photos.preload(trip);

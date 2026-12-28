@@ -51,13 +51,61 @@
   }
   function defaultCur(t) {
     if (t.kind === 'domestic') return 'KRW';
-    return ui().lastCur || 'JPY';
+    /* v1.5.0 — 나라별 자동 통화: 여행 지역(도시·나라)으로 기본 통화를 정한다 (수동 지정 trip.currency 우선) */
+    const auto = FT.Rates ? FT.Rates.currencyForTrip(t) : '';
+    return ui().lastCur || auto || 'JPY';
+  }
+  /* v1.5.0 — 외화 금액 옆 보조 표기(약 ○○원). 원래 금액·통화는 절대 바꾸지 않는다 */
+  function expenseCur(t, e) { return (e && e.cur) || (t.kind === 'domestic' ? 'KRW' : 'JPY'); }
+  function expKrwOf(t, e) {
+    if (!FT.Rates || !e) return null;
+    const cur = expenseCur(t, e);
+    const amt = Number(e.amount) || 0;
+    if (cur === 'KRW' || !(amt > 0)) return null;
+    const r = FT.Rates.convert(t, amt, cur, { rateMemo: e.rateMemo || '', date: e.date });
+    return r.krw > 0 ? r : null;
+  }
+  function listKrw(t, list) {
+    if (!FT.Rates) return 0;
+    let sum = 0;
+    (list || []).forEach((e) => {
+      const cur = expenseCur(t, e);
+      const amt = Number(e.amount) || 0;
+      if (!(amt > 0)) return;
+      if (cur === 'KRW') { sum += amt; return; }
+      const r = FT.Rates.convert(t, amt, cur, { rateMemo: e.rateMemo || '', date: e.date });
+      sum += r.krw || 0;
+    });
+    return Math.round(sum);
   }
   function expIconOf(cat, t) {
     const map = { '식비': '🍙', '교통': '🚃', '숙소': '🏨', '입장료': '🎟️', '쇼핑': '🛍️', '기타': '🧾' };
     if (map[cat]) return map[cat];
     const i = Math.max(0, t.expenseCats.indexOf(cat));
     return ['🍙', '🚃', '🏨', '🎟️'][i % 4];
+  }
+
+  /* ========================================================== v1.5.0 ✈️ 항공·교통 요약 바 (경로 탭 · STAY 바 아래) */
+  function flightBarHTML(t) {
+    const list = Array.isArray(t.flights) ? t.flights : [];
+    if (!list.length) {
+      return '<div class="flight-area"><button class="flight-add" type="button" data-act="manage-flights">✈️ 항공·교통 추가</button></div>';
+    }
+    const rows = list.map((f) => {
+      const times = [f.depTime, f.arrTime].filter(Boolean).join(' → ');
+      return '<button class="fb-row" type="button" data-act="manage-flights" aria-label="' + esc((f.label || '항공·교통') + ' ' + (f.code || '') + ' 관리') + '">' +
+        '<b class="fb-label">' + esc(f.label || '항공·교통') + '</b>' +
+        (f.code ? '<span class="fb-code">' + esc(f.code) + '</span>' : '') +
+        (times ? '<span class="fb-time">' + esc(times) + '</span>' : '') +
+        (f.terminal ? '<span class="fb-term">' + esc(f.terminal) + '</span>' : '') +
+        '</button>';
+    }).join('');
+    return '<section class="flightbar" aria-label="항공·교통">' +
+      '<div class="fb-top">' +
+        '<span class="fb-ico" aria-hidden="true">✈️</span>' +
+        '<div class="fb-list">' + rows + '</div>' +
+        '<button class="fb-manage" type="button" data-act="manage-flights">관리' + ICO('i-chev-r') + '</button>' +
+      '</div></section>';
   }
 
   /* v1.4.0 — 날짜 칸을 시안처럼: DAY 01 — TUESDAY, JAN 5 */
@@ -162,6 +210,7 @@
       : '<div class="day-head"><div class="day-title"><div class="day-kicker">' + esc(kicker) + '</div><h2>' + S.dateWithWeek(day) +
       ' <button class="day-tag' + (label ? '' : ' empty') + '" type="button" data-act="edit-day-label">' + esc(label || '＋ 이름 붙이기') + '</button></h2></div>' +
       '<div class="dh-right"><span class="day-sum">일정 ' + items.length + '곳</span>' +
+      '<button class="swap-btn timesort-btn" type="button" data-act="sort-day-time" aria-label="이 날 일정을 시간순으로 정렬">⏰ 시간순 정렬</button>' +
       '<button class="swap-btn" type="button" data-act="swap-day">' + ICO('i-swap') + '날 바꾸기</button></div></div>';
     const cards = items.length
       ? (undecided
@@ -190,7 +239,7 @@
       '<div class="ad-foot"><span class="saved" id="adultDiarySaved">✓ 저장했어요</span><span class="ad-hint">종이에 쓴 일기·그림은 사진으로 남겨요</span></div>' +
       '</section>';
     return '<div class="chips-row">' + chipsBar + quick + '</div>' +
-      '<div class="content route-page">' + (undecided ? '' : stayAreaHTML(t, day)) + head + cards + (undecided ? '' : diaryCard) + '</div>';
+      '<div class="content route-page">' + (undecided ? '' : stayAreaHTML(t, day)) + (undecided ? '' : flightBarHTML(t)) + head + cards + (undecided ? '' : diaryCard) + '</div>';
   }
 
   /* ========================================================== v1.2.0 종이 여행일지 사진 */
@@ -290,12 +339,15 @@
       '<em class="gb ' + (isKid ? 'kid' : 'family') + '">' + (isKid ? '아이 용돈' : '가족 경비') + '</em>' +
       '<em class="pay ' + (e.pay === 'card' ? 'card' : 'cash') + '">' + (e.pay === 'card' ? '카드' : '현금') + '</em>' +
       (e.memo ? ' · ' + esc(e.memo) : '');
+    const krwOfRow = expKrwOf(t, e);
     return '<button class="erow" type="button" data-act="edit-expense" data-id="' + e.id + '">' +
       '<span class="eico c' + ((idx % 4) + 1) + (isKid ? ' kid' : '') + '">' + expIconOf(e.cat, t) + '</span>' +
       '<span class="etxt"><b>' + esc(e.name) + '</b><small>' + meta + '</small>' +
       ((!domestic && e.rateMemo) ? '<em class="erate">' + esc(S.rateMemoText(e.rateMemo, e.cur)) + '</em>' : '') +
       '</span>' +
-      '<span class="eamt">' + esc(S.money(e.cur, e.amount)) + '</span></button>';
+      '<span class="eamt"><b>' + esc(S.money(e.cur, e.amount)) + '</b>' +
+        (krwOfRow ? '<small class="ekrw">' + esc(FT.Rates.krwText(krwOfRow.krw)) + '</small>' : '') +
+      '</span></button>';
   }
 
   function tabExpense(t) {
@@ -319,8 +371,10 @@
     const splitBtn = (key, list, listTotals) => {
       const label = S.expBudgetLabel(key);
       const txt = listTotals.length ? S.totalsText(listTotals) : (domestic ? '₩ 0' : '0');
+      const krw = (!domestic && FT.Rates && list.length) ? listKrw(t, list) : 0;
       return '<button class="split ' + key + (scope === key ? ' on' : '') + '" type="button" data-act="pick-expscope" data-v="' + key + '" aria-pressed="' + (scope === key) + '">' +
-        '<span>' + label + '</span><b>' + esc(txt) + '</b><small>' + list.length + '건</small></button>';
+        '<span>' + label + '</span><b>' + esc(txt) + '</b><small>' + list.length + '건</small>' +
+        (krw ? '<small class="skrw">' + esc(FT.Rates.krwText(krw)) + '</small>' : '') + '</button>';
     };
     let sumHTML = '<div class="sum-top"><b>이번 여행 쓴 돈</b><span>' + (domestic ? '원화로만 더해요' : '통화별로 따로 더해요') + '</span></div>' + scopeSeg;
     if (!totals.length) {
@@ -329,7 +383,12 @@
       const krw = totals[0];
       sumHTML += '<div class="cur-row"><div class="cur domestic"><span class="sym">₩</span><span class="amt">' + S.fmtNum(krw.total) + '</span><span class="cnt">' + (scope === 'all' ? '전체' : S.expBudgetLabel(scope)) + ' · ' + krw.count + '건</span></div></div>';
     } else {
-      const cols = totals.map((x) => '<div class="cur"><span class="sym">' + esc(S.curSym(x.cur)) + '</span><span class="amt">' + S.fmtNum(x.total) + '</span><span class="cnt">' + esc(S.curName(x.cur)) + ' ' + x.count + '건</span></div>').join('');
+      const cols = totals.map((x) => {
+        const own = scopedList.filter((e) => expenseCur(t, e) === x.cur);
+        const krw = (x.cur !== 'KRW' && FT.Rates) ? listKrw(t, own) : 0;
+        return '<div class="cur"><span class="sym">' + esc(S.curSym(x.cur)) + '</span><span class="amt">' + S.fmtNum(x.total) + '</span><span class="cnt">' + esc(S.curName(x.cur)) + ' ' + x.count + '건</span>' +
+          (krw ? '<small class="cur-krw">' + esc(FT.Rates.krwText(krw)) + '</small>' : '') + '</div>';
+      }).join('');
       sumHTML += '<div class="cur-row">' + cols + '</div>';
     }
     sumHTML += '<div class="sum-split">' + splitBtn('family', famList, famTotals) + splitBtn('kid', kidList, kidTotals) + '</div>';
@@ -381,9 +440,11 @@
     }
 
     return (view === 'cat' ? '<div class="cats" role="tablist" aria-label="경비 분류">' + cats + '<button class="cat add" type="button" data-act="manage-cats" data-kind="expense" aria-label="분류 편집">＋</button></div>' : '') +
-      '<div class="quickbar">' +
+      '<div class="quickbar four exp-quick">' +
         '<button class="qbtn main" type="button" data-act="add-expense">' + ICO('i-plus') + '경비 추가</button>' +
         '<button class="qbtn alt" type="button" data-act="receipt-capture">' + ICO('i-cam') + '영수증 인식</button>' +
+        '<button class="qbtn alt calc" type="button" data-act="open-calc">🧮 환율 계산기</button>' +
+        '<button class="qbtn alt summ" type="button" data-act="open-summary">🧾 정산 요약</button>' +
       '</div>' +
       '<div class="exp-page">' +
         '<section class="summary" aria-label="경비 합계">' + sumHTML + '</section>' +
@@ -687,7 +748,20 @@
     },
     'recommend-open': function () { openRecommendSheet(); },
     /* v1.3.0-r1 — 🗺️ 일정 지도 (OpenStreetMap + Leaflet) */
-    'open-map': function () { if (FT.TravelMap) FT.TravelMap.open({ mode: 'adult', day: ui().day }); }
+    'open-map': function () { if (FT.TravelMap) FT.TravelMap.open({ mode: 'adult', day: ui().day }); },
+    /* v1.5.0 — ⏰ 시간순 정렬 · ✈️ 항공·교통 관리 */
+    'sort-day-time': function () {
+      const t = trip(); if (!t) return;
+      const day = ui().day;
+      if (!day || day === S.UNDECIDED) { FT.UI.toast('날짜가 있는 하루에서 정렬할 수 있어요'); return; }
+      const it = S.dayItems(t, day);
+      if (it.length < 2) { FT.UI.toast('이 날은 정렬할 일정이 없어요'); return; }
+      const res = S.sortDayByTime(t, day);
+      if (!res.moved) { FT.UI.toast('이미 시간순으로 정렬돼 있어요'); return; }
+      FT.UI.toast('⏰ 시간순으로 정렬했어요' + (res.untimed ? ' · 시간 없는 ' + res.untimed + '곳은 맨 뒤로' : ''));
+    },
+    'manage-flights': function () { openFlightsManager(); },
+    'add-flight': function () { openFlightForm(null); }
   });
 
   /* ------------------------------------------------ 일정 추가/수정 */
@@ -695,7 +769,11 @@
     const t = trip();
     const it = itemId ? t.itinerary.find((x) => x.id === itemId) : null;
     const editing = !!it;
-    const base = it || { date: presetDate || ui().day || safeDay(t), time: '', place: '', memo: '', mapUrl: '' };
+    const base = it || { date: presetDate || ui().day || safeDay(t), time: '', place: '', memo: '', mapUrl: '', lat: null, lng: null, geoLabel: '' };
+    const hasGeo = base.lat != null && base.lng != null && Number.isFinite(Number(base.lat)) && Number.isFinite(Number(base.lng));
+    let picker = null;
+    let geoOpen = false;
+    let geo = hasGeo ? { lat: Number(base.lat), lng: Number(base.lng), geoLabel: base.geoLabel || '저장된 위치' } : null;
     const sh = FT.UI.openSheet({
       kicker: editing ? '✎ 일정 고치기' : '＋ ' + (base.date === S.UNDECIDED ? '📌 미정' : S.dateWithWeek(base.date)) + ' 일정',
       title: editing ? '일정 고치기' : '일정 추가',
@@ -705,6 +783,22 @@
           '<label class="field"><span>시간 (선택)</span><input class="input" id="itTime" inputmode="numeric" placeholder="11:05 · 2시" value="' + esc(base.time || '') + '"></label>' +
         '</div>' +
         '<label class="field"><span>장소 이름 (필수)</span><input class="input" id="itPlace" maxlength="50" placeholder="예: 나리타공항 도착" value="' + esc(base.place || '') + '"></label>' +
+        /* v1.5.0 — 📍 지도에서 위치 확인 (접이식 미니 Leaflet 지도 · 핀 끌기/지도 탭/검색) */
+        '<div class="geo-check">' +
+          '<div class="geo-check-top">' +
+            '<button class="btn soft sm geo-toggle" type="button" id="itGeoBtn">📍 지도에서 위치 확인</button>' +
+            (hasGeo ? '<span class="geo-saved" id="itGeoSaved">📍 ' + esc(base.geoLabel || '저장된 위치') + '</span>' : '') +
+          '</div>' +
+          '<div class="mini-map-wrap" id="itGeoWrap" hidden>' +
+            '<div class="mini-map-search">' +
+              '<input class="input" id="itGeoQ" placeholder="주소·검색어 (예: 미나토구 카이간 3-3-18)" autocomplete="off" spellcheck="false" aria-label="주소나 검색어">' +
+              '<button class="btn soft sm" type="button" id="itGeoGo">검색</button>' +
+            '</div>' +
+            '<div class="mini-map" id="itGeoMap" data-mm-map role="img" aria-label="위치 확인 지도"></div>' +
+            '<div class="mini-map-info" id="itGeoInfo" data-mm-info></div>' +
+            '<div class="mini-map-res" id="itGeoRes" data-mm-res></div>' +
+          '</div>' +
+        '</div>' +
         '<label class="field"><span>짧은 메모 (선택)</span><input class="input" id="itMemo" maxlength="80" placeholder="예: 제2터미널 · 스카이라이너" value="' + esc(base.memo || '') + '"></label>' +
         '<label class="field"><span>구글맵 링크 (선택)</span><input class="input" id="itMap" inputmode="url" placeholder="비워 두면 장소 이름으로 자동 검색해요" value="' + esc(base.mapUrl || '') + '"></label>' +
         (editing ? '<div class="btn-row" style="margin-top:8px">' +
@@ -718,9 +812,37 @@
           : '<div class="sheet-foot split">' +
           '<button class="btn soft" type="button" id="itMore">저장 후 계속 추가</button>' +
           '<button class="btn primary" type="button" id="itSave">추가하기</button>' +
-          '</div>')
+          '</div>'),
+      onClose: function () { if (picker) { try { picker.destroy(); } catch (e) { /* ignore */ } picker = null; } }
     });
     const $ = (s) => sh.body.querySelector(s);
+    const geoBtn = $('#itGeoBtn');
+    const geoWrap = $('#itGeoWrap');
+    const geoQ = $('#itGeoQ');
+    function closeGeo() {
+      geoWrap.hidden = true;
+      geoOpen = false;
+      geoBtn.textContent = '📍 지도에서 위치 확인';
+      if (picker && picker.hasGeo()) { const g = picker.getGeo(); if (g) geo = g; }
+    }
+    function openGeo() {
+      if (!FT.TravelMap || !FT.TravelMap.mountMiniPicker) { FT.UI.toast('지도를 불러오지 못했어요'); return; }
+      geoWrap.hidden = false;
+      geoOpen = true;
+      geoBtn.textContent = '📍 지도 접기';
+      if (!picker) {
+        picker = FT.TravelMap.mountMiniPicker(geoWrap, { trip: t });
+        geoWrap.addEventListener('click', (e) => { if (e.target.closest('#itGeoGo')) picker.search(geoQ.value); });
+        geoQ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); picker.search(geoQ.value); } });
+      }
+      const placeVal = $('#itPlace').value.trim();
+      if (!geoQ.value.trim()) geoQ.value = placeVal;
+      const sameBase = geo && hasGeo && Math.abs(geo.lat - Number(base.lat)) < 1e-7 && Math.abs(geo.lng - Number(base.lng)) < 1e-7;
+      const useCoord = geo && !(sameBase && placeVal !== (base.place || '').trim());
+      picker.open({ lat: useCoord ? geo.lat : null, lng: useCoord ? geo.lng : null, geoLabel: useCoord ? geo.geoLabel : '', query: useCoord ? '' : geoQ.value.trim() });
+      requestAnimationFrame(() => setTimeout(() => { if (picker) picker.invalidate(); }, 80));
+    }
+    geoBtn.addEventListener('click', () => { if (geoOpen) closeGeo(); else openGeo(); });
     if (editing) $('#itCancel').addEventListener('click', () => sh.close());
     function saveOne(more) {
       const place = $('#itPlace').value.trim();
@@ -728,10 +850,15 @@
       const rawTime = $('#itTime').value.trim();
       const time = normalizeTime(rawTime);
       if (time === null) { FT.UI.toast('시간은 11:05 · 2시 · 14:30 처럼 넣어 주세요'); return; }
+      if (picker && picker.hasGeo()) { const g = picker.getGeo(); if (g) geo = g; }
       const data = {
         date: $('#itDate').value, time: time, place: place,
         memo: $('#itMemo').value.trim(), mapUrl: $('#itMap').value.trim()
       };
+      if (geo) {
+        const sameAsBase = editing && hasGeo && Math.abs(geo.lat - Number(base.lat)) < 1e-7 && Math.abs(geo.lng - Number(base.lng)) < 1e-7 && place === base.place;
+        if (!sameAsBase) { data.lat = geo.lat; data.lng = geo.lng; data.geoLabel = geo.geoLabel || '지도에서 고른 위치'; }
+      }
       ui().day = data.date;
       if (editing) {
         S.updateItineraryItem(t, it.id, data);
@@ -740,6 +867,11 @@
       }
       if (more) {
         $('#itPlace').value = ''; $('#itTime').value = ''; $('#itMemo').value = ''; $('#itMap').value = '';
+        geo = null;
+        geoQ.value = '';
+        if (picker) picker.clear();
+        if (geoOpen) closeGeo();
+        const savedChip = $('#itGeoSaved'); if (savedChip) savedChip.remove();
         const kick = sh.sheet.querySelector('.sheet-kicker');
         if (kick) kick.textContent = '＋ ' + (data.date === S.UNDECIDED ? '📌 미정' : S.dateWithWeek(data.date)) + ' 일정';
         $('#itPlace').focus();
@@ -930,7 +1062,10 @@
       S.updateShopping(t, s.id, { vote: s.vote === v ? null : v });
     },
     'receipt-capture': function () { receiptCapture(); },
-    'shopping-capture': function () { shoppingCapture(); }
+    'shopping-capture': function () { shoppingCapture(); },
+    /* v1.5.0 — 🧮 환율 계산기 · 🧾 정산 요약 */
+    'open-calc': function () { openRateCalc(); },
+    'open-summary': function () { openSummary(); }
   });
 
   /* ------------------------------------------------ 경비 추가/수정 */
@@ -939,23 +1074,27 @@
     const sample = code === 'KRW' ? '100엔 = 935원' : S.rateMemoText('935', code);
     return code === 'KRW' ? '예: ' + sample : '예: 935 → ' + sample;
   }
-  function openExpenseForm(expId) {
+  function openExpenseForm(expId, prefill) {
     const t = trip();
     const abroad = t.kind !== 'domestic';
     const ex = expId ? t.expenses.find((x) => x.id === expId) : null;
     const editing = !!ex;
-    const base = ex || { cat: ui().expCat, date: safeDay(t), name: '', amount: '', cur: defaultCur(t), pay: 'cash', budget: ui().expScope === 'kid' ? 'kid' : 'family', memo: '', rateMemo: '' };
+    const base = ex || { cat: ui().expCat, date: safeDay(t), name: '', amount: (prefill && prefill.amount != null) ? String(prefill.amount) : '', cur: (prefill && prefill.cur) || defaultCur(t), pay: 'cash', budget: ui().expScope === 'kid' ? 'kid' : 'family', memo: '', rateMemo: '' };
     const baseBudget = S.expBudgetOf(base);
     const catOpts = t.expenseCats.map((c) => '<option value="' + esc(c) + '"' + (c === base.cat ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
+    let unsubRates = null;
     const sh = FT.UI.openSheet({
       kicker: editing ? '✎ 경비 고치기' : '💰 ' + esc(base.cat) + ' 경비 추가',
       title: editing ? '경비 고치기' : '경비 추가하기',
+      onClose: function () { if (unsubRates) { try { unsubRates(); } catch (e) { /* ignore */ } unsubRates = null; } },
       body: '' +
         '<label class="field"><span>무엇에 썼나요?</span><input class="input" id="exName" maxlength="40" placeholder="예: 도쿄역 라멘 저녁" value="' + esc(base.name) + '"></label>' +
         '<div class="row2">' +
           '<label class="field"><span>금액</span><input class="input" id="exAmount" inputmode="decimal" placeholder="예: 3150" value="' + (base.amount === '' ? '' : esc(String(base.amount))) + '"></label>' +
           '<label class="field"><span>통화</span><select class="input" id="exCur">' + currencyOptions(base.cur) + '</select></label>' +
         '</div>' +
+        /* v1.5.0 — 외화 금액을 넣으면 옆에 한화 환산을 미리 보여 준다 (금액·통화는 그대로) */
+        '<div class="ex-preview" id="exPreview" hidden></div>' +
         '<div class="row2">' +
           '<div class="field"><span>결제 수단</span><div class="seg sm" id="exPay">' +
             '<button type="button" data-v="cash" class="' + (base.pay !== 'card' ? 'on' : '') + '">💵 현금</button>' +
@@ -969,7 +1108,7 @@
           '<label class="field"><span>날짜</span><select class="input" id="exDate">' + dateOptions(t, base.date) + '</select></label>' +
         '</div>' +
         '<label class="field"><span>짧은 메모 (선택)</span><input class="input" id="exMemo" maxlength="40" placeholder="예: 마이하마" value="' + esc(base.memo) + '"></label>' +
-        (abroad ? '<label class="field"><span>환율 메모 (선택)</span><input class="input" id="exRate" maxlength="30" placeholder="' + esc(rateMemoPlaceholder(base.cur)) + '" value="' + esc(base.rateMemo || '') + '"><small class="hint">직접 적는 메모예요 · 수수료 때문에 자동으로 환산하지 않아요</small></label>' : '') +
+        (abroad ? '<label class="field"><span>환율 메모 (선택)</span><input class="input" id="exRate" maxlength="30" placeholder="' + esc(rateMemoPlaceholder(base.cur)) + '" value="' + esc(base.rateMemo || '') + '"><small class="hint">직접 적는 메모예요 · 비워 두면 오늘(그 날) 환율로 옆에 한화를 함께 보여 줘요 — 금액은 바꾸지 않아요</small></label>' : '') +
         (editing ? '<button class="btn danger sm" type="button" id="exDel" style="margin-top:9px">이 경비 지우기</button>' : '') +
         (editing
           ? '<div class="sheet-foot">' +
@@ -982,6 +1121,27 @@
             '</div>')
     });
     const $ = (s) => sh.body.querySelector(s);
+    /* v1.5.0 — 금액·통화·날짜·환율 메모를 넣는 대로 한화 미리보기를 바로 갱신 */
+    function updateExPreview() {
+      const box = $('#exPreview');
+      if (!box) return;
+      const cur = $('#exCur').value;
+      const raw = String($('#exAmount').value || '').replace(/[,\s₩¥$€₫]/g, '');
+      const n = Number(raw);
+      if (cur === 'KRW' || !(n > 0) || !FT.Rates) { box.hidden = true; box.innerHTML = ''; return; }
+      const memoVal = $('#exRate') ? $('#exRate').value.trim() : '';
+      const res = FT.Rates.convert(t, n, cur, { rateMemo: memoVal, date: $('#exDate').value });
+      if (!(res.krw > 0)) { box.hidden = true; box.innerHTML = ''; return; }
+      box.hidden = false;
+      box.innerHTML = '<b>' + esc(S.money(cur, n)) + ' ≈ ' + esc(FT.Rates.krwText(res.krw)) + '</b>' +
+        '<small>' + (res.source === 'memo' ? '적어 둔 환율 메모 기준' : esc(FT.Rates.rateLine(cur, $('#exDate').value))) + '</small>';
+    }
+    $('#exAmount').addEventListener('input', updateExPreview);
+    $('#exCur').addEventListener('change', updateExPreview);
+    $('#exDate').addEventListener('change', updateExPreview);
+    if ($('#exRate')) $('#exRate').addEventListener('input', updateExPreview);
+    if (FT.Rates) unsubRates = FT.Rates.subscribe(updateExPreview);
+    updateExPreview();
     let pay = base.pay === 'card' ? 'card' : 'cash';
     let budget = baseBudget;
     $('#exPay').addEventListener('click', (e) => {
@@ -1028,6 +1188,346 @@
         S.deleteExpense(t, ex.id); sh.close(); FT.UI.toast('경비를 지웠어요');
       });
     }
+  }
+
+  /* ------------------------------------------------ v1.5.0 ✈️ 항공·교통 관리 */
+  function flightSummaryLine(f) {
+    const times = [f.depTime, f.arrTime].filter(Boolean).join(' → ');
+    return [times, f.terminal, f.bookingRef ? '예약 ' + f.bookingRef : '', f.memo].filter(Boolean).join(' · ');
+  }
+  function openFlightsManager() {
+    const t = trip(); if (!t) return;
+    const sh = FT.UI.openSheet({
+      kicker: '✈️ 항공·교통', title: '항공·교통 관리',
+      body: '<div class="fl-mgr" id="flMgr"></div>' +
+        '<div class="sheet-foot">' +
+          '<button class="btn primary" type="button" id="flAdd">＋ 항공·교통 추가</button>' +
+          '<button class="btn ghost" type="button" id="flClose">닫기</button>' +
+        '</div>'
+    });
+    function draw() {
+      const list = Array.isArray(t.flights) ? t.flights : [];
+      const box = sh.body.querySelector('#flMgr');
+      if (!list.length) {
+        box.innerHTML = '<div class="empty-line">아직 적은 항공·교통이 없어요.<br>비행기·기차·버스 편명과 시간을 적어 두면 경로 탭 위에 요약해서 보여 줘요.</div>';
+        return;
+      }
+      box.innerHTML = list.map((f) =>
+        '<div class="fl-item" data-id="' + esc(f.id) + '">' +
+          '<div class="fl-txt"><b>' + esc(f.label || '항공·교통') + (f.code ? ' · ' + esc(f.code) : '') + '</b>' +
+            (flightSummaryLine(f) ? '<small>' + esc(flightSummaryLine(f)) + '</small>' : '') + '</div>' +
+          '<button class="fl-btn" type="button" data-fl-edit="' + esc(f.id) + '">고치기</button>' +
+          '<button class="fl-btn del" type="button" data-fl-del="' + esc(f.id) + '" aria-label="지우기">✕</button>' +
+        '</div>').join('');
+    }
+    draw();
+    sh.body.addEventListener('click', async (e) => {
+      if (e.target.closest('#flClose')) { sh.close(); return; }
+      if (e.target.closest('#flAdd')) { sh.close(); openFlightForm(null); return; }
+      const ed = e.target.closest('[data-fl-edit]');
+      if (ed) {
+        const f = (t.flights || []).find((x) => x.id === ed.getAttribute('data-fl-edit'));
+        if (f) { sh.close(); openFlightForm(f); }
+        return;
+      }
+      const del = e.target.closest('[data-fl-del]');
+      if (del) {
+        const f = (t.flights || []).find((x) => x.id === del.getAttribute('data-fl-del'));
+        if (!f) return;
+        const ok = await FT.UI.confirm({ title: '항공·교통을 지울까요?', message: '「' + (f.label || '항공·교통') + (f.code ? ' ' + f.code : '') + '」을 지워요.', okLabel: '지우기', danger: true });
+        if (!ok) return;
+        S.deleteFlight(t, f.id);
+        draw();
+        FT.UI.toast('항공·교통을 지웠어요');
+      }
+    });
+  }
+  function openFlightForm(flight) {
+    const t = trip(); if (!t) return;
+    const editing = !!flight;
+    const base = flight || { label: '', code: '', depTime: '', arrTime: '', terminal: '', bookingRef: '', memo: '' };
+    const sh = FT.UI.openSheet({
+      kicker: editing ? '✎ 항공·교통 고치기' : '✈️ 항공·교통 추가',
+      title: editing ? '항공·교통 고치기' : '항공·교통 추가',
+      body: '' +
+        '<div class="row2">' +
+          '<label class="field"><span>구분 (예: 가는 편 · 오는 편)</span><input class="input" id="flLabel" maxlength="20" placeholder="예: 가는 편" value="' + esc(base.label || '') + '"></label>' +
+          '<label class="field"><span>편명 · 차편 (예: KE703)</span><input class="input" id="flCode" maxlength="20" placeholder="예: KE703" value="' + esc(base.code || '') + '"></label>' +
+        '</div>' +
+        '<div class="row2">' +
+          '<label class="field"><span>출발 시각</span><input class="input" id="flDep" inputmode="numeric" placeholder="예: 09:00" value="' + esc(base.depTime || '') + '"></label>' +
+          '<label class="field"><span>도착 시각</span><input class="input" id="flArr" inputmode="numeric" placeholder="예: 11:20" value="' + esc(base.arrTime || '') + '"></label>' +
+        '</div>' +
+        '<label class="field"><span>터미널 · 출발지 → 도착지</span><input class="input" id="flTerm" maxlength="50" placeholder="예: 인천 T2 → 나리타 T1" value="' + esc(base.terminal || '') + '"></label>' +
+        '<label class="field"><span>예약번호 (선택)</span><input class="input" id="flRef" maxlength="30" placeholder="예: ABC123" value="' + esc(base.bookingRef || '') + '"></label>' +
+        '<label class="field"><span>메모 (선택)</span><input class="input" id="flMemo" maxlength="60" placeholder="예: 좌석 3열 · 수하물 23kg" value="' + esc(base.memo || '') + '"></label>' +
+        (editing
+          ? '<button class="btn danger sm" type="button" id="flDel" style="margin-top:9px">이 항공·교통 지우기</button>' +
+            '<div class="sheet-foot">' +
+            '<button class="btn primary" type="button" id="flSave">저장</button>' +
+            '<button class="btn ghost" type="button" id="flCancel">취소</button></div>'
+          : '<div class="sheet-foot split">' +
+            '<button class="btn soft" type="button" id="flMore">저장 후 계속 추가</button>' +
+            '<button class="btn primary" type="button" id="flSave">추가하기</button>' +
+            '</div>')
+    });
+    const $ = (s) => sh.body.querySelector(s);
+    if (editing) $('#flCancel').addEventListener('click', () => sh.close());
+    function saveOne(more) {
+      const tv = (sel) => { const v = $(sel).value.trim(); return normalizeTime(v) || v; };
+      const data = {
+        label: $('#flLabel').value.trim() || (editing ? base.label : '') || '항공·교통',
+        code: $('#flCode').value.trim().toUpperCase(),
+        depTime: tv('#flDep'), arrTime: tv('#flArr'),
+        terminal: $('#flTerm').value.trim(), bookingRef: $('#flRef').value.trim(), memo: $('#flMemo').value.trim()
+      };
+      if (!data.code && !data.depTime && !data.arrTime && !data.terminal && !data.bookingRef && !data.memo) {
+        FT.UI.toast('편명·시간·터미널 중 하나는 넣어 주세요'); return;
+      }
+      if (editing) S.updateFlight(t, flight.id, data);
+      else S.addFlight(t, data);
+      if (more) {
+        ['#flLabel', '#flCode', '#flDep', '#flArr', '#flTerm', '#flRef', '#flMemo'].forEach((s) => { $(s).value = ''; });
+        const kick = sh.sheet.querySelector('.sheet-kicker');
+        if (kick) kick.textContent = '✈️ 항공·교통 추가';
+        $('#flCode').focus();
+        FT.UI.toast('항공·교통을 추가했어요 · 계속 추가할 수 있어요');
+        return;
+      }
+      sh.close();
+      FT.UI.toast(editing ? '항공·교통을 고쳤어요' : '항공·교통을 추가했어요');
+    }
+    $('#flSave').addEventListener('click', () => saveOne(false));
+    if (!editing) $('#flMore').addEventListener('click', () => saveOne(true));
+    if (editing) {
+      $('#flDel').addEventListener('click', async () => {
+        const ok = await FT.UI.confirm({ title: '항공·교통을 지울까요?', message: '「' + (flight.label || '항공·교통') + (flight.code ? ' ' + flight.code : '') + '」을 지워요.', okLabel: '지우기', danger: true });
+        if (!ok) return;
+        S.deleteFlight(t, flight.id); sh.close(); FT.UI.toast('항공·교통을 지웠어요');
+      });
+    }
+  }
+
+  /* ------------------------------------------------ v1.5.0 🧮 환율 계산기 (그 날 환율 · 나라별 자동 통화) */
+  function openRateCalc() {
+    const t = trip(); if (!t) return;
+    if (FT.Rates) FT.Rates.ensure();
+    const autoCur = FT.Rates.currencyForTrip(t) || (t.kind === 'domestic' ? 'KRW' : 'JPY');
+    let cur = autoCur;
+    let unsub = null;
+    const sh = FT.UI.openSheet({
+      kicker: '🧮 환율 계산기 · ' + t.title,
+      title: '환율 계산기',
+      onClose: function () { if (unsub) { try { unsub(); } catch (e) { /* ignore */ } unsub = null; } },
+      body: '' +
+        '<div class="calc-top">' +
+          '<label class="field"><span>통화</span><select class="input" id="calcCur">' + currencyOptions(cur) + '</select></label>' +
+          '<button class="btn ghost sm" type="button" id="calcSaveCur">여행 기본 통화로</button>' +
+        '</div>' +
+        '<div class="calc-auto" id="calcAuto"></div>' +
+        '<label class="field calc-amt-field"><span>금액</span>' +
+          '<div class="calc-in"><input class="input" id="calcAmt" inputmode="decimal" placeholder="예: 500" autocomplete="off"><span class="calc-unit" id="calcUnit"></span></div>' +
+        '</label>' +
+        '<div class="calc-chips" id="calcChips"></div>' +
+        '<div class="calc-out" id="calcOut"></div>' +
+        '<div class="calc-rate" id="calcRate"></div>' +
+        '<p class="calc-note">그 날(최근) 환율로 계산해요 · 외화 금액은 바뀌지 않아요</p>' +
+        '<div class="sheet-foot split">' +
+          '<button class="btn soft" type="button" id="calcClose">닫기</button>' +
+          '<button class="btn primary" type="button" id="calcAdd">+ 이 금액으로 경비 추가</button>' +
+        '</div>'
+    });
+    const $ = (s) => sh.body.querySelector(s);
+    function paintAuto() {
+      const el = $('#calcAuto');
+      el.innerHTML = '<span>' + esc(FT.Rates.currencyLabel(t) || '기본 통화를 알 수 없어요 — 직접 골라 주세요') + '</span>' +
+        (FT.Rates.currencySource(t) === 'manual' ? '<button type="button" class="calc-auto-reset" id="calcAutoReset">자동으로 되돌리기</button>' : '');
+      const rb = $('#calcAutoReset');
+      if (rb) rb.addEventListener('click', () => {
+        S.updateTrip(t.id, { currency: '' });
+        cur = FT.Rates.currencyForTrip(t) || autoCur;
+        $('#calcCur').value = cur;
+        paintAuto(); paintAll();
+        FT.UI.toast('여행 지역 기준 자동 통화로 되돌렸어요');
+      });
+    }
+    function paintChips() {
+      const units = cur === 'JPY' ? [100, 500, 1000, 5000] : (cur === 'VND' || cur === 'IDR') ? [10000, 50000, 100000, 500000] : [1, 5, 10, 50];
+      $('#calcChips').innerHTML = units.map((n) => '<button type="button" class="calc-chip" data-v="' + n + '">' + S.fmtNum(n) + '</button>').join('');
+    }
+    function paintOut() {
+      const out = $('#calcOut');
+      const raw = String($('#calcAmt').value || '').replace(/[,\s₩¥$€₫]/g, '');
+      const n = Number(raw);
+      if (cur === 'KRW') {
+        out.innerHTML = n > 0
+          ? '<div class="calc-eq">' + esc(S.fmtNum(n)) + '원</div><div class="calc-sub">원화라서 환산할 필요가 없어요</div>'
+          : '<div class="calc-empty">원화예요 — 숫자만 넣으면 그대로 원이에요</div>';
+      } else if (!(n > 0)) {
+        out.innerHTML = '<div class="calc-empty">금액을 넣으면 한화로 바로 알려 드려요</div>';
+      } else {
+        const r = FT.Rates.convert(t, n, cur, { date: S.todayIso() });
+        out.innerHTML = '<div class="calc-eq">' + esc(S.fmtNum(n)) + esc(FT.Rates.curShort(cur)) + ' ≈ ' + esc(S.fmtNum(r.krw)) + '원</div>' +
+          '<div class="calc-sub">약 ' + esc(S.fmtNum(r.krw)) + '원' + (r.rate ? ' · 1' + esc(FT.Rates.curShort(cur)) + ' = ' + esc(S.fmtNum(Math.round(r.rate * 100) / 100)) + '원' : '') + '</div>';
+      }
+      $('#calcRate').textContent = cur === 'KRW' ? '' : FT.Rates.rateLine(cur, S.todayIso());
+    }
+    function paintAll() { $('#calcUnit').textContent = FT.Rates.curShort(cur); paintChips(); paintOut(); }
+    $('#calcCur').addEventListener('change', () => { cur = $('#calcCur').value; paintAll(); });
+    $('#calcAmt').addEventListener('input', paintOut);
+    $('#calcChips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-v]'); if (!b) return;
+      $('#calcAmt').value = b.getAttribute('data-v'); paintOut();
+    });
+    $('#calcSaveCur').addEventListener('click', () => {
+      if (FT.Rates.manualCurrency(t) === cur) { FT.UI.toast('이미 여행 기본 통화예요'); return; }
+      S.updateTrip(t.id, { currency: cur });
+      paintAuto();
+      FT.UI.toast('여행 기본 통화를 ' + FT.Rates.curName(cur) + '(' + cur + ')로 저장했어요');
+    });
+    $('#calcClose').addEventListener('click', () => sh.close());
+    $('#calcAdd').addEventListener('click', () => {
+      const raw = String($('#calcAmt').value || '').replace(/[,\s₩¥$€₫]/g, '');
+      const n = Number(raw);
+      if (!(n > 0)) { FT.UI.toast('금액을 먼저 넣어 주세요'); return; }
+      sh.close();
+      openExpenseForm(null, { amount: n, cur: cur });
+    });
+    if (FT.Rates) unsub = FT.Rates.subscribe(() => { paintAuto(); paintAll(); });
+    paintAuto(); paintAll();
+    $('#calcAmt').value = '';
+    setTimeout(() => { try { const inp = $('#calcAmt'); if (inp) inp.focus(); } catch (e) { /* ignore */ } }, 80);
+  }
+
+  /* ------------------------------------------------ v1.5.0 🧾 여행 정산 한 장 요약 (면세 기준 없음) */
+  function summaryData(t) {
+    const exps = (t.expenses || []).slice();
+    const curTotals = S.totalsByCur(t, exps).map((x) => {
+      const own = exps.filter((e) => expenseCur(t, e) === x.cur);
+      return { cur: x.cur, total: x.total, count: x.count, krw: x.cur === 'KRW' ? x.total : listKrw(t, own) };
+    });
+    const budgets = S.EXPENSE_BUDGETS.map((b) => {
+      const list = S.expensesByBudget(t, b);
+      return { key: b, label: S.expBudgetLabel(b), count: list.length, totals: S.totalsByCur(t, list), krw: listKrw(t, list) };
+    });
+    const dates = S.totalsByDate(t, exps).map((g) => ({ date: g.date, count: g.list.length, totals: g.totals, krw: listKrw(t, g.list) }));
+    const cats = (t.expenseCats || []).map((c) => {
+      const list = exps.filter((e) => e.cat === c);
+      return { cat: c, count: list.length, totals: S.totalsByCur(t, list), krw: listKrw(t, list) };
+    }).filter((x) => x.count > 0);
+    const extra = exps.filter((e) => !(t.expenseCats || []).includes(e.cat));
+    if (extra.length) cats.push({ cat: '기타', count: extra.length, totals: S.totalsByCur(t, extra), krw: listKrw(t, extra) });
+    return { totalKrw: listKrw(t, exps), count: exps.length, curTotals: curTotals, budgets: budgets, dates: dates, cats: cats };
+  }
+  function summaryRateNote() {
+    const inf = FT.Rates ? FT.Rates.info() : { rateDate: '', sourceLabel: '' };
+    const when = inf.rateDate ? inf.rateDate.replace(/-/g, '.') + ' 환율' : '';
+    return [when, inf.sourceLabel].filter(Boolean).join(' · ');
+  }
+  function summaryHTML(t, d) {
+    const row = (left, leftSub, right, rightSub, cls) =>
+      '<div class="sd-row' + (cls ? ' ' + cls : '') + '"><span class="sd-l"><b>' + esc(left) + '</b>' + (leftSub ? '<small>' + esc(leftSub) + '</small>' : '') + '</span>' +
+      '<span class="sd-r"><b>' + esc(right) + '</b>' + (rightSub ? '<small>' + esc(rightSub) + '</small>' : '') + '</span></div>';
+    const curRows = d.curTotals.length ? d.curTotals.map((x) =>
+      row(S.curName(x.cur) + ' (' + x.cur + ')', x.count + '건', S.money(x.cur, x.total), (x.cur !== 'KRW' && x.krw ? FT.Rates.krwText(x.krw) : ''))).join('')
+      : '<div class="sd-empty">아직 적은 경비가 없어요</div>';
+    const subFor = (totals, krw) => (krw && (totals || []).some((t) => t.cur !== 'KRW')) ? FT.Rates.krwText(krw) : '';
+    const budRows = d.budgets.map((b) =>
+      row(b.label, b.count + '건', b.totals.length ? S.totalsText(b.totals, ' · ') : '0', subFor(b.totals, b.krw), b.key)).join('');
+    const dateRows = d.dates.length ? d.dates.map((g) =>
+      row(S.dateWithWeek(g.date || '날짜 없음'), g.count + '건', S.totalsText(g.totals, ' · '), subFor(g.totals, g.krw))).join('')
+      : '<div class="sd-empty">날짜별 내역이 없어요</div>';
+    const catRows = d.cats.length ? d.cats.map((c) =>
+      row(c.cat, c.count + '건', S.totalsText(c.totals, ' · '), subFor(c.totals, c.krw))).join('')
+      : '<div class="sd-empty">분류별 내역이 없어요</div>';
+    const meta = [S.rangeLabel(t), t.people].filter(Boolean).join(' · ');
+    return '<div class="sd-doc" id="printSummary">' +
+      '<div class="sd-kick">TRIP SETTLEMENT</div>' +
+      '<h1 class="sd-title">' + esc(t.title) + '</h1>' +
+      '<div class="sd-meta">' + esc(meta) + (meta ? ' · ' : '') + '지출 ' + d.count + '건</div>' +
+      '<section class="sd-sec"><h3>통화별 지출</h3>' + curRows +
+        '<div class="sd-total"><span>원화 환산 합계</span><b>' + esc(FT.Rates.krwText(d.totalKrw)) + '</b></div></section>' +
+      '<section class="sd-sec"><h3>가족 경비 · 아이 용돈</h3>' + budRows + '</section>' +
+      '<section class="sd-sec"><h3>날짜별 소계</h3>' + dateRows + '</section>' +
+      '<section class="sd-sec"><h3>분류별 소계</h3>' + catRows + '</section>' +
+      '<p class="sd-note">※ 외화는 항목에 적어 둔 환율 메모가 있으면 그 환율, 없으면 그 날(최근) 환율로 원화를 함께 계산했어요. 적어 둔 외화 금액은 그대로예요.' +
+        (summaryRateNote() ? '<br>환율 기준: ' + esc(summaryRateNote()) : '') + '</p>' +
+      '</div>';
+  }
+  function summaryText(t, d) {
+    const L = [];
+    L.push('🧾 ' + t.title + ' — 정산 요약');
+    const meta = [S.rangeLabel(t), t.people].filter(Boolean).join(' · ');
+    L.push((meta ? meta + ' · ' : '') + '지출 ' + d.count + '건');
+    L.push('');
+    L.push('[통화별 지출]');
+    if (!d.curTotals.length) L.push('· 아직 적은 경비가 없어요');
+    d.curTotals.forEach((x) => {
+      L.push('· ' + S.curName(x.cur) + ' (' + x.cur + '): ' + S.money(x.cur, x.total) + ' (' + x.count + '건)' + (x.cur !== 'KRW' && x.krw ? ' ' + FT.Rates.krwText(x.krw) : ''));
+    });
+    L.push('▶ 원화 환산 합계: ' + FT.Rates.krwText(d.totalKrw));
+    L.push('');
+    L.push('[가족 경비 · 아이 용돈]');
+    d.budgets.forEach((b) => {
+      L.push('· ' + b.label + ': ' + (b.totals.length ? S.totalsText(b.totals, ' · ') : '0') + ' (' + b.count + '건)' + ((b.krw && b.totals.some((x) => x.cur !== 'KRW')) ? ' ' + FT.Rates.krwText(b.krw) : ''));
+    });
+    L.push('');
+    L.push('[날짜별 소계]');
+    if (!d.dates.length) L.push('· 날짜별 내역이 없어요');
+    d.dates.forEach((g) => { L.push('· ' + S.dateWithWeek(g.date || '날짜 없음') + ': ' + S.totalsText(g.totals, ' · ') + ' (' + g.count + '건)' + ((g.krw && g.totals.some((x) => x.cur !== 'KRW')) ? ' ' + FT.Rates.krwText(g.krw) : '')); });
+    L.push('');
+    L.push('[분류별 소계]');
+    if (!d.cats.length) L.push('· 분류별 내역이 없어요');
+    d.cats.forEach((c) => { L.push('· ' + c.cat + ': ' + S.totalsText(c.totals, ' · ') + ' (' + c.count + '건)' + ((c.krw && c.totals.some((x) => x.cur !== 'KRW')) ? ' ' + FT.Rates.krwText(c.krw) : '')); });
+    L.push('');
+    L.push('※ 항목에 적어 둔 환율 메모가 있으면 그 환율, 없으면 그 날(최근) 환율로 원화를 함께 계산했어요. 적어 둔 외화 금액은 그대로예요.');
+    if (summaryRateNote()) L.push('환율 기준: ' + summaryRateNote());
+    return L.join('\n');
+  }
+  async function copyToClipboard(txt) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); return true; }
+    } catch (e) { /* fallback */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, ta.value.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+  function openSummary() {
+    const t = trip(); if (!t) return;
+    if (FT.Rates) FT.Rates.ensure();
+    let unsub = null;
+    const sh = FT.UI.openSheet({
+      kicker: '🧾 정산 요약 · ' + t.title,
+      title: '여행 정산 한 장 요약',
+      wide: true,
+      onClose: function () { if (unsub) { try { unsub(); } catch (e) { /* ignore */ } unsub = null; } },
+      body: '<div id="summaryBody">' + summaryHTML(t, summaryData(t)) + '</div>' +
+        '<div class="sheet-foot split no-print">' +
+          '<button class="btn soft" type="button" id="sumCopy">📋 텍스트 복사</button>' +
+          '<button class="btn primary" type="button" id="sumPrint">🖨️ 인쇄 · PDF 저장</button>' +
+        '</div>'
+    });
+    function refreshBody() {
+      const box = sh.body.querySelector('#summaryBody');
+      if (box) box.innerHTML = summaryHTML(t, summaryData(t));
+    }
+    if (FT.Rates) unsub = FT.Rates.subscribe(refreshBody);
+    sh.body.addEventListener('click', async (e) => {
+      if (e.target.closest('#sumCopy')) {
+        const ok = await copyToClipboard(summaryText(t, summaryData(t)));
+        FT.UI.toast(ok ? '정산 요약을 텍스트로 복사했어요' : '복사하지 못했어요 — 화면에서 길게 눌러 복사해 주세요');
+        return;
+      }
+      if (e.target.closest('#sumPrint')) {
+        try { window.print(); } catch (err) { FT.UI.toast('인쇄 창을 열지 못했어요'); }
+      }
+    });
   }
 
   /* ------------------------------------------------ 분류/구매처 편집 */

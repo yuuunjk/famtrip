@@ -1786,3 +1786,161 @@ body[data-mode="adult"] .tabs{margin-top:11px}
   .sc-link{display:inline-flex;align-items:center;gap:3px;margin-top:12px;padding:0;font-size:10.5px;font-weight:700;color:var(--coral-deep);white-space:nowrap}
   .sc-link .ic{width:11px;height:11px}
 }
+
+/* ============================================================
+   v1.5.0 — ⏰ 시간순 정렬 · ✈️ 항공·교통 · 📍 미니 지도 · 💱 한화 보조 · 🧮 환율 계산기 · 🧾 정산 요약
+   ============================================================ */
+
+/* ---------- ⏰ 시간순 정렬 버튼 (하루 헤더 · ⇄ 날 바꾸기 옆) ---------- */
+.day-head{flex-wrap:wrap;row-gap:4px}
+.dh-right{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
+.swap-btn.timesort-btn{padding:0 8px;gap:2px}
+.swap-btn.timesort-btn:active{background:var(--teal-soft)}
+@media (max-width:400px){
+  .day-head{gap:4px 6px}
+  .dh-right{gap:4px 5px}
+  .swap-btn.timesort-btn{padding:0 6px;font-size:9.5px;height:24px}
+  .dh-right .swap-btn{font-size:9.8px;padding:0 7px;height:24px}
+  .dh-right .day-sum{font-size:10px}
+}
+
+/* ---------- ✈️ 항공·교통 요약 바 (STAY 숙소 바 아래) ---------- */
+.flight-area{margin-top:8px;display:flex}
+.flight-add{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 11px;border-radius:999px;border:1px dashed var(--line2);background:transparent;color:var(--muted);font-size:10.5px;font-weight:700;white-space:nowrap}
+.flight-add:active{background:var(--teal-soft)}
+.flightbar{margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+.fb-top{display:flex;align-items:center;gap:8px;padding:7px 10px 7px 11px}
+.fb-ico{flex:none;width:28px;height:28px;border-radius:9px;background:var(--teal-soft);display:grid;place-items:center;font-size:14px;line-height:1}
+.fb-list{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.fb-row{display:flex;align-items:baseline;gap:5px;min-width:0;width:100%;text-align:left;height:24px;padding:0;color:var(--ink);white-space:nowrap;overflow:hidden}
+.fb-label{flex:none;font-family:"BusanDandi",sans-serif;font-weight:700;font-size:11px;color:var(--teal);background:var(--teal-soft);border-radius:5px;padding:1px 5px;line-height:1.35}
+.fb-code{flex:none;font-family:"BusanDandi",sans-serif;font-weight:700;font-size:12px;color:var(--ink);letter-spacing:.01em}
+.fb-time{flex:none;font-family:"BusanDandi",sans-serif;font-weight:700;font-size:11px;color:var(--coral-deep);white-space:nowrap}
+.fb-term{flex:1;min-width:0;font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.fb-manage{flex:none;display:inline-flex;align-items:center;gap:1px;height:24px;padding:0 4px;font-size:10px;font-weight:700;color:var(--coral-deep);white-space:nowrap}
+.fb-manage .ic{width:10px;height:10px}
+.fl-mgr{display:flex;flex-direction:column;gap:7px}
+.fl-item{display:flex;align-items:center;gap:6px;padding:8px 9px 8px 11px;border:1px solid var(--line);border-radius:13px;background:var(--card)}
+.fl-txt{flex:1;min-width:0}
+.fl-txt b{display:block;font-family:"BusanDandi",sans-serif;font-weight:700;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl-txt small{display:block;font-size:10px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl-btn{flex:none;height:30px;padding:0 9px;border-radius:9px;background:var(--teal-soft);border:1px solid var(--teal-line);color:var(--teal);font-size:11px;font-weight:700;white-space:nowrap}
+.fl-btn.del{width:30px;padding:0;background:var(--danger-soft);border-color:#E6C3B9;color:var(--danger)}
+
+/* ---------- 📍 미니 위치 확인 지도 (일정 추가/수정 모달) ---------- */
+.geo-check{margin-top:9px}
+.geo-check-top{display:flex;align-items:center;gap:7px;min-width:0}
+.geo-toggle{flex:none;width:auto;padding:0 12px;height:34px;font-size:12px}
+.geo-saved{flex:1;min-width:0;font-size:10px;font-weight:700;color:var(--teal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-map-wrap{margin-top:8px;border:1px solid var(--line);border-radius:14px;background:var(--cream2);padding:8px;display:flex;flex-direction:column;gap:6px}
+.mini-map-wrap[hidden]{display:none}
+.mini-map-search{display:flex;gap:5px}
+.mini-map-search .input{flex:1;min-width:0;height:34px;font-size:12px;padding:0 9px;border-radius:10px}
+.mini-map-search .btn{flex:none;width:auto;height:34px;padding:0 12px;border-radius:10px;font-size:12px}
+.mini-map{width:100%;height:188px;border-radius:11px;overflow:hidden;background:var(--map-sea);position:relative;z-index:0}
+.mini-map.leaflet-container{font-family:"BusanDandi",sans-serif;background:var(--map-sea)}
+.mini-map .leaflet-tile-pane{filter:grayscale(0.78) sepia(0.08) hue-rotate(48deg) saturate(0.55) brightness(1.08) contrast(0.86)}
+.mini-map .leaflet-control-zoom{border:0!important;box-shadow:0 2px 6px -2px rgba(30,50,56,.3)!important}
+.mini-map .leaflet-control-zoom a{width:26px!important;height:26px!important;line-height:26px!important;font-size:15px!important;color:var(--teal)!important;background:rgba(255,255,255,.94)!important;border-color:var(--line)!important}
+.mini-map-info{font-size:10.5px;line-height:1.4;color:var(--muted);font-weight:700;min-height:15px;word-break:break-word}
+.mini-map-info.ok{color:var(--teal)}
+.mini-map-info.err{color:var(--danger)}
+.mini-map-res{display:flex;flex-direction:column;gap:4px;max-height:148px;overflow-y:auto}
+.mini-map-res:empty{display:none}
+.mm-res{display:flex;align-items:center;gap:7px;width:100%;text-align:left;padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:#FFFFFF}
+.mm-res.on{border-color:var(--teal);background:var(--teal-soft);box-shadow:inset 0 0 0 1px rgba(29,77,84,.12)}
+.mm-radio{flex:none;width:14px;height:14px;border-radius:50%;border:1.5px solid var(--line2);background:#FFFFFF;display:grid;place-items:center}
+.mm-res.on .mm-radio{border-color:var(--teal)}
+.mm-res.on .mm-radio::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--teal)}
+.mm-res-t{flex:1;min-width:0;display:flex;flex-direction:column}
+.mm-res-t b{font-size:12px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mm-res-t small{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.mm-msg{font-size:10.5px;color:var(--muted);padding:3px 2px}
+.mm-msg.err{color:var(--danger)}
+.ft-pick-mk{background:none!important;border:0!important}
+.ft-pick-pin{position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(160deg,#2E6A70 0%,#1D4D54 100%);border:2.5px solid #FFFFFF;display:grid;place-items:center;box-shadow:0 6px 12px -4px rgba(23,62,68,.55);font-size:17px;line-height:1}
+.ft-pick-pin::after{content:'';position:absolute;left:50%;bottom:-6px;width:11px;height:11px;background:#1D4D54;transform:translateX(-50%) rotate(45deg);border-radius:2px;z-index:-1}
+.ft-pick-pin span{font-family:'Noto Color Emoji',sans-serif;display:block;transform:translateY(-1px)}
+
+/* ---------- 💱 외화 옆 한화 보조 표기 (목록 · 합계 · 입력 미리보기) ---------- */
+.eamt{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;line-height:1.2;gap:1px}
+.eamt b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:14px;color:var(--ink);white-space:nowrap}
+.eamt .ekrw{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:9.5px;color:var(--teal);white-space:nowrap;letter-spacing:-.01em}
+.dg-row .eamt b{font-size:13px}
+.dg-row .eamt .ekrw{font-size:9px}
+.cur{flex-wrap:wrap}
+.cur-krw{flex:0 0 100%;font-size:9.5px;font-weight:700;color:var(--teal);line-height:1.35;white-space:nowrap;margin-top:1px}
+.split .skrw{color:var(--teal);font-weight:700}
+.ex-preview{margin-top:8px;padding:8px 10px;border-radius:11px;background:var(--teal-soft);border:1px solid var(--teal-line);display:flex;flex-direction:column;gap:2px}
+.ex-preview[hidden]{display:none}
+.ex-preview b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:13px;color:var(--teal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ex-preview small{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- 경비 탭 상단 4버튼 (경비 추가 · 영수증 인식 · 환율 계산기 · 정산 요약) ---------- */
+.quickbar.exp-quick .qbtn{font-size:11px;gap:3px}
+@media (max-width:380px){ .quickbar.exp-quick .qbtn{font-size:10.2px;gap:2px} }
+@media (min-width:1000px){
+  .tab-content .quickbar.exp-quick{grid-template-columns:repeat(4,minmax(0,1fr));flex:1 1 auto}
+}
+
+/* ---------- 🧮 환율 계산기 ---------- */
+.calc-top{display:flex;align-items:flex-end;gap:6px}
+.calc-top .field{flex:1;min-width:0;margin-top:0}
+.calc-top .btn{flex:none;width:auto;height:40px;padding:0 11px;border-radius:12px;font-size:11px}
+.calc-auto{margin-top:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;font-weight:700;color:var(--teal);background:var(--teal-soft);border:1px solid var(--teal-line);border-radius:10px;padding:5px 9px;min-width:0}
+.calc-auto span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calc-auto-reset{flex:none;font-size:10px;font-weight:700;color:var(--coral-deep);text-decoration:underline;white-space:nowrap;padding:0}
+.calc-in{position:relative;display:flex;align-items:center}
+.calc-in .input{height:50px;font-family:"BusanDandi",sans-serif;font-weight:700;font-size:21px;padding-right:54px;letter-spacing:.01em}
+.calc-unit{position:absolute;right:12px;font-family:"BusanDandi",sans-serif;font-weight:700;font-size:13px;color:var(--muted);pointer-events:none;white-space:nowrap}
+.calc-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.calc-chip{height:30px;padding:0 11px;border-radius:999px;background:var(--card);border:1.5px solid var(--line);font-family:"BusanDandi",sans-serif;font-size:12px;font-weight:700;color:var(--ink2);white-space:nowrap}
+.calc-chip:active{background:var(--teal-soft);border-color:var(--teal)}
+.calc-out{margin-top:9px;min-height:62px;border-radius:14px;background:linear-gradient(135deg,#F1F6F5 0%,#EAF1F0 100%);border:1.5px solid #CDE0DE;padding:10px 12px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.calc-eq{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:21px;line-height:1.25;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calc-sub{font-size:10.5px;font-weight:700;color:var(--teal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calc-empty{font-size:12px;color:var(--muted)}
+.calc-rate{margin-top:6px;min-height:15px;font-size:10.5px;font-weight:700;color:var(--ink2);line-height:1.4;word-break:break-word}
+.calc-note{margin-top:2px;font-size:9.5px;color:var(--muted)}
+
+/* ---------- 🧾 정산 요약 ---------- */
+.sheet.wide{max-width:560px}
+.sd-doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:13px 14px 12px}
+.sd-kick{font-size:8px;font-weight:700;letter-spacing:.18em;color:var(--coral)}
+.sd-title{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:19px;line-height:1.25;color:var(--ink);margin-top:2px;word-break:keep-all}
+.sd-meta{font-size:10.5px;color:var(--muted);margin-top:3px;line-height:1.4}
+.sd-sec{margin-top:11px;padding-top:9px;border-top:1px dashed var(--line2)}
+.sd-sec h3{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:11px;color:var(--coral-deep);letter-spacing:.02em;margin-bottom:4px}
+.sd-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;min-width:0}
+.sd-row + .sd-row{border-top:1px solid var(--line-soft)}
+.sd-l{flex:1;min-width:0;display:flex;align-items:baseline;gap:5px}
+.sd-l b{font-size:12px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-l small{flex:none;font-size:9.5px;color:var(--muted);font-weight:700;white-space:nowrap}
+.sd-r{flex:none;max-width:62%;display:flex;flex-direction:column;align-items:flex-end;gap:1px;min-width:0}
+.sd-r b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:12.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;text-align:right}
+.sd-r small{font-size:10px;font-weight:700;color:var(--teal);white-space:nowrap}
+.sd-row.kid .sd-r small{color:var(--coral-deep)}
+.sd-total{margin-top:6px;padding:7px 10px;border-radius:11px;background:linear-gradient(135deg,#1D4D54 0%,#235A61 100%);display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.sd-total span{font-size:10.5px;font-weight:700;color:#B9CFCE;white-space:nowrap}
+.sd-total b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:16px;color:#FBF9F4;white-space:nowrap}
+.sd-empty{font-size:10.5px;color:var(--muted);padding:3px 0}
+.sd-note{margin-top:10px;font-size:9.5px;color:var(--muted);line-height:1.5;word-break:keep-all}
+
+/* ---------- 🖨️ 인쇄 · PDF 저장 (정산 요약만 깨끗한 흰 종이로) ---------- */
+@media print{
+  @page{size:A4;margin:12mm}
+  html,body{background:#FFFFFF!important;height:auto!important;overflow:visible!important}
+  .app,.toast-root,.sprite{display:none!important}
+  body *{visibility:hidden!important}
+  #printSummary, #printSummary *{visibility:visible!important}
+  .modal-backdrop{position:static!important;display:block!important;background:#FFFFFF!important;padding:0!important;overflow:visible!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;z-index:auto!important}
+  .sheet{position:static!important;width:100%!important;max-width:none!important;max-height:none!important;overflow:visible!important;box-shadow:none!important;border:0!important;border-radius:0!important;animation:none!important;padding:0!important;margin:0!important;background:#FFFFFF!important}
+  .sheet-head,.sheet-foot,.no-print,.handle{display:none!important}
+  .sheet-body{margin:0!important}
+  .sheet-body > *:not(#summaryBody){display:none!important}
+  #summaryBody{display:block!important}
+  #printSummary{position:static!important;width:100%!important;border:0!important;border-radius:0!important;padding:0!important;box-shadow:none!important;visibility:visible!important}
+  .sd-doc{background:#FFFFFF!important}
+  .sd-row,.sd-sec{break-inside:avoid}
+  .sd-total{background:#1D4D54!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
