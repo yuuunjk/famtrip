@@ -146,8 +146,8 @@
   function syncUi(trip) {
     const ui = App.ui;
     if (!trip) return;
-    if (!ui.day || !trip.days.includes(ui.day)) {
-      // 오늘이 여행 기간 안이면 오늘, 아니면 첫날
+    if (!ui.day || (ui.day !== S.UNDECIDED && !trip.days.includes(ui.day))) {
+      // 오늘이 여행 기간 안이면 오늘, 아니면 첫날 (📌 미정 화면은 그대로 유지)
       const t = S.todayIso();
       ui.day = trip.days.includes(t) ? t : trip.days[0];
     }
@@ -372,6 +372,8 @@
   App.setMode = function (m) {
     S.setSettings({ mode: m === 'kid' ? 'kid' : 'adult', modeChosen: true });
     if (m === 'kid') {
+      // v1.3.0-r1 — 어른 모드 📌 미정 화면에서 넘어오면 아이 화면 날짜를 실제 날짜로 되돌린다
+      if (App.ui.day === S.UNDECIDED) App.ui.day = null;
       // v1.3.0 — 아이 모드 첫 화면: 진행 중 → 가장 가까운 예정 → 가장 직전 여행 순으로 여행을 골라 둔다
       App.ui.kidTripPicked = false;
       if (FT.Kid && FT.Kid.autoPickTrip) FT.Kid.autoPickTrip();
@@ -384,6 +386,8 @@
   function wireGlobalEvents() {
     const shell = document.getElementById('shell');
     shell.addEventListener('click', (e) => {
+      // v1.3.0-r1 — 📌 미정 카드의 '날짜로 옮기기' 처럼 네이티브 <select> 를 품은 곳(data-native)은 카드 클릭(일정 고치기)으로 보지 않는다
+      if (e.target.closest && e.target.closest('[data-native]')) return;
       const el = e.target.closest('[data-act]');
       if (!el || !shell.contains(el)) return;
       const link = e.target.closest('a[href]');

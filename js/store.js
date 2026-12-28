@@ -32,6 +32,11 @@
 
   const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
   const pad2 = (n) => String(n).padStart(2, '0');
+  function numOrNull(v) {
+    if (v == null || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
 
   /* ---------------------------------------------------------- util */
   function esc(s) {
@@ -105,6 +110,9 @@
   function shortDate(iso) { const d = parseIso(iso); return d ? (d.getUTCMonth() + 1) + '/' + d.getUTCDate() : iso; }
   function weekdayOf(iso) { const d = parseIso(iso); return d ? WEEK[d.getUTCDay()] : ''; }
   function dateWithWeek(iso) { return shortDate(iso) + ' (' + weekdayOf(iso) + ')'; }
+  /* v1.3.0-r1 — 📌 미정: 날짜를 아직 정하지 않은 '가고 싶은 곳 · 식당 · 카페'. 기존 itinerary 항목 그대로 date: 'undecided' */
+  const UNDECIDED = 'undecided';
+  function isUndecided(it) { return !!(it && it.date === UNDECIDED); }
   function longDate(iso) { const d = parseIso(iso); return d ? d.getUTCFullYear() + '.' + (d.getUTCMonth() + 1) + '.' + d.getUTCDate() + '(' + WEEK[d.getUTCDay()] + ')' : iso; }
   function rangeLabel(trip) {
     const d = parseIso(trip.start);
@@ -249,6 +257,10 @@
       it.place = it.place || '';
       it.memo = it.memo || '';
       it.mapUrl = it.mapUrl || '';
+      // v1.3.0-r1 — 🗺️ 일정 지도 좌표 (기존 데이터에는 없어도 그대로 호환)
+      it.lat = numOrNull(it.lat);
+      it.lng = numOrNull(it.lng);
+      it.geoLabel = String(it.geoLabel || '').trim();
     });
     t.photos = t.photos || {};
     t.expenses = Array.isArray(t.expenses) ? t.expenses : [];
@@ -274,9 +286,27 @@
       return {
         id: s.id || uid('st'), name: String(s.name || '').trim() || '숙소',
         checkIn: checkIn, checkOut: checkOut,
-        place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim()
+        place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim(),
+        // v1.3.0-r1 — 🗺️ 일정 지도에서 저장한 좌표·표시 이름
+        lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim()
       };
     }) : [];
+    // v1.3.0-r1 — 예전 단일 숙소(trip.hotel) 방식도 기간별 숙소(stays)처럼 지도·동선이 읽도록 한 번 옮겨 둔다
+    if (!t.stays.length && t.hotel) {
+      const h = (typeof t.hotel === 'string') ? { name: t.hotel } : t.hotel;
+      const hName = String((h && (h.name || h.title)) || '').trim();
+      if (hName) {
+        let hIn = parseIso(h.checkIn) ? h.checkIn : (parseIso(h.startDate) ? h.startDate : t.start);
+        let hOut = parseIso(h.checkOut) ? h.checkOut : (parseIso(h.endDate) ? h.endDate : t.end);
+        if (daysBetween(hIn, hOut) < 0) hOut = hIn;
+        t.stays.push({
+          id: h.id || uid('st'), name: hName, checkIn: hIn, checkOut: hOut,
+          place: String(h.place || h.address || '').trim(), mapUrl: String(h.mapUrl || h.url || '').trim(),
+          memo: String(h.memo || '').trim(), lat: numOrNull(h.lat), lng: numOrNull(h.lng), geoLabel: String(h.geoLabel || '').trim()
+        });
+        delete t.hotel;
+      }
+    }
     t.visits = t.visits && typeof t.visits === 'object' ? t.visits : { countries: [], regions: [] };
     t.visits.countries = Array.isArray(t.visits.countries) ? t.visits.countries : [];
     t.visits.regions = Array.isArray(t.visits.regions) ? t.visits.regions : [];
@@ -429,7 +459,8 @@
     rows.forEach((r) => {
       const it = {
         id: uid('it'), date: r.date, time: r.time || '', place: String(r.place || '').trim(),
-        memo: String(r.memo || '').trim(), mapUrl: String(r.mapUrl || '').trim(), photoIds: [], repPhotoId: null
+        memo: String(r.memo || '').trim(), mapUrl: String(r.mapUrl || '').trim(), photoIds: [], repPhotoId: null,
+        lat: numOrNull(r.lat), lng: numOrNull(r.lng), geoLabel: String(r.geoLabel || '').trim()
       };
       if (!it.place) return;
       trip.itinerary.push(it);
@@ -443,10 +474,18 @@
     const it = trip.itinerary.find((x) => x.id === itemId);
     if (!it) return null;
     const oldDate = it.date;
+    const oldPlace = it.place;
     Object.assign(it, patch || {});
     if (patch && patch.place != null) it.place = String(patch.place).trim();
     if (patch && patch.memo != null) it.memo = String(patch.memo).trim();
     if (patch && !patch.time) it.time = '';
+    // v1.3.0-r1 — 장소 이름이 바뀌면 예전 좌표는 더 이상 이 일정의 위치가 아니다 (지도에서 새로 찾도록 비움)
+    if (it.place !== oldPlace && !(patch && ('lat' in patch || 'lng' in patch))) {
+      it.lat = null; it.lng = null; it.geoLabel = '';
+    }
+    if (patch && 'lat' in patch) it.lat = numOrNull(patch.lat);
+    if (patch && 'lng' in patch) it.lng = numOrNull(patch.lng);
+    if (patch && 'geoLabel' in patch) it.geoLabel = String(patch.geoLabel || '').trim();
     if (it.date !== oldDate) { sortDay(trip, oldDate); sortDay(trip, it.date); }
     else if (patch && patch.time != null) sortDay(trip, it.date);
     trip.updatedAt = Date.now();
@@ -544,6 +583,20 @@
     if (!trip || !Array.isArray(trip.stays)) return [];
     return trip.stays.slice().sort((x, y) => (x.checkIn < y.checkIn ? -1 : x.checkIn > y.checkIn ? 1 : 0));
   }
+  /* v1.3.0-r1 — 🗺️ 일정 지도: 하루에 묵는 숙소 한 곳 (그날 새로 체크인하는 숙소 우선) */
+  function stayForDate(trip, date) {
+    const list = staysForDay(trip, date);
+    if (!list.length) return null;
+    const fresh = list.find((s) => s.checkIn === date);
+    if (fresh) return fresh;
+    return list[list.length - 1] || list[0];
+  }
+  function stayPeriodLabel(stay) {
+    if (!stay) return '';
+    const a = shortDate(stay.checkIn), b = shortDate(stay.checkOut);
+    const nights = Math.max(0, daysBetween(stay.checkIn, stay.checkOut));
+    return a === b ? a + ' · 당일' : a + '~' + b + ' · ' + nights + '박';
+  }
   function stayRangeText(stay) {
     if (!stay) return '';
     const nights = Math.max(0, daysBetween(stay.checkIn, stay.checkOut));
@@ -559,7 +612,8 @@
     if (daysBetween(checkIn, checkOut) < 0) { const x = checkIn; checkIn = checkOut; checkOut = x; }
     const item = {
       id: uid('st'), name: name, checkIn: checkIn, checkOut: checkOut,
-      place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim()
+      place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim(),
+      lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim()
     };
     trip.stays = Array.isArray(trip.stays) ? trip.stays : [];
     trip.stays.push(item);
@@ -570,11 +624,19 @@
   function updateStay(trip, id, patch) {
     const it = trip && Array.isArray(trip.stays) ? trip.stays.find((x) => x.id === id) : null;
     if (!it) return null;
+    const oldName = it.name, oldPlace = it.place;
     Object.assign(it, patch || {});
     if (patch && patch.name != null) it.name = String(it.name || '').trim() || it.name;
     if (patch && patch.place != null) it.place = String(it.place || '').trim();
     if (patch && patch.mapUrl != null) it.mapUrl = String(it.mapUrl || '').trim();
     if (patch && patch.memo != null) it.memo = String(it.memo || '').trim();
+    // v1.3.0-r1 — 숙소 이름·위치가 바뀌면 예전 좌표는 비운다 (지도에서 새로 찾도록)
+    if ((it.name !== oldName || it.place !== oldPlace) && !(patch && ('lat' in patch || 'lng' in patch))) {
+      it.lat = null; it.lng = null; it.geoLabel = '';
+    }
+    if (patch && 'lat' in patch) it.lat = numOrNull(patch.lat);
+    if (patch && 'lng' in patch) it.lng = numOrNull(patch.lng);
+    if (patch && 'geoLabel' in patch) it.geoLabel = String(patch.geoLabel || '').trim();
     if (it.checkIn && it.checkOut && daysBetween(it.checkIn, it.checkOut) < 0) { const x = it.checkIn; it.checkIn = it.checkOut; it.checkOut = x; }
     trip.updatedAt = Date.now();
     save('stay');
@@ -587,6 +649,28 @@
     trip.updatedAt = Date.now();
     save('stay');
     return removed;
+  }
+
+  /* v1.3.0-r1 — 🗺️ 일정 지도 좌표 저장 (지도 화면을 유지한 채 기록만 보관) */
+  function setItemGeo(trip, itemId, geo) {
+    const it = trip && trip.itinerary ? trip.itinerary.find((x) => x.id === itemId) : null;
+    if (!it || !geo) return null;
+    const lat = numOrNull(geo.lat), lng = numOrNull(geo.lng);
+    if (lat == null || lng == null) return null;
+    it.lat = lat; it.lng = lng; it.geoLabel = String(geo.geoLabel || '').trim();
+    trip.updatedAt = Date.now();
+    saveQuiet();
+    return it;
+  }
+  function setStayGeo(trip, stayId, geo) {
+    const st = trip && Array.isArray(trip.stays) ? trip.stays.find((x) => x.id === stayId) : null;
+    if (!st || !geo) return null;
+    const lat = numOrNull(geo.lat), lng = numOrNull(geo.lng);
+    if (lat == null || lng == null) return null;
+    st.lat = lat; st.lng = lng; st.geoLabel = String(geo.geoLabel || '').trim();
+    trip.updatedAt = Date.now();
+    saveQuiet();
+    return st;
   }
 
   /* ---------------------------------------------------------- expenses */
@@ -976,6 +1060,7 @@
     esc: esc, uid: uid, curSym: curSym, curName: curName, fmtNum: fmtNum, money: money, rateMemoText: rateMemoText,
     parseIso: parseIso, isoAdd: isoAdd, daysBetween: daysBetween, genDays: genDays,
     shortDate: shortDate, weekdayOf: weekdayOf, dateWithWeek: dateWithWeek, longDate: longDate,
+    UNDECIDED: UNDECIDED, isUndecided: isUndecided,
     rangeLabel: rangeLabel, todayIso: todayIso,
     parseMmdd: parseMmdd, mmddOf: mmddOf, resolveMmdd: resolveMmdd,
     init: init, state: state, isDemo: isDemo, realState: realState, demoState: demoState,
@@ -985,9 +1070,10 @@
     createTrip: createTrip, updateTrip: updateTrip, deleteTrip: deleteTrip,
     sortDay: sortDay, dayItems: dayItems, addItinerary: addItinerary, updateItineraryItem: updateItineraryItem,
     deleteItineraryItem: deleteItineraryItem, moveItineraryItem: moveItineraryItem,
-    mapLinkFor: mapLinkFor, mapsSearchLink: mapsSearchLink,
+    mapLinkFor: mapLinkFor, mapsSearchLink: mapsSearchLink, setItemGeo: setItemGeo, setStayGeo: setStayGeo,
     dayLabel: dayLabel, setDayLabel: setDayLabel, swapDays: swapDays,
-    stayMapLink: stayMapLink, staysForDay: staysForDay, staysAll: staysAll, stayRangeText: stayRangeText,
+    stayMapLink: stayMapLink, staysForDay: staysForDay, staysAll: staysAll, stayForDate: stayForDate,
+    stayPeriodLabel: stayPeriodLabel, stayRangeText: stayRangeText,
     addStay: addStay, updateStay: updateStay, deleteStay: deleteStay,
     addExpense: addExpense, updateExpense: updateExpense, deleteExpense: deleteExpense,
     totalsByCur: totalsByCur, catTotals: catTotals, totalsText: totalsText, totalsByDate: totalsByDate,
