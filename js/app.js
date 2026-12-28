@@ -342,12 +342,6 @@
   function tripSwitchMeta(t) {
     return [S.rangeLabel(t), t.people].filter(Boolean).join(' · ');
   }
-  function tripSlimHTML(t) {
-    return '<button class="trip-slim" type="button" data-act="open-trips">' +
-      '<span class="ts-txt"><b>' + esc(t.title) + '</b><em>' + esc(tripSwitchMeta(t)) + '</em></span>' +
-      '<span class="ts-chev">' + icon('i-chev') + '</span></button>';
-  }
-
   function adultShellHTML(trip) {
     const demo = S.isDemo();
     const tab = App.ui.tab;
@@ -371,8 +365,9 @@
       body = '<main class="amain view" data-tab="route">' + heroHTML(trip) + tabsHTML('tabs-m') +
         renderAdultTab(trip) + sideHTML(trip) + '</main>';
     } else {
-      body = '<main class="amain view tab-main" data-tab="' + esc(tab) + '">' + tabsHTML('tabs-m') + tripSlimHTML(trip) +
-        '<div class="tab-body">' + renderAdultTab(trip) + '</div></main>';
+      /* v1.4.0-r4 — 2안: 경로 탭과 같은 (컴팩트) 딥 틸 히어로 헤더를 비용·짐·쇼핑 탭에도 그대로 */
+      body = '<main class="amain view" data-tab="' + esc(tab) + '">' + heroHTML(trip) + tabsHTML('tabs-m') +
+        '<div class="content tab-content">' + renderAdultTab(trip) + '</div>' + sideHTML(trip) + '</main>';
     }
     return topbar + (demo ? demoBannerHTML() : '') + body;
   }
