@@ -84,7 +84,7 @@
       h += '<div class="ai-drop"><span class="ai-drop-ico" aria-hidden="true">🖼</span><b>사진을 고르면 바로 읽어요</b><span>제품 패키지 · 매장 진열대 · 가격표 · 캡처 모두 OK</span></div>' +
         '<button class="btn primary ai-pick" type="button" data-act="shop-ai-pick">📷 사진 고르기</button>';
     } else {
-      h += '<div class="ai-prev"><img src="' + esc(ai.photo) + '" alt="고른 사진"><div class="ai-prev-meta"><b>' + esc(ai.fileName || '고른 사진') + '</b><span>' + (ai.kb ? ai.kb + 'KB · 앱에 저장하지 않아요' : '') + '</span>' +
+      h += '<div class="ai-prev"><img src="' + esc(ai.photo) + '" alt="고른 사진"><div class="ai-prev-meta"><b>' + esc(ai.fileName || '고른 사진') + '</b><span>' + (ai.kb ? ai.kb + 'KB · 담으면 리스트에 사진도 함께 저장돼요' : '') + '</span>' +
         '<button class="ai-repick" type="button" data-act="shop-ai-pick">📷 다른 사진</button></div></div>' +
         '<button class="btn primary ai-run' + (ai.busy ? ' busy' : '') + '" type="button" data-act="shop-ai-run"' + (ai.busy ? ' disabled' : '') + '>' + (ai.busy ? '사진 읽는 중…' : '✨ AI로 제품 인식') + '</button>';
     }
@@ -102,11 +102,11 @@
     if (!key) {
       h += '<div class="note-box err ai-nokey">먼저 ⚙️ 설정에서 <b>Gemini API 키</b>를 넣어 주세요.<br>설정에 넣어 둔 기존 Gemini API 키를 그대로 써요.</div>' +
         '<button class="btn primary ai-settings" type="button" data-act="open-settings">⚙️ 설정 열기</button>' +
-        '<p class="ai-priv">사진은 버튼을 누른 그 순간에만 이 기기의 키로 Gemini에 보내고, 앱에는 저장하지 않아요.</p>';
+        '<p class="ai-priv">사진은 버튼을 누른 그 순간에만 이 기기의 키로 Gemini에 보내고, 리스트에 담으면 사진도 함께 저장돼요.</p>';
       return h + '</section>';
     }
     h += '<div id="shopAiBox">' + aiInnerHTML(t) + '</div>' +
-      '<p class="ai-priv">사진은 버튼을 누른 그 순간에만 이 기기의 키로 Gemini에 보내고, 앱에는 저장하지 않아요. 결과에서 바로 쇼핑 리스트에 담거나 구매 기록으로 이어가요.</p>' +
+      '<p class="ai-priv">사진은 버튼을 누른 그 순간에만 이 기기의 키로 Gemini에 보내고, 리스트에 담으면 사진도 함께 저장돼요. 결과에서 바로 쇼핑 리스트에 담거나 구매 기록으로 이어가요.</p>' +
       '</section>';
     return h;
   }
@@ -156,32 +156,55 @@
     if (!t || !r) return;
     let item = null;
     let chipAdded = '';
+    let photoSaved = false;
     if (ai.addedId) item = (t.shopping || []).filter(function (s) { return s.id === ai.addedId; })[0] || null;
     if (!item) item = (t.shopping || []).filter(function (s) { return s.nameKo === r.nameKo; })[0] || null;
+    /* v1.8.0-r5 — 올린 사진을 캡처 저장소(IndexedDB)에 보관하고 쇼핑 항목에 captureId 로 함께 저장 */
+    async function saveAiPhoto(target) {
+      if (!ai.photo) return null;
+      if (target && target.captureId && FT.Photos.peekCapture(target.captureId)) return target.captureId;
+      if (target && target.captureId) {
+        try { if (await FT.Photos.getCapture(target.captureId)) return target.captureId; } catch (e) { /* 아래에서 새로 저장 */ }
+      }
+      const capId = S.uid('cap');
+      try {
+        await FT.Photos.putCapture(capId, ai.photo, t.id);
+        if (target) S.updateShopping(t, target.id, { captureId: capId, captureSrc: null });
+        return capId;
+      } catch (e) { return null; }
+    }
     if (!item) {
       const store = storeForAi(t, r);
       if (!t.stores.includes(store)) { S.addCategory(t, 'store', store); chipAdded = store; }
-      let capId = null;
-      if (ai.photo) {
-        capId = S.uid('cap');
-        try { await FT.Photos.putCapture(capId, ai.photo, t.id); } catch (e) { capId = null; }
-      }
+      const capId = await saveAiPhoto(null);
+      photoSaved = !!capId;
+      const u = ui();
+      u.shopAll = true; u.shopView = 'wish'; u.shopSub = 'list';
       item = S.addShopping(t, {
         store: store, nameOrig: r.nameJa || '', nameKo: r.nameKo || r.nameJa || '',
         price: r.priceJpy, cur: 'JPY', memo: String(r.purpose || '').slice(0, 40), captureId: capId
       });
       if (item) S.updateShopping(t, item.id, { aiCat: r.cat || '' });
+    } else {
+      const had = !!(item.captureId || item.captureSrc);
+      const capId = await saveAiPhoto(item);
+      photoSaved = !had && !!capId;
     }
     if (!item) { FT.UI.toast('쇼핑 리스트에 담지 못했어요'); return; }
     ai.addedId = item.id;
     paintAi();
+    const photoNote = photoSaved ? ' · 사진도 함께 저장했어요' : '';
     if (thenBuy) {
-      ui().shopAll = true;
+      const u = ui();
+      u.shopAll = true; u.shopView = 'wish'; u.shopSub = 'list';
+      /* 📸 AI 시트를 닫고 구매 확정 모달을 바로 연다 (저장한 captureId 는 구매완료 후에도 그대로 남는다) */
+      FT.UI.closeAllSheets();
       if (FT.Vault && FT.Vault.openShopBuy) FT.Vault.openShopBuy(t, item.id);
+      else FT.UI.toast('「' + item.nameKo + '」을(를) 쇼핑 리스트에 담았어요' + photoNote, { ms: 2600 });
     } else if (chipAdded) {
-      FT.UI.toast('「' + chipAdded + '」 매장 칩을 추가하고 담았어요!', { ms: 3200 });
+      FT.UI.toast('「' + chipAdded + '」 매장 칩을 추가하고 담았어요!' + photoNote, { ms: 3200 });
     } else {
-      FT.UI.toast('「' + item.nameKo + '」을(를) 쇼핑 리스트에 담았어요', { ms: 2600 });
+      FT.UI.toast('「' + item.nameKo + '」을(를) 쇼핑 리스트에 담았어요' + photoNote, { ms: 2600 });
     }
   }
 
@@ -313,6 +336,7 @@
     aiHTML: aiHTML,
     nearHTML: nearHTML,
     openToolSheet: openToolSheet,
+    pickAiPhoto: pickAiPhoto,
     afterRender: afterRender,
     wonOf: wonOf,
     _ai: ai

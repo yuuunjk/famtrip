@@ -657,8 +657,8 @@
             '<span class="wish-go" aria-hidden="true">›</span>' +
           '</button>' +
           '<button class="wish-opt" type="button" id="wishPhoto">' +
-            '<span class="wish-ic" aria-hidden="true">📷</span>' +
-            '<span class="wish-tx"><b>사진(캡처) 올리기</b><small>캡처를 올리면 AI가 상품과 구매처를 찾아요</small></span>' +
+            '<span class="wish-ic" aria-hidden="true">📸</span>' +
+            '<span class="wish-tx"><b>사진(캡처) 올리기</b><small>📸 AI가 상품을 찾고 사진도 함께 저장해요</small></span>' +
             '<span class="wish-go" aria-hidden="true">›</span>' +
           '</button>' +
         '</div>' +
@@ -666,7 +666,16 @@
     });
     sh.body.querySelector('#wishCancel').addEventListener('click', () => sh.close());
     sh.body.querySelector('#wishDirect').addEventListener('click', () => { sh.close(); openShopForm(null); });
-    sh.body.querySelector('#wishPhoto').addEventListener('click', () => { sh.close(); shoppingCapture(); });
+    /* v1.8.0-r5 — 사진(캡처) 올리기 → 📸 AI 시트로 일원화 (사진 선택 → 고정확 AI 인식 → 사진 포함 리스트 담기) */
+    sh.body.querySelector('#wishPhoto').addEventListener('click', () => {
+      sh.close();
+      if (FT.Shop && FT.Shop.openToolSheet) {
+        FT.Shop.openToolSheet('ai');
+        if (FT.AI && FT.AI.hasKey && FT.AI.hasKey() && FT.Shop.pickAiPhoto) FT.Shop.pickAiPhoto();
+      } else {
+        shoppingCaptureFallback();
+      }
+    });
   }
 
   /* v1.8.0 — 경로 탭 [＋ 추가] 통합: 일정 추가 / 숙소 추가 / 항공·교통 추가 / 붙여넣기 */
@@ -1429,7 +1438,6 @@
       S.updateShopping(t, s.id, { vote: s.vote === v ? null : v });
     },
     'receipt-capture': function () { receiptCapture(); },
-    'shopping-capture': function () { shoppingCapture(); },
     /* v1.5.0 — 🧮 환율 계산기 · 🧾 정산 요약 */
     'open-calc': function () { openRateCalc(); },
     'open-summary': function () { openSummary(); }
@@ -2278,96 +2286,16 @@
     }
   }
 
-  /* ------------------------------------------------ 쇼핑 캡쳐 (Gemini)
-     사용자가 '📷 캡쳐 올리기' 버튼을 눌러 고른 이미지 1장만 그 순간에 Gemini로 분석 */
-  async function shoppingCapture() {
+  /* v1.8.0-r5 — 📸 AI 시트를 못 여는 경우에만 쓰는 최소 안내 (예전 중복 캡처 분석 흐름은 걷어냄) */
+  function shoppingCaptureFallback() {
     const t = trip();
     if (!FT.AI.hasKey()) {
       FT.UI.toast('먼저 설정(⚙️)에서 Gemini API 키를 넣어 주세요');
       openSettingsHint();
       return;
     }
-    const files = await FT.UI.pickFiles({ accept: 'image/*', multiple: false });
-    if (!files.length) return;
-    const storeNow = ui().store;
-    FT.UI.toast('캡쳐를 분석하는 중… (잠시만요)');
-    try {
-      const stored = await FT.Photos.makeThumb(files[0], 800, 0.72);   // 앱에 보관할 압축 캡쳐
-      const forApi = await FT.Photos.fileToAiParts(files[0]);          // Gemini에 보낼 JPEG (긴 세로 캡처는 위→아래 조각으로)
-      const r = await FT.AI.analyzeShoppingCapture({ dataUrls: forApi.dataUrls, tripKind: t.kind, store: storeNow });
-      openShoppingPreview(t, r, stored, storeNow);
-    } catch (e) {
-      FT.UI.toast((e && e.message) || '캡쳐를 분석하지 못했어요', { ms: 5600, cls: 'err' });
-    }
-  }
-
-  function openShoppingPreview(t, r, stored, storeNow) {
-    const domestic = t.kind === 'domestic';
-    /* v1.7.0-r2 — AI 가 읽은 구매처를 기존 매장 칩과 정규화 매칭, 없으면 새 칩 후보로 */
-    const inferred = S.matchStore ? S.matchStore(t, r.store || r.storeName || '') : null;
-    let store, isNew = false;
-    if (inferred && inferred.existing) store = inferred.name;
-    else if (inferred && !inferred.existing) { store = '__new'; isNew = true; }
-    else store = storeNow;
-    const storeOpts = t.stores.map((s) => '<option value="' + esc(s) + '"' + (s === store ? ' selected' : '') + '>' + esc(s) + '</option>').join('') +
-      (isNew ? '<option value="__new" selected>' + esc(inferred.name) + ' (새 매장 칩 ✨)</option>' : '');
-    const storeHint = inferred
-      ? '<div class="cp-storehint">' + (isNew
-          ? '🆕 사진에서 <b>「' + esc(inferred.name) + '」</b>을(를) 찾았어요 · 없던 매장이라 저장하면 칩을 새로 만들어요'
-          : '✨ 사진에서 <b>「' + esc(inferred.name) + '」</b>을(를) 찾았어요') + '</div>'
-      : '';
-    const sh = FT.UI.openSheet({
-      kicker: '📷 캡쳐 분석 결과 (Gemini)',
-      title: '이 상품이 맞나요?',
-      body: '' +
-        '<div style="display:flex;gap:10px;align-items:center">' +
-          '<div class="shot" style="width:96px;height:96px;flex:none"><img src="' + esc(stored.dataUrl) + '" alt="올린 캡쳐"></div>' +
-          '<div style="flex:1;min-width:0;font-size:11.5px;color:var(--muted);line-height:1.5">캡쳐는 앱 안에 <b>압축해서 보관</b>해요 (' + stored.kb + 'KB).<br>사진첩에서 지워도 여기 남아 있어요.<br>값이 다르면 아래에서 고쳐 주세요.</div>' +
-        '</div>' +
-        '<div class="row2">' +
-          '<label class="field"><span>구매처</span><select class="input" id="cpStore">' + storeOpts + '</select></label>' +
-          '<label class="field"><span>통화</span><select class="input" id="cpCur">' + currencyOptions(r.currency || defaultCur(t)) + '</select></label>' +
-        '</div>' +
-        storeHint +
-        (!domestic ? '<label class="field"><span>원문 상품명</span><input class="input" id="cpOrig" maxlength="60" value="' + esc(r.nameOrig || '') + '"></label>' : '') +
-        '<label class="field"><span>' + (domestic ? '상품명' : '우리말 상품명') + '</span><input class="input" id="cpKo" maxlength="40" value="' + esc(r.nameKo || '') + '"></label>' +
-        '<div class="row2">' +
-          '<label class="field"><span>가격</span><input class="input" id="cpPrice" inputmode="decimal" placeholder="못 읽었으면 비워 두세요" value="' + (r.price == null ? '' : esc(String(r.price))) + '"></label>' +
-          '<label class="field"><span>짧은 메모</span><input class="input" id="cpMemo" maxlength="40" value="' + esc(r.memo || '') + '"></label>' +
-        '</div>' +
-        '<div class="sheet-foot">' +
-          '<button class="btn primary" type="button" id="cpSave">이 상품 저장하기</button>' +
-          '<button class="btn ghost" type="button" id="cpCancel">취소 (보관 안 함)</button>' +
-        '</div>'
-    });
-    const $ = (q) => sh.body.querySelector(q);
-    $('#cpCancel').addEventListener('click', () => { sh.close(); FT.UI.toast('저장하지 않았어요'); });
-    $('#cpSave').addEventListener('click', async () => {
-      const nameKo = $('#cpKo').value.trim();
-      if (!nameKo) { FT.UI.toast('우리말 상품명을 넣어 주세요'); return; }
-      let storeVal = $('#cpStore').value;
-      let newName = '';
-      if (storeVal === '__new') {
-        newName = (inferred && inferred.name) || (r.store || '').trim() || '새 구매처';
-        storeVal = newName;
-      }
-      const priceRaw = $('#cpPrice').value.replace(/[,\s₩¥$€₫]/g, '');
-      const price = priceRaw === '' ? null : Number(priceRaw);
-      if (price !== null && (isNaN(price) || price < 0)) { FT.UI.toast('가격은 숫자로 넣어 주세요'); return; }
-      const capId = S.uid('cap');
-      try { await FT.Photos.putCapture(capId, stored.dataUrl, t.id); } catch (e) { /* ignore */ }
-      const u = ui();
-      u.store = storeVal; u.shopAll = false; u.shopView = 'wish'; u.shopSub = 'list';
-      let addedChip = false;
-      if (newName && !t.stores.includes(newName)) { S.addCategory(t, 'store', newName); addedChip = true; }
-      S.addShopping(t, {
-        store: storeVal, nameOrig: domestic ? '' : $('#cpOrig').value.trim(), nameKo: nameKo,
-        price: price, cur: $('#cpCur').value, memo: $('#cpMemo').value.trim(), captureId: capId
-      });
-      sh.close();
-      if (addedChip) FT.UI.toast('「' + storeVal + '」 매장 칩을 추가하고 담았어요!', { ms: 3200 });
-      else FT.UI.toast('「' + storeVal + '」에 상품을 저장했어요 · 캡쳐도 앱에 보관했어요', { ms: 3000 });
-    });
+    if (!t) return;
+    openShopForm(null);
   }
 
   /* ------------------------------------------------ 영수증 인식 (Gemini) */
