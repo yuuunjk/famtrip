@@ -11,14 +11,16 @@
   const esc = S.esc;
   const A = FT.Actions = FT.Actions || {};
 
+  /* v1.8.0-r1 — 🏨 숙소 카테고리 추가 (호텔 바우처 · 예약서 PDF 보관) */
   const TICKET_KINDS = [
     { key: 'flight', label: '항공권', ico: '✈️' },
     { key: 'pass', label: '교통패스', ico: '🚃' },
     { key: 'ticket', label: '입장권', ico: '🎟️' },
+    { key: 'stay', label: '숙소', ico: '🏨' },
     { key: 'etc', label: '기타', ico: '🎫' }
   ];
   function kindOf(k) {
-    return TICKET_KINDS.find((x) => x.key === k) || TICKET_KINDS[3];
+    return TICKET_KINDS.find((x) => x.key === k) || TICKET_KINDS[4];
   }
   function ticketSrc(k) {
     if (!k) return '';
@@ -26,6 +28,14 @@
     if (k.captureId) return FT.Photos.peekCapture(k.captureId) || '';
     return '';
   }
+  /* v1.8.0-r1 — QR 캡처가 없으면 첨부한 이미지 예약서를 카드 썸네일로 */
+  function ticketThumbSrc(k) {
+    const s = ticketSrc(k);
+    if (s) return s;
+    const img = ((k && k.attachments) || []).find((a) => a && a.kind === 'image' && a.dataUrl);
+    return img ? img.dataUrl : '';
+  }
+  function attCount(k) { return Array.isArray(k && k.attachments) ? k.attachments.length : 0; }
   function whenText(k) {
     const bits = [];
     if (k.date) bits.push(S.longDate(k.date));
@@ -64,8 +74,9 @@
       }
       box.innerHTML = list.map((k) => {
         const kd = kindOf(k.kind);
-        const src = ticketSrc(k);
+        const src = ticketThumbSrc(k);
         const when = whenText(k);
+        const an = attCount(k);
         return '<article class="tk-card" data-id="' + esc(k.id) + '">' +
           '<button class="tk-shot' + (src ? '' : ' empty') + '" type="button" data-tk="view" data-id="' + esc(k.id) + '" aria-label="' + esc(k.title) + ' 크게 보기">' +
             (src ? '<img src="' + esc(src) + '" alt="' + esc(k.title) + ' QR·바코드 캡처">' : '<span>🎫</span>') +
@@ -80,6 +91,7 @@
             '</div>' +
             '<div class="tk-btns">' +
               '<button class="btn soft sm" type="button" data-tk="view" data-id="' + esc(k.id) + '">🔍 크게 보기</button>' +
+              (an ? '<button class="btn soft sm tk-attbtn" type="button" data-tk="att" data-id="' + esc(k.id) + '" aria-label="' + esc(k.title) + ' 예약서 ' + an + '개 보기">📄 예약서 ' + an + '</button>' : '') +
               '<button class="btn ghost sm" type="button" data-tk="edit" data-id="' + esc(k.id) + '">✎ 고치기</button>' +
               '<button class="btn danger sm" type="button" data-tk="del" data-id="' + k.id + '">삭제</button>' +
             '</div>' +
@@ -107,11 +119,12 @@
       const k = (t.tickets || []).find((x) => x.id === id);
       if (!k) return;
       if (act === 'view') { openTicketView(k.id); return; }
+      if (act === 'att') { FT.Attach.openViewer({ attachments: k.attachments, kicker: '🎫 티켓 · 바우처 첨부', title: k.title }); return; }
       if (act === 'edit') { sh.close(); openTicketForm(k.id); return; }
       if (act === 'del') {
         const ok = await FT.UI.confirm({
           title: '티켓을 지울까요?',
-          message: '「' + k.title + '」' + (k.captureId ? ' · 보관한 QR·바코드 캡처도 함께 지워져요' : ''),
+          message: '「' + k.title + '」' + (k.captureId ? ' · 보관한 QR·바코드 캡처도 함께 지워져요' : '') + (attCount(k) ? ' · 첨부한 예약서 ' + attCount(k) + '개도 함께 지워져요' : ''),
           okLabel: '지우기', danger: true
         });
         if (!ok) return;
@@ -134,6 +147,7 @@
     const kd = kindOf(k.kind);
     const src = ticketSrc(k);
     const when = whenText(k);
+    const atts = Array.isArray(k.attachments) ? k.attachments : [];
     const sh = FT.UI.openSheet({
       kicker: '🎫 ' + kd.ico + ' ' + kd.label,
       title: k.title,
@@ -146,6 +160,13 @@
           '<div class="tkv-img' + (src ? '' : ' empty') + '">' +
             (src ? '<img src="' + esc(src) + '" alt="' + esc(k.title) + ' QR·바코드 캡처">' : '<span class="tkv-noimg">🖼<br>보관한 QR·바코드 캡처가 없어요<br><small>고치기에서 캡처를 올려 두면 여기서 크게 열려요</small></span>') +
           '</div>' +
+          (atts.length ? '<div class="tkv-atts">' +
+            '<div class="tkv-atts-head">📄 예약서 · 첨부 파일 <b>' + atts.length + '개</b> <small>눌러서 바로 열람</small></div>' +
+            atts.map((a, i) => '<button class="tkv-att" type="button" data-tkvatt="' + i + '" aria-label="' + esc(a.name) + ' 열기">' +
+              '<span class="att-ic ' + (a.kind === 'pdf' ? 'pdf' : 'img') + '" aria-hidden="true">' + (a.kind === 'pdf' ? '📄' : '🖼️') + '</span>' +
+              '<span class="tkv-att-tx"><b>' + esc(a.name) + '</b><small>' + (a.kind === 'pdf' ? 'PDF' : '이미지') + ' · ' + esc(FT.Attach.fmtSize(a)) + '</small></span>' +
+              '<span class="tkv-att-go" aria-hidden="true">보기 ›</span></button>').join('') +
+          '</div>' : '') +
           (k.memo ? '<div class="tkv-memo">' + esc(k.memo) + '</div>' : '') +
           '<p class="tkv-offline">📴 인터넷이 없어도 이 화면은 앱 안에 저장된 이미지로 그대로 열려요</p>' +
           '<div class="sheet-foot split">' +
@@ -156,6 +177,13 @@
     });
     sh.body.querySelector('#tkvClose').addEventListener('click', () => sh.close());
     sh.body.querySelector('#tkvEdit').addEventListener('click', () => { sh.close(); openTicketForm(k.id); });
+    sh.body.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tkvatt]');
+      if (!b) return;
+      const a = atts[Number(b.getAttribute('data-tkvatt'))];
+      if (!a) return;
+      FT.Attach.openViewer({ attachments: atts, startId: a.id, kicker: '🎫 티켓 · 바우처 첨부', title: k.title });
+    });
   }
 
   /* ------------------------------------------------ 티켓 추가 · 고치기 */
@@ -169,11 +197,13 @@
     let kind = base.kind || 'ticket';
     let cap = null; // { dataUrl, kb, w, h } 새로 고른 캡처
     let removed = false;
+    /* v1.8.0-r1 — 📄 예약서 · 바우처 파일(PDF · 이미지) 첨부 목록 */
+    let atts = (tk && Array.isArray(tk.attachments)) ? tk.attachments.slice() : [];
     const sh = FT.UI.openSheet({
       kicker: editing ? '✎ 티켓 · 바우처 고치기' : '🎫 티켓 · 바우처 추가',
       title: editing ? '티켓 · 바우처 고치기' : '티켓 · 바우처 추가',
       body: '' +
-        '<div class="field"><span>종류</span><div class="seg sm four tk-kinds" id="tkKind">' +
+        '<div class="field"><span>종류</span><div class="seg sm tk-kinds" id="tkKind">' +
           TICKET_KINDS.map((x) => '<button type="button" data-v="' + x.key + '" class="' + (kind === x.key ? 'on' : '') + '">' + x.ico + ' ' + x.label + '</button>').join('') +
         '</div></div>' +
         '<label class="field"><span>제목 (필수)</span><input class="input" id="tkTitle" maxlength="40" placeholder="예: 디즈니랜드 1일권 · 스카이라이너 왕복" value="' + esc(base.title) + '"></label>' +
@@ -192,6 +222,10 @@
           '</div>' +
           '<small class="hint">사진첩에서 QR·바코드 화면을 캡처해 고르면 앱 안에 가볍게 줄여 저장돼요 — 인터넷이 없어도 크게 띄워 볼 수 있어요.</small>' +
         '</div>' +
+        FT.Attach.fieldHTML(atts, {
+          label: '예약서 · 바우처 파일 (선택 · PDF · 이미지 여러 개)',
+          hint: 'PDF는 2MB까지 · 이미지는 가볍게 줄여 앱 안에 저장돼요 · 숙소 예약 확인서 PDF도 여기에 보관할 수 있어요'
+        }) +
         '<label class="field"><span>메모 (선택)</span><input class="input" id="tkMemo" maxlength="60" placeholder="예: 인천 T2 → 나리타 T1 · 좌석 3열" value="' + esc(base.memo) + '"></label>' +
         (editing ? '<button class="btn danger sm" type="button" id="tkDel" style="margin-top:9px">이 티켓 지우기</button>' : '') +
         (editing
@@ -204,6 +238,37 @@
             '</div>')
     });
     const $ = (s) => sh.body.querySelector(s);
+    /* v1.8.0-r1 — 📄 예약서 · 바우처 첨부 영역 */
+    const attBox = sh.body.querySelector('[data-att-box]');
+    function refreshAtts() { if (attBox) attBox.innerHTML = FT.Attach.listHTML(atts); }
+    if (attBox) {
+      attBox.addEventListener('click', (e) => {
+        const v = e.target.closest('[data-att="view"]');
+        if (v) {
+          FT.Attach.openViewer({ attachments: atts, startId: v.getAttribute('data-id'), kicker: '🎫 티켓 · 바우처 첨부', title: $('#tkTitle').value.trim() || (editing ? tk.title : '티켓 · 바우처') });
+          return;
+        }
+        const d = e.target.closest('[data-att="del"]');
+        if (d) {
+          const id = d.getAttribute('data-id');
+          atts = atts.filter((x) => x.id !== id);
+          refreshAtts();
+          FT.UI.toast('첨부를 지웠어요 · 저장을 누르면 반영돼요', { ms: 2200 });
+        }
+      });
+    }
+    const attPick = sh.body.querySelector('[data-att-pick]');
+    if (attPick) {
+      attPick.addEventListener('click', async () => {
+        const res = await FT.Attach.pickAndTake(atts);
+        if (res.items.length) {
+          atts = atts.concat(res.items);
+          refreshAtts();
+          FT.UI.toast('첨부 ' + res.items.length + '개를 올렸어요 · 저장을 누르면 반영돼요', { ms: 2400 });
+        }
+        if (res.errors.length) FT.UI.toast(res.errors[0], { ms: 4400 });
+      });
+    }
     $('#tkKind').addEventListener('click', (e) => {
       const b = e.target.closest('[data-v]'); if (!b) return;
       kind = b.getAttribute('data-v');
@@ -248,13 +313,14 @@
       }
       const data = {
         kind: kind, title: title, bookingRef: $('#tkRef').value.trim(), date: $('#tkDate').value || '',
-        time: timeRaw, memo: $('#tkMemo').value.trim(), captureId: captureId
+        time: timeRaw, memo: $('#tkMemo').value.trim(), captureId: captureId, attachments: atts
       };
       if (editing) S.updateTicket(t, tk.id, data);
       else S.addTicket(t, Object.assign({ captureSrc: null }, data));
       if (more) {
         $('#tkTitle').value = ''; $('#tkRef').value = ''; $('#tkDate').value = ''; $('#tkTime').value = ''; $('#tkMemo').value = '';
         cap = null; removed = false; refreshCap();
+        atts = []; refreshAtts();
         const kick = sh.sheet.querySelector('.sheet-kicker');
         if (kick) kick.textContent = '🎫 티켓 · 바우처 추가';
         $('#tkTitle').focus();
@@ -268,7 +334,7 @@
     if (!editing) $('#tkMore').addEventListener('click', () => saveOne(true));
     if (editing) {
       $('#tkDel').addEventListener('click', async () => {
-        const ok = await FT.UI.confirm({ title: '티켓을 지울까요?', message: '「' + tk.title + '」' + (tk.captureId ? ' · 보관한 QR·바코드 캡처도 함께 지워져요' : ''), okLabel: '지우기', danger: true });
+        const ok = await FT.UI.confirm({ title: '티켓을 지울까요?', message: '「' + tk.title + '」' + (tk.captureId ? ' · 보관한 QR·바코드 캡처도 함께 지워져요' : '') + (attCount(tk) ? ' · 첨부한 예약서 ' + attCount(tk) + '개도 함께 지워져요' : ''), okLabel: '지우기', danger: true });
         if (!ok) return;
         if (tk.captureId) { try { await FT.Photos.deleteCapture(tk.captureId); } catch (e) { /* ignore */ } }
         S.deleteTicket(t, tk.id);

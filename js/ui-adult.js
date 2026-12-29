@@ -132,6 +132,8 @@
     const tail = nights === 0 ? '당일' : nights + '박';
     const dateTxt = S.shortDate(s.checkIn) + '(' + S.weekdayOf(s.checkIn) + ') — ' + S.shortDate(s.checkOut) + '(' + S.weekdayOf(s.checkOut) + ') · ' + tail;
     const link = S.stayMapLink(s);
+    /* v1.8.0-r1 — 📄 예약서 첨부 개수 배지(누르면 바로 열람) */
+    const attN = Array.isArray(s.attachments) ? s.attachments.length : 0;
     return '<section class="staybar stay-card" aria-label="숙소">' +
       '<div class="stay-top">' +
         '<span class="stay-ico">' + ICO('i-bed') + '</span>' +
@@ -140,6 +142,7 @@
         '<a class="gm stay-map" href="' + esc(link) + '" target="_blank" rel="noopener">' + ICO('i-pin') + '구글맵</a>' +
       '</div>' +
       '<div class="stay-foot"><span class="stay-dates">' + ICO('i-cal') + esc(dateTxt) + '</span>' +
+        (attN ? '<button class="stay-att" type="button" data-act="stay-att" data-id="' + esc(s.id) + '" aria-label="' + esc(s.name) + ' 예약서 ' + attN + '개 보기">📄 예약서 ' + attN + '</button>' : '') +
         '<button class="stay-manage" type="button" data-act="manage-stays">기간별 숙소 관리' + ICO('i-chev-r') + '</button></div>' +
       '</section>';
   }
@@ -1003,6 +1006,12 @@
     /* v1.3.0 — 기간별 숙소 · 하루 통째 날 바꾸기 · 추천 일정 */
     'swap-day': function () { openSwapSheet(); },
     'manage-stays': function () { openStayManager(); },
+    /* v1.8.0-r1 — 📄 숙소 예약서 바로 열기 */
+    'stay-att': function (el) {
+      const t = trip(); const st = t && t.stays.find((x) => x.id === el.getAttribute('data-id'));
+      if (!st) return;
+      FT.Attach.openViewer({ attachments: st.attachments, kicker: '🏨 숙소 예약서', title: st.name });
+    },
     'add-stay': function () { openStayForm(null); },
     'edit-stay': function (el) {
       const t = trip(); const st = t && t.stays.find((x) => x.id === el.getAttribute('data-id'));
@@ -2386,13 +2395,19 @@
     const sh = FT.UI.openSheet({ kicker: '🏨 기간별 숙소', title: '숙소 관리', body: '<div id="stayMgr"></div>' });
     function draw() {
       const all = S.staysAll(t);
-      const rows = all.map((s) => '<div class="stay-item">' +
+      const rows = all.map((s) => {
+        /* v1.8.0-r1 — 📄 예약서 N 배지: 누르면 바로 PDF·이미지 열람 */
+        const attN = Array.isArray(s.attachments) ? s.attachments.length : 0;
+        return '<div class="stay-item">' +
           '<span class="si-ico">🏨</span>' +
           '<span class="si-txt"><b>' + esc(s.name) + '</b><small>🗓 ' + esc(S.stayRangeText(s)) + '</small>' +
-          ((s.place || s.memo) ? '<small class="si-memo">' + esc([s.place, s.memo].filter(Boolean).join(' · ')) + '</small>' : '') + '</span>' +
+          ((s.place || s.memo) ? '<small class="si-memo">' + esc([s.place, s.memo].filter(Boolean).join(' · ')) + '</small>' : '') +
+          (attN ? '<button class="si-att" type="button" data-st="att" data-id="' + s.id + '" aria-label="' + esc(s.name) + ' 예약서 ' + attN + '개 보기">📄 예약서 ' + attN + '</button>' : '') +
+          '</span>' +
           '<button class="ti-btn" type="button" data-st="edit" data-id="' + s.id + '" aria-label="숙소 편집">✎</button>' +
           '<button class="ti-btn" type="button" data-st="del" data-id="' + s.id + '" aria-label="숙소 삭제">🗑</button>' +
-        '</div>').join('');
+        '</div>';
+      }).join('');
       sh.body.querySelector('#stayMgr').innerHTML =
         (all.length ? '<div class="stay-list">' + rows + '</div>' : '<div class="empty-line">아직 숙소가 없어요.<br>아래 ＋ 숙소 추가로 기간별 숙소를 넣어 보세요.</div>') +
         '<div class="note-box">🌙 숙소는 <b>체크인 ~ 체크아웃 기간</b> 동안 그 날들의 일정 위에 요약 바가 보여요. 기간이 겹치지 않게 여러 곳을 넣어도 돼요.</div>' +
@@ -2407,6 +2422,7 @@
       const id = b.getAttribute('data-id');
       const st = t.stays.find((x) => x.id === id);
       if (!st) return;
+      if (act === 'att') { FT.Attach.openViewer({ attachments: st.attachments, kicker: '🏨 숙소 예약서', title: st.name }); return; }
       if (act === 'edit') { sh.close(); openStayForm(st); return; }
       if (act === 'del') {
         const ok = await FT.UI.confirm({ title: '「' + st.name + '」 숙소를 지울까요?', message: S.stayRangeText(st) + ' 기간의 숙소예요.', okLabel: '지우기', danger: true });
@@ -2427,6 +2443,8 @@
     const tIdx = days.indexOf(today);
     const nextDay = days[Math.min(days.length - 1, Math.max(0, tIdx) + 1)] || today;
     const base = stay || { name: '', checkIn: today, checkOut: nextDay, place: '', mapUrl: '', memo: '' };
+    /* v1.8.0-r1 — 📄 예약 확인서 파일(PDF · 이미지) 첨부 목록 (저장을 눌러야 반영) */
+    let atts = (stay && Array.isArray(stay.attachments)) ? stay.attachments.slice() : [];
     const dayOpts = (sel) => days.map((d) => '<option value="' + d + '"' + (d === sel ? ' selected' : '') + '>' + S.dateWithWeek(d) + '</option>').join('');
     const sh = FT.UI.openSheet({
       kicker: editing ? '✎ 숙소 고치기' : '🏨 기간별 숙소 추가',
@@ -2440,6 +2458,7 @@
         '<label class="field"><span>위치 (선택)</span><input class="input" id="stPlace" maxlength="60" placeholder="예: 하카타역 지하철 1번 출구 앞" value="' + esc(base.place) + '"></label>' +
         '<label class="field"><span>구글맵 링크 (선택)</span><input class="input" id="stMap" inputmode="url" placeholder="비워 두면 숙소 이름으로 자동 검색해요" value="' + esc(base.mapUrl) + '"></label>' +
         '<label class="field"><span>메모 (선택)</span><input class="input" id="stMemo" maxlength="60" placeholder="예: 조식 포함 · 7층 가족 트윈" value="' + esc(base.memo) + '"></label>' +
+        FT.Attach.fieldHTML(atts) +
         (editing ? '<button class="btn danger sm" type="button" id="stDel" style="margin-top:9px">이 숙소 지우기</button>' : '') +
         (editing
           ? '<div class="sheet-foot">' +
@@ -2452,18 +2471,50 @@
             '</div>')
     });
     const $ = (q) => sh.body.querySelector(q);
+    /* v1.8.0-r1 — 📄 예약서 첨부 영역: 올리기 · 보기(바로 열람) · 지우기 */
+    const attBox = sh.body.querySelector('[data-att-box]');
+    function refreshAtts() { if (attBox) attBox.innerHTML = FT.Attach.listHTML(atts); }
+    if (attBox) {
+      attBox.addEventListener('click', (e) => {
+        const v = e.target.closest('[data-att="view"]');
+        if (v) {
+          FT.Attach.openViewer({ attachments: atts, startId: v.getAttribute('data-id'), kicker: '📄 숙소 예약서', title: $('#stName').value.trim() || (editing ? stay.name : '숙소 예약서') });
+          return;
+        }
+        const d = e.target.closest('[data-att="del"]');
+        if (d) {
+          const id = d.getAttribute('data-id');
+          atts = atts.filter((x) => x.id !== id);
+          refreshAtts();
+          FT.UI.toast('예약서를 지웠어요 · 저장을 누르면 반영돼요', { ms: 2200 });
+        }
+      });
+    }
+    const attPick = sh.body.querySelector('[data-att-pick]');
+    if (attPick) {
+      attPick.addEventListener('click', async () => {
+        const res = await FT.Attach.pickAndTake(atts);
+        if (res.items.length) {
+          atts = atts.concat(res.items);
+          refreshAtts();
+          FT.UI.toast('예약서 ' + res.items.length + '개를 올렸어요 · 저장을 누르면 반영돼요', { ms: 2400 });
+        }
+        if (res.errors.length) FT.UI.toast(res.errors[0], { ms: 4400 });
+      });
+    }
     if (editing) $('#stCancel').addEventListener('click', () => sh.close());
     function saveOne(more) {
       const name = $('#stName').value.trim();
       if (!name) { FT.UI.toast('숙소 이름을 넣어 주세요'); return; }
       const checkIn = $('#stIn').value, checkOut = $('#stOut').value;
       if (S.daysBetween(checkIn, checkOut) < 0) { FT.UI.toast('체크아웃은 체크인과 같거나 그 뒤여야 해요'); return; }
-      const data = { name: name, checkIn: checkIn, checkOut: checkOut, place: $('#stPlace').value.trim(), mapUrl: $('#stMap').value.trim(), memo: $('#stMemo').value.trim() };
+      const data = { name: name, checkIn: checkIn, checkOut: checkOut, place: $('#stPlace').value.trim(), mapUrl: $('#stMap').value.trim(), memo: $('#stMemo').value.trim(), attachments: atts };
       ui().day = checkIn;
       if (editing) S.updateStay(t, stay.id, data);
       else S.addStay(t, data);
       if (more) {
         $('#stName').value = ''; $('#stPlace').value = ''; $('#stMap').value = ''; $('#stMemo').value = '';
+        atts = []; refreshAtts();
         $('#stName').focus();
         FT.UI.toast('숙소를 추가했어요 · 계속 추가할 수 있어요');
         return;

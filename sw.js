@@ -40,8 +40,11 @@
      · 경비: 요약 카드 1장(총 지출·남은 예산·가족/아이 소계) + 여행 예산 · ＋ 지출 기록(직접/영수증) · 보조 칩(환율 계산기·환전 지갑·정산 요약)
      · 쇼핑: 하위 전환·추천템 도감 제거 · 위시리스트/구매완료 + 📸 AI · 📍 매장 시트 + ＋ 위시리스트 · 단순 2줄 카드 · 하단 예상 합계
      · SW CORE 에서 쓰지 않는 추천템 도감 데이터(shop-data.js)와 사진 73장을 뺀다
-     · v1.5.0~v1.7.0 기능(티켓 · 추억 한 권 PDF 2종 · 이동 메모/길찾기 · 구매 확정 단가×개수 · 캡처 구매처 자동 인식/칩 추가 · 아이 모드 · 드라이브 동기화) 그대로 */
-const CACHE = 'famtrip-v1.8.0';
+     · v1.5.0~v1.7.0 기능(티켓 · 추억 한 권 PDF 2종 · 이동 메모/길찾기 · 구매 확정 단가×개수 · 캡처 구매처 자동 인식/칩 추가 · 아이 모드 · 드라이브 동기화) 그대로
+   · v1.8.0-r1: 📄 숙소 · 티켓 예약서 PDF · 이미지 첨부(js/attach.js · vendor/pdf.min.js · vendor/pdf.worker.min.js)
+     · 숙소 추가/고치기 모달에 예약 확인서 파일(여러 개 · PDF · 이미지) · 숙소 관리 시트 예약서 N 배지 · 여행 바 배지
+     · 🎫 티켓 · 바우처 보관함 숙소 카테고리 · PDF 첨부 · 앱 안 PDF 미리보기(새 탭 열기 · 저장) */
+const CACHE = 'famtrip-v1.8.0-r1';
 const CORE = [
   './',
   './index.html',
@@ -54,7 +57,10 @@ const CORE = [
   './js/sync.js',
   './js/sheet.js',
   './js/photos.js',
+  './js/attach.js',
   './js/ai.js',
+  './vendor/pdf.min.js',
+  './vendor/pdf.worker.min.js',
   './js/travel-map.js',
   './js/demo.js',
   './vendor/leaflet.css',

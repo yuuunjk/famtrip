@@ -62,6 +62,28 @@
     const n = Number(v);
     return Number.isFinite(n) ? n : null;
   }
+  /* v1.8.0-r1 — 📄 예약서 · 바우처 첨부(이미지 · PDF): 숙소 · 티켓 안에 dataUrl 로 보관
+     [{ id, kind:'image'|'pdf', mime, name, dataUrl, size, kb, w, h }] — trip 과 함께 드라이브에 그대로 동기화된다 */
+  function normAttachments(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter((a) => a && typeof a === 'object' && typeof a.dataUrl === 'string' &&
+        /^data:(image\/[a-z0-9.+-]+|application\/pdf)[;,]/i.test(a.dataUrl))
+      .map((a) => {
+        const pdf = a.kind === 'pdf' || /^data:application\/pdf/i.test(a.dataUrl);
+        const m = /^data:([^;,]+)/i.exec(a.dataUrl);
+        const size = Math.max(0, Math.round(Number(a.size) || 0));
+        const kb = Math.max(0, Math.round(Number(a.kb) || (size ? size / 1024 : 0)));
+        return {
+          id: a.id || uid('att'),
+          kind: pdf ? 'pdf' : 'image',
+          mime: pdf ? 'application/pdf' : String(a.mime || (m ? m[1] : 'image/jpeg')).trim().toLowerCase(),
+          name: String(a.name || (pdf ? '예약서.pdf' : '예약서.jpg')).trim().slice(0, 80),
+          dataUrl: a.dataUrl,
+          size: size, kb: kb,
+          w: Math.max(0, Math.round(Number(a.w) || 0)), h: Math.max(0, Math.round(Number(a.h) || 0))
+        };
+      });
+  }
 
   /* ---------------------------------------------------------- util */
   function esc(s) {
@@ -307,13 +329,15 @@
     /* v1.6.0 — 🎫 티켓 · 바우처 보관함 */
     t.tickets = Array.isArray(t.tickets) ? t.tickets.filter((k) => k && typeof k === 'object').map((k) => ({
       id: k.id || uid('tk'),
-      kind: (k.kind === 'flight' || k.kind === 'pass' || k.kind === 'ticket') ? k.kind : 'etc',
+      kind: (k.kind === 'flight' || k.kind === 'pass' || k.kind === 'ticket' || k.kind === 'stay') ? k.kind : 'etc',
       title: String(k.title || '').trim() || '티켓',
       bookingRef: String(k.bookingRef || '').trim(),
       date: parseIso(k.date) ? k.date : '',
       time: String(k.time || '').trim(),
       captureId: k.captureId || null,
       captureSrc: k.captureSrc || null,
+      /* v1.8.0-r1 — 📄 예약서 · 바우처 파일(PDF · 이미지) 첨부 */
+      attachments: normAttachments(k.attachments),
       memo: String(k.memo || '').trim(),
       createdAt: Number(k.createdAt) || Date.now()
     })) : [];
@@ -372,7 +396,9 @@
         checkIn: checkIn, checkOut: checkOut,
         place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim(),
         // v1.3.0-r1 — 🗺️ 일정 지도에서 저장한 좌표·표시 이름
-        lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim()
+        lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim(),
+        // v1.8.0-r1 — 📄 숙소 예약서 파일(PDF · 이미지) 첨부
+        attachments: normAttachments(s.attachments)
       };
     }) : [];
     // v1.3.0-r1 — 예전 단일 숙소(trip.hotel) 방식도 기간별 숙소(stays)처럼 지도·동선이 읽도록 한 번 옮겨 둔다
@@ -440,8 +466,11 @@
   function persistActive() {
     const st = state();
     st.updatedAt = Date.now();
-    try { localStorage.setItem(active === 'demo' ? DEMO_KEY : REAL_KEY, JSON.stringify(st)); } catch (e) { /* 용량 초과 등 */ }
+    let ok = true;
+    try { localStorage.setItem(active === 'demo' ? DEMO_KEY : REAL_KEY, JSON.stringify(st)); }
+    catch (e) { ok = false; console.warn('famtrip: 저장 공간이 부족해 이 기기에 저장하지 못했어요', e); }
     if (active === 'real' && FT.Sync && FT.Sync.schedulePush) FT.Sync.schedulePush();
+    return ok;
   }
   function save(reason) {
     persistActive();
@@ -794,7 +823,8 @@
     const item = {
       id: uid('st'), name: name, checkIn: checkIn, checkOut: checkOut,
       place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim(),
-      lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim()
+      lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim(),
+      attachments: normAttachments(s.attachments)
     };
     trip.stays = Array.isArray(trip.stays) ? trip.stays : [];
     trip.stays.push(item);
@@ -818,6 +848,7 @@
     if (patch && 'lat' in patch) it.lat = numOrNull(patch.lat);
     if (patch && 'lng' in patch) it.lng = numOrNull(patch.lng);
     if (patch && 'geoLabel' in patch) it.geoLabel = String(patch.geoLabel || '').trim();
+    if (patch && 'attachments' in patch) it.attachments = normAttachments(patch.attachments);
     if (it.checkIn && it.checkOut && daysBetween(it.checkIn, it.checkOut) < 0) { const x = it.checkIn; it.checkIn = it.checkOut; it.checkOut = x; }
     trip.updatedAt = Date.now();
     save('stay');
@@ -1281,10 +1312,11 @@
   /* ---------------------------------------------------------- v1.6.0 🎫 티켓 · 바우처 */
   function addTicket(trip, k) {
     const item = {
-      id: uid('tk'), kind: (k.kind === 'flight' || k.kind === 'pass' || k.kind === 'ticket') ? k.kind : 'etc',
+      id: uid('tk'), kind: (k.kind === 'flight' || k.kind === 'pass' || k.kind === 'ticket' || k.kind === 'stay') ? k.kind : 'etc',
       title: String(k.title || '').trim() || '티켓', bookingRef: String(k.bookingRef || '').trim(),
       date: parseIso(k.date) ? k.date : '', time: String(k.time || '').trim(),
       captureId: k.captureId || null, captureSrc: k.captureSrc || null,
+      attachments: normAttachments(k.attachments),
       memo: String(k.memo || '').trim(), createdAt: Date.now()
     };
     trip.tickets = Array.isArray(trip.tickets) ? trip.tickets : [];
@@ -1304,6 +1336,7 @@
     if (patch && 'date' in patch) it.date = parseIso(patch.date) ? patch.date : '';
     if (patch && 'captureId' in patch) it.captureId = patch.captureId || null;
     if (patch && 'captureSrc' in patch) it.captureSrc = patch.captureSrc || null;
+    if (patch && 'attachments' in patch) it.attachments = normAttachments(patch.attachments);
     trip.updatedAt = Date.now();
     save('ticket');
     return it;
@@ -1524,7 +1557,7 @@
     CURRENCIES: CURRENCIES, WEEK: WEEK, EXPENSE_BUDGETS: EXPENSE_BUDGETS,
     PAY_METHODS: PAY_METHODS, payKey: payKey, payLabel: payLabel, payIcon: payIcon,
     expBudgetOf: expBudgetOf, expBudgetLabel: expBudgetLabel, expensesByBudget: expensesByBudget,
-    esc: esc, uid: uid, curSym: curSym, curName: curName, fmtNum: fmtNum, money: money, rateMemoText: rateMemoText,
+    esc: esc, uid: uid, curSym: curSym, curName: curName, fmtNum: fmtNum, money: money, rateMemoText: rateMemoText, normAttachments: normAttachments,
     parseIso: parseIso, isoAdd: isoAdd, daysBetween: daysBetween, genDays: genDays,
     shortDate: shortDate, weekdayOf: weekdayOf, dateWithWeek: dateWithWeek, longDate: longDate,
     UNDECIDED: UNDECIDED, isUndecided: isUndecided,

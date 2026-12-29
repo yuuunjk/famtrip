@@ -362,10 +362,14 @@
     const day = App.ui.day;
     const dayStays = (day && day !== S.UNDECIDED) ? S.staysForDay(trip, day) : [];
     const stay = dayStays[0] || S.staysAll(trip)[0] || null;
+    /* v1.8.0-r1 — 📄 예약서 첨부 배지(여행 바에서 한눈에) */
+    const stayAtt = stay && Array.isArray(stay.attachments) ? stay.attachments.length : 0;
     return '<button class="v18-tripbar" type="button" data-act="open-tripbar" aria-label="' + esc(trip.title + ' · 여행 선택과 숙소 관리') + '">' +
       '<span class="v18-tb-title">' + esc(trip.title) + '</span>' +
       '<span class="v18-tb-dday">' + esc(dd.big) + '</span>' +
-      '<span class="v18-tb-stay">' + icon('i-bed') + '<span class="v18-tb-stay-name">' + (stay ? esc(stay.name) : '숙소 추가') + '</span>' + icon('i-chev', 'cv') + '</span>' +
+      '<span class="v18-tb-stay">' + icon('i-bed') + '<span class="v18-tb-stay-name">' + (stay ? esc(stay.name) : '숙소 추가') + '</span>' +
+        (stayAtt ? '<span class="v18-tb-paper" aria-hidden="true">📄' + stayAtt + '</span>' : '') +
+        icon('i-chev', 'cv') + '</span>' +
     '</button>';
   }
   function adultShellHTML(trip) {
@@ -397,6 +401,8 @@
     const t = currentTrip();
     if (!t) return;
     const stay = S.staysAll(t)[0] || null;
+    /* v1.8.0-r1 — 숙소에 📄 예약서가 첨부돼 있으면 개수를 함께 보여 준다 */
+    const stayAttN = S.staysAll(t).reduce((n, s) => n + (Array.isArray(s.attachments) ? s.attachments.length : 0), 0);
     const opt = (a, ico, title, sub) => '<button class="v18-menu-opt" type="button" data-a="' + a + '">' +
       '<span class="v18-menu-ic" aria-hidden="true">' + ico + '</span>' +
       '<span class="v18-menu-tx"><b>' + title + '</b><small>' + sub + '</small></span>' +
@@ -406,7 +412,7 @@
       title: '여행 · 숙소 관리',
       body: '<div class="v18-menu">' +
         opt('trips', '🧳', '여행 선택', esc([S.rangeLabel(t), t.people].filter(Boolean).join(' · '))) +
-        opt('stays', '🏨', '기간별 숙소 관리', stay ? esc(stay.name + (S.staysAll(t).length > 1 ? ' 외 ' + (S.staysAll(t).length - 1) + '곳' : '')) : '아직 숙소가 없어요 — 숙소를 추가해 보세요') +
+        opt('stays', '🏨', '기간별 숙소 관리', (stay ? esc(stay.name + (S.staysAll(t).length > 1 ? ' 외 ' + (S.staysAll(t).length - 1) + '곳' : '')) : '아직 숙소가 없어요 — 숙소를 추가해 보세요') + (stayAttN ? ' · 📄 예약서 ' + stayAttN : '')) +
         opt('flights', '✈️', '항공 · 교통 관리', (t.flights && t.flights.length) ? esc(t.flights.map((f) => [f.label, f.code].filter(Boolean).join(' ')).join(' · ')) : '비행기 · 기차 편을 적어 두세요') +
       '</div><div class="sheet-foot"><button class="btn ghost" type="button" id="tbClose">닫기</button></div>'
     });
