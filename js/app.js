@@ -134,6 +134,8 @@
       tab: 'route', day: null, expCat: null, expScope: 'all', packCat: null, store: null,
       /* v1.7.0 — 🛍️ 쇼핑 하위 전환(내 리스트 · 추천템 도감 · AI 제품 인식 · 근처 매장)과 도감 필터·검색 */
       shopSub: 'list', shopCat: 'all', shopBrand: 'all', shopQuery: '',
+      /* v1.7.0-r2 — 내 리스트: 위시리스트|구매완료 전환 · 전체 보기 */
+      shopView: 'wish', shopAll: false,
       /* v1.3.0 — 경비 보기(분류별|날짜별) · 날짜 필터 */
       expView: 'date', expDate: 'all',
       kidTab: 'schedule', mapView: 'world', regionSel: 'JPN',
@@ -166,6 +168,8 @@
     if (!trip.stores.includes(ui.store)) ui.store = trip.stores[0];
     if (ui.tab !== 'route' && ui.tab !== 'expense' && ui.tab !== 'packing' && ui.tab !== 'shopping') ui.tab = 'route';
     if (['list', 'catalog', 'ai', 'near'].indexOf(ui.shopSub) < 0) ui.shopSub = 'list';
+    if (ui.shopView !== 'wish' && ui.shopView !== 'done') ui.shopView = 'wish';
+    if (typeof ui.shopAll !== 'boolean') ui.shopAll = false;
     if (ui.shopCat == null) ui.shopCat = 'all';
     if (ui.shopBrand == null) ui.shopBrand = 'all';
     if (ui.shopQuery == null) ui.shopQuery = '';
@@ -749,7 +753,7 @@
         sh.close(); App.ui.day = null; App.ui.tab = 'route';
         toast('「' + t.title + '」 여행을 만들었어요');
         // 새 여행의 기본 분류가 바뀌었을 수 있어 초기화
-        App.ui.expCat = null; App.ui.packCat = null; App.ui.store = null;
+        App.ui.expCat = null; App.ui.packCat = null; App.ui.store = null; App.ui.shopView = 'wish'; App.ui.shopAll = false;
       }
       render();
     });

@@ -2583,3 +2583,32 @@ body[data-mode="adult"] .tabs{margin-top:11px}
   .cat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
   .air-btns{grid-template-columns:1fr}
 }
+
+/* ============================================================
+   v1.7.0-r2 — 🛍️ 내 리스트: 위시리스트 | 구매완료 전환 · ＋ 위시리스트 통합 · 캡처 구매처 자동 칩
+   ============================================================ */
+.shop-viewseg{margin-top:8px;background:var(--tab-bg)}
+.shop-viewseg button{font-size:12px;letter-spacing:-.01em}
+.store .stn{display:inline-block;margin-left:3px;font-style:normal;font-size:9.5px;font-weight:700;opacity:.68;line-height:1;vertical-align:baseline}
+.store.on .stn{opacity:1;color:var(--deep)}
+.store.st-all{font-weight:700}
+.quickbar.one{grid-template-columns:1fr}
+.quickbar.one .qbtn{height:44px;font-size:13px;gap:5px;border-radius:13px;background:var(--coral);border:0;color:#fff;box-shadow:0 8px 16px -11px rgba(185,83,61,.85)}
+.quickbar.one .qbtn .ic{width:14px;height:14px}
+.pcard.done{background:linear-gradient(160deg,#FFFFFF 0%,#F5FAF9 100%);border-color:rgba(29,77,84,.17)}
+.pcard.done .pmeta .ppaid{background:var(--teal-soft);border:1px solid var(--teal-line);color:var(--deep);line-height:1.7;padding:0 6px}
+.ppaid.plain{background:var(--sand-soft);border:1px solid var(--line);color:var(--muted)}
+.undo{flex:none;width:46px;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:11px;background:var(--card);border:1.5px solid var(--line);font-size:9.5px;font-weight:700;color:var(--ink2);white-space:nowrap;line-height:1.1;padding:3px 0}
+.undo span{font-size:15px;line-height:1}
+/* ＋ 위시리스트 선택 시트 */
+.wish-lead{margin:0 0 9px;font-size:11.5px;line-height:1.5;color:var(--muted)}
+.wish-choose{display:flex;flex-direction:column;gap:8px}
+.wish-opt{display:flex;align-items:center;gap:11px;width:100%;min-height:62px;padding:11px 12px;border-radius:15px;border:1.5px solid var(--line);background:var(--card);text-align:left;box-shadow:var(--shadow);color:var(--ink)}
+.wish-opt:first-child{border-color:var(--coral-line);background:var(--coral-soft)}
+.wish-ic{flex:none;width:40px;height:40px;border-radius:12px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-size:19px;line-height:1}
+.wish-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.wish-tx b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:14.5px;line-height:1.25;color:var(--ink)}
+.wish-tx small{font-size:10.5px;line-height:1.4;color:var(--muted)}
+.wish-go{flex:none;font-size:18px;line-height:1;color:var(--muted)}
+.cp-storehint{margin:-5px 2px 9px;font-size:10.5px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+.cp-storehint b{font-weight:700;color:var(--deep)}

@@ -373,7 +373,7 @@
       }).then((ok) => {
         if (!ok) return;
         const removed = S.unpurchaseShopping(t, s.id);
-        FT.UI.toast(removed ? '구매 표시를 풀었어요 · 경비에서도 지웠어요' : '구매 표시를 풀었어요');
+        FT.UI.toast('↩️ 위시리스트로 되돌렸어요' + (removed ? ' · 경비에서도 지웠어요' : ''), { ms: 3000 });
       });
       return;
     }
@@ -545,9 +545,10 @@
         amount: total, unit: unit, qty: qty, cur: cur, pay: pay, budget: budget, date: $('#sbDate').value, memo: $('#sbMemo').value.trim()
       });
       if (!ex) { FT.UI.toast('구매 확정을 저장하지 못했어요'); return; }
-      if (FT.App && FT.App.ui) FT.App.ui.lastPay = pay;
+      if (FT.App && FT.App.ui) { FT.App.ui.lastPay = pay; FT.App.ui.shopView = 'done'; FT.App.ui.shopSub = 'list'; }
       sh.close();
-      FT.UI.toast('구매 확정! 경비에 ' + S.money(cur, total) + (qty > 1 ? ' (' + qty + '개)' : '') + ' · ' + S.payLabel(pay) + '로 넣었어요', { ms: 3200 });
+      if (FT.App && FT.App.render) FT.App.render();
+      FT.UI.toast('구매 확정! 경비에 ' + S.money(cur, total) + (qty > 1 ? ' (' + qty + '개)' : '') + ' · ' + S.payLabel(pay) + '로 넣고 구매완료로 옮겼어요', { ms: 3400 });
     });
   }
 
@@ -653,6 +654,7 @@
           added++;
         });
         t.updatedAt = Date.now();
+        if (FT.App && FT.App.ui && picked.length) { FT.App.ui.store = picked[0].store; FT.App.ui.shopAll = false; FT.App.ui.shopView = 'wish'; }
         S.save('shopping');
         sh.close();
         FT.UI.toast('쇼핑리스트에 ' + added + '개 담았어요 · 샀으면 샀어요를 눌러 경비로 확정해요', { ms: 3400 });

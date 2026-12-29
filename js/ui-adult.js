@@ -565,51 +565,114 @@
     }
     return nav + shopListHTML(t);
   }
-  function shopListHTML(t) {
-    const store = ui().store;
-    const domestic = t.kind === 'domestic';
-    const chips = t.stores.map((s) => '<button class="store' + (s === store ? ' on' : '') + '" type="button" data-act="pick-store" data-cat="' + esc(s) + '">' + esc(s) + '</button>').join('');
-    const mine = t.shopping.filter((s) => s.store === store);
-    const bought = mine.filter((s) => s.bought).length;
-    const cards = mine.map((s) => {
-      const src = capSrc(s);
-      const hasCap = !!src;
-      return '<article class="pcard">' +
-        '<div class="pmain">' +
-          '<div class="shot-frame">' +
-            '<button class="shot" type="button" data-act="' + (hasCap ? 'view-capture" data-id="' + s.id : 'edit-shop" data-id="' + s.id) + '" aria-label="캡쳐 보기">' +
-              (hasCap ? '<img src="' + esc(src) + '" alt="보관한 캡쳐">' : '<span class="noimg">🛍️</span>') +
-            '</button>' +
-            '<span class="keep' + (hasCap ? '' : ' none') + '">' + (hasCap ? '📷 보관' : '캡쳐 없음') + '</span>' +
-          '</div>' +
-          '<div class="pinfo">' +
-            (!domestic && s.nameOrig ? '<div class="jp" lang="ja">' + esc(s.nameOrig) + '</div>' : '') +
-            '<button class="pname" type="button" data-act="edit-shop" data-id="' + s.id + '">' + esc(s.nameKo) + '</button>' +
-            '<div class="pmeta">' +
-              (s.price != null ? '<span class="price">' + esc(S.money(s.cur, s.price)) + '</span>' : '') +
-              '<span class="ptag">' + esc(s.store) + '</span>' +
-              (s.bought && s.paidPrice != null ? '<span class="ppaid">✓ 실제 ' + esc(S.money(s.paidCur || s.cur, s.paidPrice)) + (Number(s.paidQty) > 1 ? ' (' + Number(s.paidQty) + '개)' : '') + ' · ' + esc(S.payLabel(s.pay)) + '</span>' : '') +
-              (s.memo ? '<span class="pmemo">' + esc(s.memo) + '</span>' : '') +
-            '</div>' +
-          '</div>' +
-          '<button class="buy' + (s.bought ? ' on' : '') + '" type="button" data-act="toggle-bought" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + (s.bought ? ' 구매 표시 풀기' : ' 구매 완료 처리') + '"><span class="box">✓</span>' + (s.bought ? '샀어요' : '샀어요') + '</button>' +
+  /* v1.7.0-r2 — 위시리스트(아직 안 산 것) · 구매완료(산 것) 카드 */
+  function shopCardHTML(t, s, view) {
+    const src = capSrc(s);
+    const hasCap = !!src;
+    const isDone = view === 'done';
+    const paidBadge = s.bought
+      ? (s.paidPrice != null
+          ? '<span class="ppaid">✓ 실제 ' + esc(S.money(s.paidCur || s.cur, s.paidPrice)) + (Number(s.paidQty) > 1 ? ' (' + Number(s.paidQty) + '개)' : '') + ' · ' + esc(S.payLabel(s.pay)) + '</span>'
+          : '<span class="ppaid plain">✓ 구매완료</span>')
+      : '';
+    return '<article class="pcard' + (isDone ? ' done' : '') + '">' +
+      '<div class="pmain">' +
+        '<div class="shot-frame">' +
+          '<button class="shot" type="button" data-act="' + (hasCap ? 'view-capture" data-id="' + s.id : 'edit-shop" data-id="' + s.id) + '" aria-label="캡쳐 보기">' +
+            (hasCap ? '<img src="' + esc(src) + '" alt="보관한 캡쳐">' : '<span class="noimg">🛍️</span>') +
+          '</button>' +
+          '<span class="keep' + (hasCap ? '' : ' none') + '">' + (hasCap ? '📷 보관' : '캡쳐 없음') + '</span>' +
         '</div>' +
+        '<div class="pinfo">' +
+          (!(t.kind === 'domestic') && s.nameOrig ? '<div class="jp" lang="ja">' + esc(s.nameOrig) + '</div>' : '') +
+          '<button class="pname" type="button" data-act="edit-shop" data-id="' + s.id + '">' + esc(s.nameKo) + '</button>' +
+          '<div class="pmeta">' +
+            (isDone && paidBadge ? paidBadge : '') +
+            (s.price != null ? '<span class="price">' + esc(S.money(s.cur, s.price)) + '</span>' : '') +
+            '<span class="ptag">' + esc(s.store) + '</span>' +
+            (!isDone && paidBadge ? paidBadge : '') +
+            (s.memo ? '<span class="pmemo">' + esc(s.memo) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        (isDone
+          ? '<button class="undo" type="button" data-act="toggle-bought" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 위시리스트로 되돌리기"><span aria-hidden="true">↩️</span>되돌리기</button>'
+          : '<button class="buy" type="button" data-act="toggle-bought" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 구매 완료 처리"><span class="box">✓</span>샀어요</button>') +
+      '</div>' +
+      (isDone ? '' :
         '<div class="votes">' +
           '<button class="vote like' + (s.vote === 'like' ? ' on' : '') + '" type="button" data-act="vote-shop" data-id="' + s.id + '" data-v="like">👍 좋아요</button>' +
           '<button class="vote dis' + (s.vote === 'dislike' ? ' on' : '') + '" type="button" data-act="vote-shop" data-id="' + s.id + '" data-v="dislike">👎 싫어요</button>' +
-        '</div>' +
-        '</article>';
-    }).join('');
-    return '<div class="stores" role="tablist" aria-label="구매처">' + chips + '<button class="store add" type="button" data-act="manage-cats" data-kind="store" aria-label="구매처 편집">＋</button></div>' +
-      '<div class="quickbar three">' +
-        '<button class="qbtn main" type="button" data-act="add-shop">' + ICO('i-plus') + '상품 추가</button>' +
-        '<button class="qbtn alt" type="button" data-act="shopping-capture">' + ICO('i-cam') + '캡처 올리기</button>' +
-        '<button class="qbtn alt" type="button" data-act="shop-import-jp" aria-label="일본 쇼핑리스트에서 가져오기">🛒 쇼핑 가져오기</button>' +
+        '</div>') +
+    '</article>';
+  }
+
+  function shopListHTML(t) {
+    const u = ui();
+    const view = u.shopView === 'done' ? 'done' : 'wish';
+    const allMode = !!u.shopAll;
+    const store = u.store;
+    const all = t.shopping || [];
+    const wishN = all.filter((s) => !s.bought).length;
+    const doneN = all.filter((s) => s.bought).length;
+    const viewList = all.filter((s) => view === 'done' ? !!s.bought : !s.bought);
+    const countBy = {};
+    viewList.forEach((s) => { countBy[s.store] = (countBy[s.store] || 0) + 1; });
+    const seg = '<div class="seg sm shop-viewseg" role="tablist" aria-label="위시리스트와 구매완료">' +
+      '<button type="button" role="tab" aria-selected="' + (view === 'wish' ? 'true' : 'false') + '" class="' + (view === 'wish' ? 'on' : '') + '" data-act="shop-view" data-v="wish">위시리스트 (' + wishN + ')</button>' +
+      '<button type="button" role="tab" aria-selected="' + (view === 'done' ? 'true' : 'false') + '" class="' + (view === 'done' ? 'on' : '') + '" data-act="shop-view" data-v="done">구매완료 (' + doneN + ')</button>' +
+    '</div>';
+    const storeChip = (name, active, n) =>
+      '<button class="store' + (active ? ' on' : '') + '" type="button" data-act="pick-store" data-cat="' + esc(name) + '">' + esc(name) + '<i class="stn">' + n + '</i></button>';
+    const chips = '<button class="store st-all' + (allMode ? ' on' : '') + '" type="button" data-act="pick-store" data-cat="__all">전체<i class="stn">' + viewList.length + '</i></button>' +
+      t.stores.map((s) => storeChip(s, !allMode && s === store, countBy[s] || 0)).join('') +
+      '<button class="store add" type="button" data-act="manage-cats" data-kind="store" aria-label="구매처 편집">＋</button>';
+    const mine = viewList.filter((s) => allMode || s.store === store);
+    const scopeAll = all.filter((s) => allMode || s.store === store);
+    const scBought = scopeAll.filter((s) => s.bought).length;
+    const scopeLabel = allMode ? '전체' : store;
+    const headTitle = view === 'done' ? scopeLabel + ' 구매완료' : scopeLabel + ' 살 것';
+    const cards = mine.map((s) => shopCardHTML(t, s, view)).join('');
+    const emptyMsg = view === 'done'
+      ? (allMode ? '아직 구매완료한 상품이 없어요.<br>위시리스트에서 <b>샀어요</b>를 누르면 여기 모여요.' : esc(store) + '에서 구매완료한 상품이 아직 없어요.')
+      : (allMode ? '아직 위시리스트가 비어 있어요.<br>＋ 위시리스트로 직접 입력하거나 사진(캡처)을 올려 담아 보세요.' : esc(store) + '에서 살 것이 아직 없어요. ＋ 위시리스트 · 🗾 추천템 도감에서 골라 담아 보세요.');
+    return seg +
+      '<div class="stores" role="tablist" aria-label="구매처">' + chips + '</div>' +
+      '<div class="quickbar one">' +
+        '<button class="qbtn main" type="button" data-act="wish-add" aria-label="＋ 위시리스트">' + ICO('i-plus') + '위시리스트</button>' +
       '</div>' +
-      '<div class="shop-page"><div class="shop-head"><h2>' + esc(store) + ' 살 것</h2>' +
-        '<div class="shop-right"><a class="shop-map" href="' + esc(S.mapsSearchLink(store)) + '" target="_blank" rel="noopener">📍 근처 ' + esc(store) + '</a>' +
-        '<span class="shop-cnt"><b>' + bought + '</b> / ' + mine.length + ' 샀어요</span></div></div>' +
-      (mine.length ? '<section class="plist" aria-label="쇼핑 상품">' + cards + '</section>' : '<div class="empty-line">' + esc(store) + '에서 살 것이 아직 없어요. 캡쳐를 올리거나 ＋ 상품 추가 · 🗾 추천템 도감에서 골라 담아 보세요.</div>') + '</div>';
+      '<div class="shop-page"><div class="shop-head"><h2>' + esc(headTitle) + '</h2>' +
+        '<div class="shop-right">' +
+          (!allMode ? '<a class="shop-map" href="' + esc(S.mapsSearchLink(store)) + '" target="_blank" rel="noopener">📍 근처 ' + esc(store) + '</a>' : '') +
+          '<span class="shop-cnt"><b>' + scBought + '</b> / ' + scopeAll.length + ' 샀어요</span></div></div>' +
+        (mine.length ? '<section class="plist" aria-label="' + (view === 'done' ? '구매완료 상품' : '쇼핑 상품') + '">' + cards + '</section>' : '<div class="empty-line">' + emptyMsg + '</div>') + '</div>';
+  }
+
+  /* v1.7.0-r2 — ＋ 위시리스트: 직접 입력 / 사진(캡처) 올리기 선택 */
+  function openWishChooser() {
+    const t = trip();
+    if (!t) return;
+    const sh = FT.UI.openSheet({
+      kicker: '🛍️ 위시리스트',
+      title: '어떻게 담을까요?',
+      body: '' +
+        '<p class="wish-lead">하고 싶은 방법을 고르면 바로 시작해요.</p>' +
+        '<div class="wish-choose">' +
+          '<button class="wish-opt" type="button" id="wishDirect">' +
+            '<span class="wish-ic" aria-hidden="true">✏️</span>' +
+            '<span class="wish-tx"><b>직접 입력하기</b><small>상품명 · 가격 · 구매처를 직접 적어요</small></span>' +
+            '<span class="wish-go" aria-hidden="true">›</span>' +
+          '</button>' +
+          '<button class="wish-opt" type="button" id="wishPhoto">' +
+            '<span class="wish-ic" aria-hidden="true">📷</span>' +
+            '<span class="wish-tx"><b>사진(캡처) 올리기</b><small>캡처를 올리면 AI가 상품과 구매처를 찾아요</small></span>' +
+            '<span class="wish-go" aria-hidden="true">›</span>' +
+          '</button>' +
+        '</div>' +
+        '<div class="sheet-foot"><button class="btn ghost" type="button" id="wishCancel">닫기</button></div>'
+    });
+    sh.body.querySelector('#wishCancel').addEventListener('click', () => sh.close());
+    sh.body.querySelector('#wishDirect').addEventListener('click', () => { sh.close(); openShopForm(null); });
+    sh.body.querySelector('#wishPhoto').addEventListener('click', () => { sh.close(); shoppingCapture(); });
   }
 
   /* ========================================================== 사진 업로드 */
@@ -1164,7 +1227,14 @@
       FT.App.render();
     },
     'pick-packcat': function (el) { ui().packCat = el.getAttribute('data-cat'); FT.App.render(); },
-    'pick-store': function (el) { ui().store = el.getAttribute('data-cat'); FT.App.render(); },
+    'pick-store': function (el) {
+      const v = el.getAttribute('data-cat');
+      if (v === '__all') { ui().shopAll = true; }
+      else { ui().shopAll = false; ui().store = v; }
+      FT.App.render();
+    },
+    'shop-view': function (el) { ui().shopView = el.getAttribute('data-v') === 'done' ? 'done' : 'wish'; FT.App.render(); },
+    'wish-add': function () { openWishChooser(); },
     'add-expense': function () { openExpenseForm(null); },
     'edit-expense': function (el) { openExpenseForm(el.getAttribute('data-id')); },
     'manage-cats': function (el) { openCatManager(el.getAttribute('data-kind')); },
@@ -1921,9 +1991,11 @@
         store: $('#shStore').value, nameOrig: domestic ? '' : $('#shOrig').value.trim(), nameKo: nameKo,
         price: price, cur: $('#shCur').value, memo: $('#shMemo').value.trim()
       };
+      ui().store = data.store;
+      ui().shopAll = false;
+      ui().shopView = 'wish';
       if (editing) S.updateShopping(t, s0.id, data);
       else S.addShopping(t, Object.assign({ captureId: opts && opts.captureId ? opts.captureId : null, captureSrc: null }, data));
-      ui().store = data.store;
       if (more) {
         if ($('#shOrig')) $('#shOrig').value = '';
         $('#shKo').value = ''; $('#shPrice').value = ''; $('#shMemo').value = '';
@@ -1972,9 +2044,19 @@
 
   function openShoppingPreview(t, r, stored, storeNow) {
     const domestic = t.kind === 'domestic';
-    let store = r.store && t.stores.includes(r.store) ? r.store : (r.store ? '__new' : storeNow);
+    /* v1.7.0-r2 — AI 가 읽은 구매처를 기존 매장 칩과 정규화 매칭, 없으면 새 칩 후보로 */
+    const inferred = S.matchStore ? S.matchStore(t, r.store || r.storeName || '') : null;
+    let store, isNew = false;
+    if (inferred && inferred.existing) store = inferred.name;
+    else if (inferred && !inferred.existing) { store = '__new'; isNew = true; }
+    else store = storeNow;
     const storeOpts = t.stores.map((s) => '<option value="' + esc(s) + '"' + (s === store ? ' selected' : '') + '>' + esc(s) + '</option>').join('') +
-      (r.store && !t.stores.includes(r.store) ? '<option value="__new"' + (store === '__new' ? ' selected' : '') + '>' + esc(r.store) + ' (새 구매처로 추가)</option>' : '');
+      (isNew ? '<option value="__new" selected>' + esc(inferred.name) + ' (새 매장 칩 ✨)</option>' : '');
+    const storeHint = inferred
+      ? '<div class="cp-storehint">' + (isNew
+          ? '🆕 사진에서 <b>「' + esc(inferred.name) + '」</b>을(를) 찾았어요 · 없던 매장이라 저장하면 칩을 새로 만들어요'
+          : '✨ 사진에서 <b>「' + esc(inferred.name) + '」</b>을(를) 찾았어요') + '</div>'
+      : '';
     const sh = FT.UI.openSheet({
       kicker: '📷 캡쳐 분석 결과 (Gemini)',
       title: '이 상품이 맞나요?',
@@ -1987,6 +2069,7 @@
           '<label class="field"><span>구매처</span><select class="input" id="cpStore">' + storeOpts + '</select></label>' +
           '<label class="field"><span>통화</span><select class="input" id="cpCur">' + currencyOptions(r.currency || defaultCur(t)) + '</select></label>' +
         '</div>' +
+        storeHint +
         (!domestic ? '<label class="field"><span>원문 상품명</span><input class="input" id="cpOrig" maxlength="60" value="' + esc(r.nameOrig || '') + '"></label>' : '') +
         '<label class="field"><span>' + (domestic ? '상품명' : '우리말 상품명') + '</span><input class="input" id="cpKo" maxlength="40" value="' + esc(r.nameKo || '') + '"></label>' +
         '<div class="row2">' +
@@ -2004,9 +2087,9 @@
       const nameKo = $('#cpKo').value.trim();
       if (!nameKo) { FT.UI.toast('우리말 상품명을 넣어 주세요'); return; }
       let storeVal = $('#cpStore').value;
+      let newName = '';
       if (storeVal === '__new') {
-        const newName = (r.store || '').trim() || '새 구매처';
-        if (!t.stores.includes(newName)) S.addCategory(t, 'store', newName);
+        newName = (inferred && inferred.name) || (r.store || '').trim() || '새 구매처';
         storeVal = newName;
       }
       const priceRaw = $('#cpPrice').value.replace(/[,\s₩¥$€₫]/g, '');
@@ -2014,13 +2097,17 @@
       if (price !== null && (isNaN(price) || price < 0)) { FT.UI.toast('가격은 숫자로 넣어 주세요'); return; }
       const capId = S.uid('cap');
       try { await FT.Photos.putCapture(capId, stored.dataUrl, t.id); } catch (e) { /* ignore */ }
+      const u = ui();
+      u.store = storeVal; u.shopAll = false; u.shopView = 'wish'; u.shopSub = 'list';
+      let addedChip = false;
+      if (newName && !t.stores.includes(newName)) { S.addCategory(t, 'store', newName); addedChip = true; }
       S.addShopping(t, {
         store: storeVal, nameOrig: domestic ? '' : $('#cpOrig').value.trim(), nameKo: nameKo,
         price: price, cur: $('#cpCur').value, memo: $('#cpMemo').value.trim(), captureId: capId
       });
-      ui().store = storeVal;
       sh.close();
-      FT.UI.toast('상품을 저장했어요 · 캡쳐도 앱에 보관했어요', { ms: 3000 });
+      if (addedChip) FT.UI.toast('「' + storeVal + '」 매장 칩을 추가하고 담았어요!', { ms: 3200 });
+      else FT.UI.toast('「' + storeVal + '」에 상품을 저장했어요 · 캡쳐도 앱에 보관했어요', { ms: 3000 });
     });
   }
 

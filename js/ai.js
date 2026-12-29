@@ -350,7 +350,8 @@
       '- nameKo: 자연스럽고 짧은 한국어 상품명(예: "피카츄 키링").',
       '- price: 숫자만(쉼표·통화기호 없이). 예: "¥1,280" → 1280, "1,280원" → 1280. 이미지에 없으면 null.',
       '- currency: ISO 통화 코드(JPY, KRW, USD, EUR, CNY, TWD, THB, VND, HKD, SGD, GBP, AUD, PHP). 이미지에 통화 표시(¥, 円, $, ₩, 원 등)가 없으면 상품 언어·가게 이름으로 추정' + (domestic ? ' (국내 여행이면 KRW)' : '') + '.',
-      '- store: 이미지에서 확인되는 구매처 이름(한국어로 알 수 있으면 한국어). 없으면 빈 문자열' + (storeHint ? ' (지금 보고 있는 구매처 힌트: ' + storeHint + ')' : '') + '.',
+      '- store: 이 상품을 살 수 있는 추천 구매처의 한국어 표준명. 이미지에 가게 이름이 보이면 그 매장을, 안 보이면 상품 종류로 가장 알맞은 매장을 하나 골라. 예: 돈키호테, 세븐일레븐, 로손, 패밀리마트, 다이소, 무인양품, 포켓몬센터, 디즈니스토어, 칼디, 마츠모토키요시, 스탠다드 프로덕츠, 유니클로, 로프트. 지점 이름(…점)은 빼고 매장 이름만 적어. 모르면 빈 문자열' + (storeHint ? ' (지금 보고 있는 구매처 힌트: ' + storeHint + ' — 이미지에 다른 가게가 보이면 그쪽을 우선해)' : '') + '.',
+      '- storeName: store 와 같은 추천 구매처(한국어 표준명). store 를 비웠으면 여기에도 빈 문자열.',
       '- memo: 상품의 짧은 특징 한 줄(선택, 없으면 빈 문자열).',
       '이미지에 상품이 여러 개면 가장 크게 보이는 하나만 골라. 화면 캡처에 가격이 여러 개면 실제 판매가·대표 가격을 골라.',
       '확실하지 않은 값은 지어내지 말고 빈 문자열 또는 null 로 둬.'
@@ -363,17 +364,20 @@
         price: { type: 'NUMBER', nullable: true },
         currency: { type: 'STRING' },
         store: { type: 'STRING' },
+        storeName: { type: 'STRING' },
         memo: { type: 'STRING' }
       },
       required: ['nameOrig', 'nameKo', 'currency', 'store']
     };
     const out = await callGemini(imgParts.concat([{ text: prompt }]), schema);
+    const storeName = String(out.store || out.storeName || '').trim();
     const res = {
       nameOrig: domestic ? '' : String(out.nameOrig || '').trim(),
       nameKo: String(out.nameKo || out.nameOrig || '').trim(),
       price: (out.price === null || out.price === undefined || out.price === '') ? null : (Number(String(out.price).replace(/[^0-9.-]/g, '')) || null),
       currency: String(out.currency || (domestic ? 'KRW' : 'JPY')).trim().toUpperCase().slice(0, 4),
-      store: String(out.store || '').trim(),
+      store: storeName,
+      storeName: storeName,
       memo: String(out.memo || '').trim()
     };
     if (!res.nameKo && !res.nameOrig && res.price === null) {
@@ -466,6 +470,8 @@
       '- recommendWhy: 추천·비추천 이유 한 줄',
       '- priceJpy: 사진이나 알려진 정보로 본 예상 엔화 가격 (숫자만, 예: 748). 확실하지 않으면 null',
       '- cat: 이 제품을 사기 좋은 판매처 하나만 — kaldi(칼디) | donki(돈키호테) | drug(드럭스토어) | seven(세븐일레븐) | lawson(로손) | famima(패밀리마트) | muji(무인양품) | daiso(다이소) | standard(스탠다드 프로덕츠) | uniqlo(유니클로) | loft(로프트) | etc(기타)',
+      '- store: 이 제품을 사기 좋은 추천 구매처의 한국어 표준명 (예: 돈키호테, 세븐일레븐, 로손, 패밀리마트, 다이소, 무인양품, 포켓몬센터, 디즈니스토어, 칼디, 마츠모토키요시, 스탠다드 프로덕츠, 유니클로, 로프트). 사진에 가게 이름이 보이면 그 매장을 우선해. 지점 이름(…점)은 빼고 매장 이름만.',
+      '- storeName: store 와 같은 값(추천 구매처 한국어 표준명).',
       '- tip: 구매 팁 한 줄 (선택, 없으면 "")',
       '사진으로 확실하지 않은 값은 지어내지 말고 빈 문자열 또는 null 로 둬.'
     ].join('\n');
@@ -476,7 +482,7 @@
         desc: { type: 'STRING' }, purpose: { type: 'STRING' },
         recommend: { type: 'STRING' }, recommendWhy: { type: 'STRING' },
         priceJpy: { type: 'NUMBER', nullable: true },
-        cat: { type: 'STRING' }, tip: { type: 'STRING' }
+        cat: { type: 'STRING' }, store: { type: 'STRING' }, storeName: { type: 'STRING' }, tip: { type: 'STRING' }
       },
       required: ['nameKo', 'nameJa', 'desc', 'purpose', 'recommend', 'cat']
     };
@@ -507,6 +513,8 @@
       recommendWhy: String(out.recommendWhy || '').trim().slice(0, 140),
       priceJpy: priceJpy,
       cat: cat,
+      store: String(out.store || out.storeName || '').trim().slice(0, 30),
+      storeName: String(out.storeName || out.store || '').trim().slice(0, 30),
       tip: String(out.tip || '').trim().slice(0, 160)
     };
   }

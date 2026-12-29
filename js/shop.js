@@ -165,13 +165,13 @@
     if (inList(t, it)) return null;
     const store = storeForItem(it);
     if (!t.stores.includes(store)) t.stores.push(store);
+    const u = ui();
+    if (u.tab === 'shopping') { u.store = store; u.shopAll = false; }
     const item = S.addShopping(t, {
       store: store, nameOrig: it.ja, nameKo: it.ko,
       price: it.num, cur: 'JPY', memo: String(it.corner || '').slice(0, 40)
     });
     if (item) S.updateShopping(t, item.id, { catalogId: it.id });
-    const u = ui();
-    if (u.tab === 'shopping') u.store = store;
     return item;
   }
 
@@ -224,10 +224,17 @@
   const ai = { photo: null, kb: 0, forApi: null, fileName: '', result: null, busy: false, err: '', addedId: null };
 
   function storeLabelForCat(cat) { return AI_CAT_STORE[cat] || '기타'; }
+  /* v1.7.0-r2 — AI 추천 매장(store)을 현재 매장 칩과 정규화 매칭 */
+  function storeForAi(t, r) {
+    const base = (r && r.store) ? r.store : storeLabelForCat(r && r.cat);
+    const m = S.matchStore ? S.matchStore(t, base) : null;
+    return m ? m.name : base;
+  }
 
   function aiResultHTML(t, r) {
     const list = (t && t.shopping) || [];
     const added = list.some(function (s) { return (ai.addedId && s.id === ai.addedId) || s.nameKo === r.nameKo; });
+    const aiStore = storeForAi(t, r);
     const rec = r.recommend === 'no' ? { cls: 'no', ico: '👎', txt: '비추천' }
       : (r.recommend === 'maybe' ? { cls: 'maybe', ico: '🤔', txt: '취향에 따라' } : { cls: 'yes', ico: '👍', txt: '추천' });
     const won = r.priceJpy != null ? wonText(r.priceJpy) : '';
@@ -240,12 +247,12 @@
         (r.purpose ? '<div><dt>용도</dt><dd>' + esc(r.purpose) + '</dd></div>' : '') +
         (r.recommendWhy ? '<div><dt>추천 이유</dt><dd>' + esc(r.recommendWhy) + '</dd></div>' : '') +
         '<div><dt>예상 가격</dt><dd>' + (r.priceJpy != null ? '¥' + S.fmtNum(r.priceJpy) + (won ? ' <em>' + esc(won) + '</em>' : '') : '<span class="air-none">사진에서 가격은 못 읽었어요</span>') + '</dd></div>' +
-        '<div><dt>파는 곳</dt><dd>' + esc(storeLabelForCat(r.cat)) + '</dd></div>' +
+        '<div><dt>파는 곳</dt><dd>' + esc(aiStore) + '</dd></div>' +
         (r.tip ? '<div><dt>구매 팁</dt><dd>' + esc(r.tip) + '</dd></div>' : '') +
       '</dl>' +
       '<div class="air-btns">' +
         (added
-          ? '<button class="btn soft" type="button" data-act="shop-sub" data-sub="list" data-store="' + esc(storeLabelForCat(r.cat)) + '">✓ 담김 · 리스트 보기</button>'
+          ? '<button class="btn soft" type="button" data-act="shop-sub" data-sub="list" data-store="' + esc(aiStore) + '">✓ 담김 · 리스트 보기</button>'
           : '<button class="btn primary" type="button" data-act="shop-ai-add">＋ 쇼핑 리스트에 담기</button>') +
         '<button class="btn soft" type="button" data-act="shop-ai-buy">💳 바로 구매 기록</button>' +
       '</div>' +
@@ -326,11 +333,12 @@
     const r = ai.result;
     if (!t || !r) return;
     let item = null;
+    let chipAdded = '';
     if (ai.addedId) item = (t.shopping || []).filter(function (s) { return s.id === ai.addedId; })[0] || null;
     if (!item) item = (t.shopping || []).filter(function (s) { return s.nameKo === r.nameKo; })[0] || null;
     if (!item) {
-      const store = storeLabelForCat(r.cat);
-      if (!t.stores.includes(store)) t.stores.push(store);
+      const store = storeForAi(t, r);
+      if (!t.stores.includes(store)) { S.addCategory(t, 'store', store); chipAdded = store; }
       let capId = null;
       if (ai.photo) {
         capId = S.uid('cap');
@@ -346,8 +354,10 @@
     ai.addedId = item.id;
     paintAi();
     if (thenBuy) {
-      ui().store = item.store;
+      ui().store = item.store; ui().shopAll = false;
       if (FT.Vault && FT.Vault.openShopBuy) FT.Vault.openShopBuy(t, item.id);
+    } else if (chipAdded) {
+      FT.UI.toast('「' + chipAdded + '」 매장 칩을 추가하고 담았어요!', { ms: 3200 });
     } else {
       FT.UI.toast('「' + item.nameKo + '」을(를) 쇼핑 리스트에 담았어요', { ms: 2600 });
     }
@@ -412,6 +422,7 @@
       ui().shopSub = ['list', 'catalog', 'ai', 'near'].indexOf(v) >= 0 ? v : 'list';
       const st = el.getAttribute('data-store');
       const t = trip();
+      if (ui().shopSub === 'list') { ui().shopView = 'wish'; ui().shopAll = false; }
       if (st && t && t.stores.indexOf(st) >= 0) ui().store = st;
       FT.App.render();
       window.scrollTo(0, 0);
@@ -441,6 +452,16 @@
         ui().shopQuery = inp.value;
         paintCatalogGrid(trip());
       });
+    }
+    /* v1.7.0-r2 — 새로 만든 매장 칩·고른 칩이 가로 스크롤 밖에 있으면 보이게 살짝 스크롤 */
+    const box = document.querySelector('.stores');
+    const on = box && box.querySelector('.store.on');
+    if (box && on) {
+      const br = box.getBoundingClientRect();
+      const cr = on.getBoundingClientRect();
+      if (cr.left < br.left + 2 || cr.right > br.right - 2) {
+        box.scrollLeft += (cr.left - br.left) - 8;
+      }
     }
   }
 

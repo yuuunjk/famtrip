@@ -1203,6 +1203,71 @@
     return removed;
   }
 
+  /* ---------------------------------------------------------- v1.7.0-r2 구매처 자동 매칭
+     캡처에서 AI 가 읽은 구매처(예: "세븐", "7-Eleven 渋谷店", "マツモトキヨシ")를
+     현재 매장 칩과 가볍게 정규화해 맞추고(공백·대소문자·동의어), 없으면 표준 한국어 이름으로 새 칩을 만든다. */
+  const STORE_GROUPS = [
+    { key: 'seven', label: '세븐일레븐', alias: ['세븐일레븐', '세븐', '7-eleven', '7eleven', '7 eleven', 'seven', 'seven eleven', 'seveneleven', 'セブンイレブン', 'セブン-イレブン', 'セブン'] },
+    { key: 'lawson', label: '로손', alias: ['로손', 'lawson', 'ローソン'] },
+    { key: 'famima', label: '패밀리마트', alias: ['패밀리마트', '패밀리 마트', 'familymart', 'family mart', 'family-mart', 'famima', 'ファミリーマート'] },
+    { key: 'donki', label: '돈키호테', alias: ['돈키호테', '돈키', 'don quijote', 'donquijote', 'don quixote', 'donki', 'ドンキホーテ', 'ドン・キホーテ', 'ドンキ'] },
+    { key: 'kaldi', label: '칼디', alias: ['칼디', '칼디커피팜', 'kaldi', 'kaldi coffee farm', 'カルディ', 'カルディコーヒーファーム'] },
+    { key: 'drug', label: '마츠모토키요시', alias: ['마츠모토키요시', '마쓰모토키요시', '마츠모토 키요시', 'matsumoto kiyoshi', 'matsumotokiyoshi', 'matsukiyo', 'マツモトキヨシ', '드럭스토어', 'drugstore', 'drug store'] },
+    { key: 'daiso', label: '다이소', alias: ['다이소', 'daiso', 'ダイソー'] },
+    { key: 'muji', label: '무인양품', alias: ['무인양품', '무인 양품', 'muji', '無印良品'] },
+    { key: 'pokemon', label: '포켓몬센터', alias: ['포켓몬센터', '포켓몬 센터', 'pokemon center', 'pokemoncenter', 'ポケモンセンター'] },
+    { key: 'disney', label: '디즈니스토어', alias: ['디즈니스토어', '디즈니 스토어', 'disney store', 'disneystore', 'ディズニーストア'] },
+    { key: 'standard', label: '스탠다드 프로덕츠', alias: ['스탠다드 프로덕츠', '스탠다드프로덕츠', 'standard products', 'standardproducts', 'スタンダードプロダクツ'] },
+    { key: 'uniqlo', label: '유니클로', alias: ['유니클로', 'uniqlo', 'ユニクロ'] },
+    { key: 'loft', label: '로프트', alias: ['로프트', 'loft', 'ロフト'] }
+  ];
+  function foldStore(s) {
+    return String(s == null ? '' : s).toLowerCase()
+      .replace(/[\s\u00a0\-_·・.,/\\()\[\]{}'"`~!?！？]/g, '')
+      .replace(/(점|店)$/g, '');
+  }
+  const STORE_FOLDED = STORE_GROUPS.map(function (g) {
+    const al = g.alias.map(foldStore).filter(Boolean).sort(function (a, b) { return b.length - a.length; });
+    return { key: g.key, label: g.label, alias: al };
+  });
+  function storeGroupOf(name) {
+    const n = foldStore(name);
+    if (!n) return null;
+    for (let i = 0; i < STORE_FOLDED.length; i++) {
+      if (STORE_FOLDED[i].alias.indexOf(n) >= 0) return STORE_FOLDED[i];
+    }
+    for (let i = 0; i < STORE_FOLDED.length; i++) {
+      for (let j = 0; j < STORE_FOLDED[i].alias.length; j++) {
+        const al = STORE_FOLDED[i].alias[j];
+        if (al.length >= 2 && n.indexOf(al) >= 0) return STORE_FOLDED[i];
+      }
+    }
+    return null;
+  }
+  function cleanStoreName(name) {
+    let s = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    s = s.replace(/^[\s·・,./~\-]+|[\s·・,./~\-]+$/g, '');
+    s = s.replace(/(점|店)$/g, '').trim();
+    return s.slice(0, 24);
+  }
+  /** 캡처에서 읽은 구매처 → 현재 매장 칩과 매칭. 반환 { name, existing, created } 또는 null */
+  function matchStore(trip, raw) {
+    const rawName = cleanStoreName(raw);
+    if (!rawName) return null;
+    const g = storeGroupOf(rawName);
+    const list = (trip && Array.isArray(trip.stores)) ? trip.stores : [];
+    const folded = foldStore(rawName);
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (foldStore(s) === folded) return { name: s, existing: true, created: false };
+      if (g) {
+        const sg = storeGroupOf(s);
+        if (sg && sg.key === g.key) return { name: s, existing: true, created: false };
+      }
+    }
+    return { name: g ? g.label : rawName, existing: false, created: true };
+  }
+
   /* ---------------------------------------------------------- v1.6.0 🎫 티켓 · 바우처 */
   function addTicket(trip, k) {
     const item = {
@@ -1479,6 +1544,7 @@
     deletePacking: deletePacking, copyPackingFrom: copyPackingFrom,
     addShopping: addShopping, updateShopping: updateShopping, deleteShopping: deleteShopping,
     purchaseShopping: purchaseShopping, unpurchaseShopping: unpurchaseShopping,
+    matchStore: matchStore, cleanStoreName: cleanStoreName, storeGroupOf: storeGroupOf,
     addTicket: addTicket, updateTicket: updateTicket, deleteTicket: deleteTicket,
     addWalletEntry: addWalletEntry, deleteWalletEntry: deleteWalletEntry, walletBalances: walletBalances,
     addPhotoMeta: addPhotoMeta, updatePhotoMeta: updatePhotoMeta, removePhotoMeta: removePhotoMeta,
