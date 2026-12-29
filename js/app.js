@@ -131,11 +131,11 @@
   /* ====================================================== App state */
   const App = {
     ui: {
-      tab: 'route', day: null, expCat: null, expScope: 'all', packCat: null, store: null,
+      tab: 'route', day: null, routeAll: false, expCat: null, expScope: 'all', packCat: null, store: null,
       /* v1.7.0 — 🛍️ 쇼핑 하위 전환(내 리스트 · 추천템 도감 · AI 제품 인식 · 근처 매장)과 도감 필터·검색 */
       shopSub: 'list', shopCat: 'all', shopBrand: 'all', shopQuery: '',
-      /* v1.7.0-r2 — 내 리스트: 위시리스트|구매완료 전환 · 전체 보기 */
-      shopView: 'wish', shopAll: false,
+      /* v1.7.0-r2 — 내 리스트: 위시리스트|구매완료 전환 · v1.8.0 전체 보기 기본 */
+      shopView: 'wish', shopAll: true,
       /* v1.3.0 — 경비 보기(분류별|날짜별) · 날짜 필터 */
       expView: 'date', expDate: 'all',
       kidTab: 'schedule', mapView: 'world', regionSel: 'JPN',
@@ -148,7 +148,7 @@
     ready: false
   };
   FT.App = App;
-  FT.VERSION = 'v1.7.0';
+  FT.VERSION = 'v1.8.0';
 
   function currentTrip() { return S.currentTrip(); }
 
@@ -164,12 +164,13 @@
     if (ui.expScope !== 'all' && ui.expScope !== 'family' && ui.expScope !== 'kid') ui.expScope = 'all';
     if (ui.expView !== 'cat' && ui.expView !== 'date') ui.expView = 'date';
     if (!ui.expDate) ui.expDate = 'all';
+    if (typeof ui.routeAll !== 'boolean') ui.routeAll = false;
     if (!trip.packingCats.includes(ui.packCat)) ui.packCat = trip.packingCats[0];
     if (!trip.stores.includes(ui.store)) ui.store = trip.stores[0];
     if (ui.tab !== 'route' && ui.tab !== 'expense' && ui.tab !== 'packing' && ui.tab !== 'shopping') ui.tab = 'route';
-    if (['list', 'catalog', 'ai', 'near'].indexOf(ui.shopSub) < 0) ui.shopSub = 'list';
+    if (['list', 'ai', 'near'].indexOf(ui.shopSub) < 0) ui.shopSub = 'list';
     if (ui.shopView !== 'wish' && ui.shopView !== 'done') ui.shopView = 'wish';
-    if (typeof ui.shopAll !== 'boolean') ui.shopAll = false;
+    if (typeof ui.shopAll !== 'boolean') ui.shopAll = true;
     if (ui.shopCat == null) ui.shopCat = 'all';
     if (ui.shopBrand == null) ui.shopBrand = 'all';
     if (ui.shopQuery == null) ui.shopQuery = '';
@@ -345,49 +346,80 @@
     '</aside>';
   }
 
-  /* ====================================================== shell HTML */
-  function tabsHTML(cls) {
-    return '<nav class="tabs ' + cls + '" aria-label="여행 기록 탭">' +
+  /* ====================================================== shell HTML
+     v1.8.0 — 단순·간편 상단: 한 줄 앱 바 + 한 줄 여행 바 + 4탭 (기존 히어로·2열 요약 카드 걷어냄) */
+  function tabsHTML() {
+    return '<nav class="v18-tabs" aria-label="여행 기록 탭">' +
       tabBtn('route', 'i-route', '경로') + tabBtn('expense', 'i-wallet', '경비') + tabBtn('packing', 'i-suitcase', '짐') + tabBtn('shopping', 'i-bag', '쇼핑') +
       '</nav>';
   }
   function tabBtn(key, ico, label) {
-    return '<button class="tab' + (App.ui.tab === key ? ' on' : '') + '" type="button" data-act="tab" data-tab="' + key + '">' + icon(ico) + label + '</button>';
+    return '<button class="v18-tab' + (App.ui.tab === key ? ' on' : '') + '" type="button" data-act="tab" data-tab="' + key + '">' + icon(ico) + label + '</button>';
   }
-  function tripSwitchMeta(t) {
-    return [S.rangeLabel(t), t.people].filter(Boolean).join(' · ');
+  /* v1.8.0 — 한 줄 여행 바: 여행 제목 + D-day + 지금 숙소 (탭하면 여행 선택 · 숙소 관리) */
+  function slimTripBarHTML(trip) {
+    const dd = ddayInfo(trip);
+    const day = App.ui.day;
+    const dayStays = (day && day !== S.UNDECIDED) ? S.staysForDay(trip, day) : [];
+    const stay = dayStays[0] || S.staysAll(trip)[0] || null;
+    return '<button class="v18-tripbar" type="button" data-act="open-tripbar" aria-label="' + esc(trip.title + ' · 여행 선택과 숙소 관리') + '">' +
+      '<span class="v18-tb-title">' + esc(trip.title) + '</span>' +
+      '<span class="v18-tb-dday">' + esc(dd.big) + '</span>' +
+      '<span class="v18-tb-stay">' + icon('i-bed') + '<span class="v18-tb-stay-name">' + (stay ? esc(stay.name) : '숙소 추가') + '</span>' + icon('i-chev', 'cv') + '</span>' +
+    '</button>';
   }
   function adultShellHTML(trip) {
     const demo = S.isDemo();
     const tab = App.ui.tab;
-    const topbar = '<header class="topbar">' +
-        '<div class="brand"><img class="logo" src="' + ICON_SRC + '" alt="우리 가족 여행 기록 아이콘">' +
-          '<div class="brand-txt"><div class="brand-t">우리 가족 여행 기록</div>' +
-          '<div class="brand-s">FAMTRIP · FAMILY JOURNAL</div></div></div>' +
-        (trip ? '<button class="trip-switch" type="button" data-act="open-trips">' +
-          '<span class="ts-txt"><b>' + esc(trip.title) + '</b><em>' + esc(tripSwitchMeta(trip)) + '</em></span>' +
-          '<span class="ts-chev">' + icon('i-chev') + '</span></button>' : '') +
-        (trip ? tabsHTML('tabs-desk') : '') +
-        '<div class="head-tools top-right">' +
-          '<button class="mode-chip" type="button" data-act="mode-kid" title="아이 모드로 바꾸기"><i class="dot"></i>어른 모드</button>' +
+    const topbar = '<header class="v18-topbar">' +
+        '<div class="v18-brand"><img class="v18-logo" src="' + ICON_SRC + '" alt="우리 가족 여행 기록 아이콘">' +
+          '<div class="v18-brand-t">우리 가족 여행 기록</div></div>' +
+        '<div class="v18-tools">' +
+          '<button class="v18-mode-chip" type="button" data-act="mode-kid" title="아이 모드로 바꾸기"><i class="dot"></i>어른 모드</button>' +
           /* v1.6.0 — 🎫 티켓·바우처 보관함 · 📖 추억 한 권 PDF */
-          '<button class="icon-btn tk-btn" type="button" data-act="open-tickets" aria-label="티켓·바우처 보관함" title="티켓·바우처 보관함"><span class="ib-emoji">🎫</span>' + ((trip && trip.tickets && trip.tickets.length) ? '<span class="ibadge">' + trip.tickets.length + '</span>' : '') + '</button>' +
-          '<button class="icon-btn bk-btn" type="button" data-act="open-book" aria-label="추억 한 권 PDF" title="추억 한 권 PDF"><span class="ib-emoji">📖</span></button>' +
-          '<button class="icon-btn" type="button" data-act="open-settings" aria-label="설정">' + icon('i-gear') + '</button>' +
+          '<button class="v18-icon-btn" type="button" data-act="open-tickets" aria-label="티켓·바우처 보관함" title="티켓·바우처 보관함"><span class="ib-emoji">🎫</span>' + ((trip && trip.tickets && trip.tickets.length) ? '<span class="v18-badge">' + trip.tickets.length + '</span>' : '') + '</button>' +
+          '<button class="v18-icon-btn" type="button" data-act="open-book" aria-label="추억 한 권 PDF" title="추억 한 권 PDF"><span class="ib-emoji">📖</span></button>' +
+          '<button class="v18-icon-btn" type="button" data-act="open-settings" aria-label="설정">' + icon('i-gear') + '</button>' +
         '</div>' +
       '</header>';
     let body = '';
     if (!trip) {
-      body = '<main class="amain view welcome-main">' + welcomeHTML() + '</main>';
-    } else if (tab === 'route') {
-      body = '<main class="amain view" data-tab="route">' + heroHTML(trip) + tabsHTML('tabs-m') +
-        renderAdultTab(trip) + sideHTML(trip) + '</main>';
+      body = '<main class="v18-main v18-welcome">' + welcomeHTML() + '</main>';
     } else {
-      /* v1.4.0-r4 — 2안: 경로 탭과 같은 (컴팩트) 딥 틸 히어로 헤더를 비용·짐·쇼핑 탭에도 그대로 */
-      body = '<main class="amain view" data-tab="' + esc(tab) + '">' + heroHTML(trip) + tabsHTML('tabs-m') +
-        '<div class="content tab-content">' + renderAdultTab(trip) + '</div>' + sideHTML(trip) + '</main>';
+      body = slimTripBarHTML(trip) + tabsHTML() +
+        '<main class="v18-main" data-tab="' + esc(tab) + '">' + renderAdultTab(trip) + '</main>';
     }
     return topbar + (demo ? demoBannerHTML() : '') + body;
+  }
+
+  /* v1.8.0 — 여행 바 탭: 여행 선택 · 숙소 관리 · 항공·교통 관리 */
+  function openTripBarSheet() {
+    const t = currentTrip();
+    if (!t) return;
+    const stay = S.staysAll(t)[0] || null;
+    const opt = (a, ico, title, sub) => '<button class="v18-menu-opt" type="button" data-a="' + a + '">' +
+      '<span class="v18-menu-ic" aria-hidden="true">' + ico + '</span>' +
+      '<span class="v18-menu-tx"><b>' + title + '</b><small>' + sub + '</small></span>' +
+      '<span class="v18-menu-go" aria-hidden="true">›</span></button>';
+    const sh = openSheet({
+      kicker: '🧳 ' + t.title,
+      title: '여행 · 숙소 관리',
+      body: '<div class="v18-menu">' +
+        opt('trips', '🧳', '여행 선택', esc([S.rangeLabel(t), t.people].filter(Boolean).join(' · '))) +
+        opt('stays', '🏨', '기간별 숙소 관리', stay ? esc(stay.name + (S.staysAll(t).length > 1 ? ' 외 ' + (S.staysAll(t).length - 1) + '곳' : '')) : '아직 숙소가 없어요 — 숙소를 추가해 보세요') +
+        opt('flights', '✈️', '항공 · 교통 관리', (t.flights && t.flights.length) ? esc(t.flights.map((f) => [f.label, f.code].filter(Boolean).join(' ')).join(' · ')) : '비행기 · 기차 편을 적어 두세요') +
+      '</div><div class="sheet-foot"><button class="btn ghost" type="button" id="tbClose">닫기</button></div>'
+    });
+    sh.body.addEventListener('click', (e) => {
+      if (e.target.closest('#tbClose')) { sh.close(); return; }
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      const a = b.getAttribute('data-a');
+      sh.close();
+      if (a === 'trips') openTripSheet();
+      else if (a === 'stays') { if (FT.Actions['manage-stays']) FT.Actions['manage-stays'](); }
+      else if (a === 'flights') { if (FT.Actions['manage-flights']) FT.Actions['manage-flights'](); }
+    });
   }
 
   function demoBannerHTML() {
@@ -405,7 +437,7 @@
         '<div class="w-feat"><div class="wi">🗺️</div><b>날짜별 경로</b><span>일정 · 구글맵 · 가족 사진<br>한 번에 붙여 넣기</span></div>' +
         '<div class="w-feat"><div class="wi">💰</div><b>경비</b><span>분류별 내역 · 통화별 합계<br>환율 메모 · 영수증 인식</span></div>' +
         '<div class="w-feat"><div class="wi">🎒</div><b>짐목록</b><span>체크리스트 · 이전 여행<br>짐 목록 불러오기</span></div>' +
-        '<div class="w-feat"><div class="wi">🛍️</div><b>쇼핑리스트</b><span>구매처별 · 캡쳐 보관<br>좋아요/싫어요</span></div>' +
+        '<div class="w-feat"><div class="wi">🛍️</div><b>쇼핑리스트</b><span>위시리스트 · 구매 확정<br>AI 사진 인식 · 근처 매장</span></div>' +
       '</div>' +
       '<div class="w-actions">' +
         '<button class="btn primary" type="button" data-act="new-trip">＋ 새 여행 만들기</button>' +
@@ -460,6 +492,8 @@
     syncUi(trip);
     document.body.setAttribute('data-mode', m);
     if (m === 'kid') {
+      /* v1.8.0 — 아이 모드로 바꾸면 어른 모드 컴팩트 지도 정리 */
+      if (FT.TravelMap && FT.TravelMap.destroyCompact) FT.TravelMap.destroyCompact();
       shell.innerHTML = kidShellHTML(trip);
       if (trip && FT.Kid.afterRender) FT.Kid.afterRender(trip);
     } else {
@@ -602,7 +636,7 @@
     'new-trip': function () { openTripForm(null); },
     'start-demo': function () {
       S.setActive('demo');
-      App.ui.day = null; App.ui.tab = 'route'; App.ui.kidTab = 'schedule'; App.ui.mapView = 'world';
+      App.ui.day = null; App.ui.tab = 'route'; App.ui.kidTab = 'schedule'; App.ui.mapView = 'world'; App.ui.routeAll = false;
       FT.Photos.preload(S.currentTrip()).then(() => render());
       toast('예시 여행을 열었어요 — 실제 기록과 섞이지 않아요');
     },
@@ -638,6 +672,7 @@
     },
     'open-settings': function () { openSettings(); },
     'open-trips': function () { openTripSheet(); },
+    'open-tripbar': function () { openTripBarSheet(); },
     'import-file': function () { doImport(); }
   });
 
@@ -673,6 +708,7 @@
       if (t === 'pick') {
         S.setCurrentTrip(id);
         App.ui.day = null;
+        App.ui.routeAll = false;
         /* v1.5.0 — 나라별 자동 통화가 새 여행 기준으로 잡히도록 지난 통화 기억은 비운다 */
         App.ui.lastCur = null;
         sh.close();
@@ -697,7 +733,7 @@
       } else if (t === 'demo-close') {
         sh.close(); S.clearDemo(); App.ui.day = null; render(); toast('예시 여행을 닫았어요');
       } else if (t === 'demo-open') {
-        sh.close(); S.setActive('demo'); App.ui.day = null; App.ui.tab = 'route';
+        sh.close(); S.setActive('demo'); App.ui.day = null; App.ui.tab = 'route'; App.ui.routeAll = false;
         await FT.Photos.preload(S.currentTrip()); render(); toast('예시 여행을 열었어요');
       }
     });
@@ -750,10 +786,10 @@
         if (FT.Sheet && FT.Sheet.syncSoon) FT.Sheet.syncSoon(300);
       } else {
         const t = S.createTrip({ title: title, kind: kind, start: start, end: end, people: people, sheetTab: sheetTab });
-        sh.close(); App.ui.day = null; App.ui.tab = 'route';
+        sh.close(); App.ui.day = null; App.ui.tab = 'route'; App.ui.routeAll = false;
         toast('「' + t.title + '」 여행을 만들었어요');
         // 새 여행의 기본 분류가 바뀌었을 수 있어 초기화
-        App.ui.expCat = null; App.ui.packCat = null; App.ui.store = null; App.ui.shopView = 'wish'; App.ui.shopAll = false;
+        App.ui.expCat = null; App.ui.packCat = null; App.ui.store = null; App.ui.shopView = 'wish'; App.ui.shopAll = true;
       }
       render();
     });

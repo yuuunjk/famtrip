@@ -327,6 +327,8 @@
       memo: String(w.memo || '').trim(),
       createdAt: Number(w.createdAt) || Date.now()
     })) : [];
+    /* v1.8.0 — 💰 여행별 예산(원화 · 0 이면 미설정). 경비 탭 요약 카드의 '남은 예산'에 쓴다 */
+    t.budget = Math.max(0, Math.round(Number(t.budget) || 0));
     t.expenseCats = (Array.isArray(t.expenseCats) && t.expenseCats.length) ? t.expenseCats : ['식비', '교통', '숙소', '입장료'];
     t.rates = Array.isArray(t.rates) ? t.rates : [];
     /* v1.5.0 — ✈️ 항공·교통 핵심 정보 (여행 전체에 한 번 적어 두는 비행기·기차·버스 편)
@@ -478,7 +480,7 @@
       kind: kind, start: start, end: end, people: String(input.people || '').trim(),
       sheetTab: String(input.sheetTab || '').trim() || '후쿠오카', sheetDeletedIds: [],
       days: days, dayLabels: {}, diaries: {}, diaryPhotos: {}, itinerary: [], photos: {},
-      expenses: [], expenseCats: cats.expenseCats.slice(), rates: [],
+      expenses: [], expenseCats: cats.expenseCats.slice(), rates: [], budget: 0,
       flights: [], currency: '',
       tickets: [], wallet: [],
       packing: [], packingCats: cats.packingCats.slice(),
@@ -505,6 +507,14 @@
     t.updatedAt = Date.now();
     save('trip');
     return t;
+  }
+  /* v1.8.0 — 여행 예산(원화) 저장. 0 이면 미설정 */
+  function setTripBudget(trip, amount) {
+    if (!trip) return 0;
+    trip.budget = Math.max(0, Math.round(Number(amount) || 0));
+    trip.updatedAt = Date.now();
+    save('trip');
+    return trip.budget;
   }
   function deleteTrip(id) {
     const st = state();
@@ -1524,7 +1534,7 @@
     setActive: setActive, clearDemo: clearDemo, save: save, saveQuiet: saveQuiet, subscribe: subscribe, emit: emit,
     getSettings: getSettings, setSettings: setSettings,
     getTrip: getTrip, currentTrip: currentTrip, setCurrentTrip: setCurrentTrip,
-    createTrip: createTrip, updateTrip: updateTrip, deleteTrip: deleteTrip,
+    createTrip: createTrip, updateTrip: updateTrip, deleteTrip: deleteTrip, setTripBudget: setTripBudget,
     sortDay: sortDay, dayItems: dayItems, parseTimeMinutes: parseTimeMinutes, sortDayByTime: sortDayByTime,
     addItinerary: addItinerary, updateItineraryItem: updateItineraryItem, setItemMove: setItemMove,
     directionsLink: directionsLink,

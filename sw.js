@@ -34,8 +34,14 @@
    · v1.7.0-r1: 🛍️ 쇼핑 구매 확정 모달에 단가 · 개수(−/＋ 스테퍼) · 총 금액(단가 × 개수 자동 계산 · 직접 수정 가능) 추가
      · 경비에 총 금액 + 단가·개수 기록(이름에 `× N개`) · 쇼핑 카드 완료 배지에 `(N개)` 표시
    · v1.7.0-r2: 🛍️ 쇼핑 내 리스트를 위시리스트 | 구매완료로 분리 — 상단 세그먼트 전환 · 매장 칩 숫자 · ＋ 위시리스트(직접 입력 / 사진(캡처) 올리기) 통합 · 🛒 쇼핑 가져오기 버튼 제거
-     · 캡처 분석이 구매처(store / storeName)를 자동 인식해 기존 매장 칩과 정규화 매칭(세븐↔세븐일레븐 등) · 없으면 새 매장 칩 자동 추가 + 활성화 + 토스트 */
-const CACHE = 'famtrip-v1.7.0-r2';
+     · 캡처 분석이 구매처(store / storeName)를 자동 인식해 기존 매장 칩과 정규화 매칭(세븐↔세븐일레븐 등) · 없으면 새 매장 칩 자동 추가 + 활성화 + 토스트
+   · v1.8.0: 단순·간편 UI/동선 대개편 — 한 줄 앱 바 + 한 줄 여행 바 + 4탭(경로·경비·짐·쇼핑) · 뚱뚱한 히어로/2~3단 요약 카드 제거
+     · 경로: 날짜 칩(전체·미정·날짜) + 통합 ＋ 추가 시트 · 컴팩트 실제 지도(OSM) · 시간순 타임라인 카드(DAY 메뉴로 이름/날 바꾸기/정렬/추천/지도)
+     · 경비: 요약 카드 1장(총 지출·남은 예산·가족/아이 소계) + 여행 예산 · ＋ 지출 기록(직접/영수증) · 보조 칩(환율 계산기·환전 지갑·정산 요약)
+     · 쇼핑: 하위 전환·추천템 도감 제거 · 위시리스트/구매완료 + 📸 AI · 📍 매장 시트 + ＋ 위시리스트 · 단순 2줄 카드 · 하단 예상 합계
+     · SW CORE 에서 쓰지 않는 추천템 도감 데이터(shop-data.js)와 사진 73장을 뺀다
+     · v1.5.0~v1.7.0 기능(티켓 · 추억 한 권 PDF 2종 · 이동 메모/길찾기 · 구매 확정 단가×개수 · 캡처 구매처 자동 인식/칩 추가 · 아이 모드 · 드라이브 동기화) 그대로 */
+const CACHE = 'famtrip-v1.8.0';
 const CORE = [
   './',
   './index.html',
@@ -56,7 +62,6 @@ const CORE = [
   './js/ui-kid.js',
   './js/ui-adult.js',
   './js/vault.js',
-  './js/shop-data.js',
   './js/shop.js',
   './js/book.js',
   './js/app.js',
@@ -94,81 +99,7 @@ const CORE = [
   './assets/postcards/yokohama.svg',
   './assets/captures/cap-kitkat.svg',
   './assets/captures/cap-pass.svg',
-  './assets/captures/cap-pikachu.svg',
-  './assets/shop/items/city_551_butaman.jpg',
-  './assets/shop/items/city_551_shumai.jpg',
-  './assets/shop/items/city_beniimo.jpg',
-  './assets/shop/items/city_hiyoko.jpg',
-  './assets/shop/items/city_ito_senbei.jpg',
-  './assets/shop/items/city_kyobaum.jpg',
-  './assets/shop/items/city_mentaiko.jpg',
-  './assets/shop/items/city_rikuro.jpg',
-  './assets/shop/items/city_royce_matcha.jpg',
-  './assets/shop/items/city_shiroi_koibito.jpg',
-  './assets/shop/items/city_tokyo_banana.jpg',
-  './assets/shop/items/city_torimon.jpg',
-  './assets/shop/items/donki_alfort.jpg',
-  './assets/shop/items/donki_biore_cleansing.jpg',
-  './assets/shop/items/donki_blackthunder.jpg',
-  './assets/shop/items/donki_cabagin.jpg',
-  './assets/shop/items/donki_cororo.jpg',
-  './assets/shop/items/donki_diana_b.jpg',
-  './assets/shop/items/donki_diana_iron.jpg',
-  './assets/shop/items/donki_doue_bath.jpg',
-  './assets/shop/items/donki_jagarico.jpg',
-  './assets/shop/items/donki_kitkat_matcha.jpg',
-  './assets/shop/items/donki_rose_handcream.jpg',
-  './assets/shop/items/donki_salonpas.jpg',
-  './assets/shop/items/drug_kyusoku.jpg',
-  './assets/shop/items/drug_megrhythm.jpg',
-  './assets/shop/items/drug_miffy_mask.jpg',
-  './assets/shop/items/drug_ryukakusan.jpg',
-  './assets/shop/items/fm_american_dog.jpg',
-  './assets/shop/items/fm_cream_daifuku.jpg',
-  './assets/shop/items/fm_cream_pan.jpg',
-  './assets/shop/items/fm_double_shu.jpg',
-  './assets/shop/items/fm_famichiki.jpg',
-  './assets/shop/items/fm_retro_purin.jpg',
-  './assets/shop/items/fm_sfure_purin.jpg',
-  './assets/shop/items/fm_triangle_cheese.jpg',
-  './assets/shop/items/fm_waffle.jpg',
-  './assets/shop/items/kaldi-chocolate-creams.jpg',
-  './assets/shop/items/kaldi-chocolate-creams-thumb.jpg',
-  './assets/shop/items/kaldi_amaou_butter.jpg',
-  './assets/shop/items/kaldi_caramel_cream.jpg',
-  './assets/shop/items/kaldi_coffee_whip.jpg',
-  './assets/shop/items/kaldi_curry_pan.jpg',
-  './assets/shop/items/kaldi_hazelnut.jpg',
-  './assets/shop/items/kaldi_kinako_sugar.jpg',
-  './assets/shop/items/kaldi_kogura_butter.jpg',
-  './assets/shop/items/kaldi_maple_spread.jpg',
-  './assets/shop/items/kaldi_mentaiko_toast.jpg',
-  './assets/shop/items/kaldi_nutte_melon.jpg',
-  './assets/shop/items/kids_bisco.jpg',
-  './assets/shop/items/kids_koala.jpg',
-  './assets/shop/items/kids_meiji_gumi.jpg',
-  './assets/shop/items/kids_pokemon_banana.jpg',
-  './assets/shop/items/kids_tabekko.jpg',
-  './assets/shop/items/kids_tirol_kirby.jpg',
-  './assets/shop/items/kids_tomica.jpg',
-  './assets/shop/items/kids_umaibo.jpg',
-  './assets/shop/items/lw_baschee.jpg',
-  './assets/shop/items/lw_custard_daifuku.jpg',
-  './assets/shop/items/lw_custard_eclair.jpg',
-  './assets/shop/items/lw_doramocchi.jpg',
-  './assets/shop/items/lw_karaagekun.jpg',
-  './assets/shop/items/lw_lchicken.jpg',
-  './assets/shop/items/lw_onigiri_sake.jpg',
-  './assets/shop/items/lw_premium_roll.jpg',
-  './assets/shop/items/sej_anpan.jpg',
-  './assets/shop/items/sej_cafe_coffee.jpg',
-  './assets/shop/items/sej_kinno_shokupan.jpg',
-  './assets/shop/items/sej_menchi_sand.jpg',
-  './assets/shop/items/sej_nama_donut.jpg',
-  './assets/shop/items/sej_nanachiki.jpg',
-  './assets/shop/items/sej_purin_bar.jpg',
-  './assets/shop/items/sej_shiromochi_taiyaki.jpg',
-  './assets/shop/items/sej_shortcake.jpg'
+  './assets/captures/cap-pikachu.svg'
 ];
 
 self.addEventListener('install', (e) => {

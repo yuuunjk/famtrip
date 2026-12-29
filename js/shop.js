@@ -1,8 +1,8 @@
 /* ============================================================
-   shop.js — v1.7.0 🛍️ 쇼핑 탭 확장 (japan-shopping 쇼핑 기능 통합)
-     · 상단 하위 전환: 📝 내 쇼핑 리스트 · 🗾 일본 추천템 도감 · 📸 AI 제품 인식 · 📍 근처 매장
-     · 🗾 추천템 도감 — shop-data.js 73종 (사진 로컬 자산 · 분류/매장 필터 · 검색 · 엔화 + 원화 환산 · 구매 팁)
-         카드의 ＋ 리스트에 담기 → 내 쇼핑 리스트로 (이미 담겼으면 ✓ 담김)
+   shop.js — v1.8.0 🛍️ 쇼핑 도구 (AI 제품 인식 · 숙소 근처 매장)
+     · v1.7.0 의 하위 전환 4개(내 리스트 · 추천템 도감 · AI 제품 인식 · 근처 매장)와
+       🗾 추천템 도감은 v1.8.0 에서 화면에서 걷어냈다 (사용자 지시 — 도감 메뉴·칩 없음).
+     · 쇼핑 탭 상단의 작은 도구 칩 [📸 AI] · [📍 매장] 을 누르면 아래 시트가 열린다.
      · 📸 AI 제품/매대 사진 인식 — 설정에 넣은 Gemini API 키 그대로 사용 (FT.AI.analyzeProductPhoto)
          결과 → ＋ 쇼핑 리스트에 담기 / 💳 바로 구매 기록 (구매 확정 모달)
      · 📍 숙소 근처 매장 — 지금 여행의 숙소 주소(없으면 여행 지역) 기준으로 돈키호테 · 드럭스토어 · 칼디 · 편의점 3사 구글 지도 검색
@@ -16,30 +16,6 @@
   function ui() { return FT.App.ui; }
   function trip() { return S.currentTrip(); }
 
-  const DATA = (FT.ShopData && FT.ShopData.items) || [];
-  const TAGS = (FT.ShopData && FT.ShopData.tags) || [];
-
-  /* 분류 칩 — 데이터 필드(cat/jp/tags)로 거른다 */
-  const CATS = [
-    { key: 'all', ico: '🍱', label: '전체', test: function () { return true; } },
-    { key: 'jp', ico: '🇯🇵', label: '일본 필수', test: function (it) { return !!it.jp; } },
-    { key: 'conv', ico: '🏪', label: '편의점', test: function (it) { return it.cat === 'conv'; } },
-    { key: 'kaldi', ico: '☕', label: '칼디', test: function (it) { return it.tags.indexOf('칼디') >= 0; } },
-    { key: 'donki', ico: '🐧', label: '돈키호테·드럭스토어', test: function (it) { return it.tags.indexOf('돈키호테') >= 0; } },
-    { key: 'kids', ico: '👦', label: '아이·선물', test: function (it) { return it.cat === 'kids'; } },
-    { key: 'city', ico: '🗾', label: '도시 명물', test: function (it) { return it.cat === 'city'; } }
-  ];
-  const CAT_LABEL = { conv: '편의점', brand: '식료품·브랜드', kids: '아이·선물', city: '도시 명물' };
-  const BRAND_TAGS = ['세븐일레븐', '패밀리마트', '로손', '칼디', '돈키호테'];
-
-  /* 추천템 → 내 쇼핑 리스트의 구매처(store) 이름 */
-  function storeForItem(it) {
-    for (let i = 0; i < BRAND_TAGS.length; i++) { if (it.tags.indexOf(BRAND_TAGS[i]) >= 0) return BRAND_TAGS[i]; }
-    if (it.tags.indexOf('과자') >= 0) return '과자';
-    if (it.tags.indexOf('장난감') >= 0) return '장난감';
-    if (it.cat === 'city') return '기념품';
-    return '기타';
-  }
   /* AI 인식 cat(영문 키) → 구매처 이름 */
   const AI_CAT_STORE = {
     kaldi: '칼디', donki: '돈키호테', drug: '드럭스토어', seven: '세븐일레븐', lawson: '로손', famima: '패밀리마트',
@@ -55,169 +31,12 @@
     return n >= 10000 ? Math.round(won / 100) * 100 : Math.round(won / 10) * 10;
   }
   function wonText(jpy) { const w = wonOf(jpy); return w > 0 ? ('약 ' + S.fmtNum(w) + '원') : ''; }
-  function priceText(it) {
-    if (it.num != null && /^[\d,]+엔$/.test(String(it.price || ''))) return '¥' + S.fmtNum(it.num);
-    return String(it.price || '');
-  }
-  function rateText() { return (FT.Rates && FT.Rates.rateText) ? FT.Rates.rateText('JPY') : ''; }
 
   function jpTrip(t) {
     if (!t) return false;
     if (t.kind === 'domestic') return false;
     const cur = (FT.Rates && FT.Rates.currencyForTrip) ? FT.Rates.currencyForTrip(t) : '';
     return cur === 'JPY';
-  }
-
-  /* ========================================================== 하위 전환 */
-  function subnavHTML() {
-    const cur = ui().shopSub || 'list';
-    const tabs = [
-      { k: 'list', ico: '📝', label: '내 리스트' },
-      { k: 'catalog', ico: '🗾', label: '추천템 도감' },
-      { k: 'ai', ico: '📸', label: 'AI 제품 인식' },
-      { k: 'near', ico: '📍', label: '근처 매장' }
-    ];
-    return '<nav class="shop-subnav" role="tablist" aria-label="쇼핑 기능">' +
-      tabs.map(function (tb) {
-        const on = cur === tb.k;
-        return '<button class="snav' + (on ? ' on' : '') + '" type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-act="shop-sub" data-sub="' + tb.k + '"><span class="sn-e" aria-hidden="true">' + tb.ico + '</span>' + tb.label + '</button>';
-      }).join('') + '</nav>';
-  }
-
-  /* ========================================================== 🗾 추천템 도감 */
-  function inList(t, it) {
-    const list = (t && t.shopping) || [];
-    const key = String(it.ko || '').replace(/\s+/g, '');
-    return list.some(function (s) { return (s.catalogId && s.catalogId === it.id) || String(s.nameKo || '').replace(/\s+/g, '') === key; });
-  }
-  function filtered() {
-    const u = ui();
-    const cat = CATS.filter(function (c) { return c.key === u.shopCat; })[0] || CATS[0];
-    const brand = u.shopBrand || 'all';
-    const q = String(u.shopQuery || '').trim().toLowerCase();
-    return DATA.filter(function (it) {
-      if (!cat.test(it)) return false;
-      if (brand !== 'all' && it.tags.indexOf(brand) < 0) return false;
-      if (q) {
-        const hay = [it.ko, it.ja, it.sub || '', (it.tags || []).join(' '), it.city || '', it.reason || '', it.tip || '', it.corner || ''].join(' ').toLowerCase();
-        if (hay.indexOf(q) < 0) return false;
-      }
-      return true;
-    });
-  }
-  function cardHTML(t, it) {
-    const added = inList(t, it);
-    return '<article class="ccard' + (added ? ' added' : '') + '" data-id="' + esc(it.id) + '">' +
-      '<button class="cimg" type="button" data-act="shop-cat-detail" data-id="' + esc(it.id) + '" aria-label="' + esc(it.ko) + ' 자세히 보기">' +
-        '<img src="' + esc(it.thumb || it.img) + '" alt="' + esc(it.ko) + '" loading="lazy" decoding="async">' +
-        (it.jp ? '<span class="cflag">🇯🇵 일본 필수</span>' : '') +
-      '</button>' +
-      '<div class="cbody">' +
-        '<div class="cja" lang="ja">' + esc(it.ja) + '</div>' +
-        '<button class="cko" type="button" data-act="shop-cat-detail" data-id="' + esc(it.id) + '">' + esc(it.ko) + '</button>' +
-        '<div class="cprc"><b>' + esc(priceText(it)) + '</b>' + (it.num != null ? '<span>' + esc(wonText(it.num)) + '</span>' : '') + '</div>' +
-        '<div class="ctag">' + esc(it.tags.slice(0, 3).join(' · ')) + '</div>' +
-        (it.tip ? '<p class="ctip"><i aria-hidden="true">💡</i><span>' + esc(it.tip) + '</span></p>' : '') +
-      '</div>' +
-      (added
-        ? '<button class="cadd on" type="button" data-act="shop-sub" data-sub="list" data-store="' + esc(storeForItem(it)) + '" aria-label="내 쇼핑 리스트에서 보기">✓ 담김</button>'
-        : '<button class="cadd" type="button" data-act="shop-add-cat" data-id="' + esc(it.id) + '">＋ 리스트에 담기</button>') +
-    '</article>';
-  }
-  function catalogHTML(t) {
-    const u = ui();
-    const list = filtered();
-    const catChips = CATS.map(function (c) {
-      return '<button class="cat' + (u.shopCat === c.key || (!u.shopCat && c.key === 'all') ? ' on' : '') + '" type="button" data-act="shop-cat" data-cat="' + c.key + '">' + c.ico + ' ' + esc(c.label) + '</button>';
-    }).join('');
-    const brandChips = '<button class="store' + ((!u.shopBrand || u.shopBrand === 'all') ? ' on' : '') + '" type="button" data-act="shop-brand" data-brand="all">전체</button>' +
-      TAGS.map(function (tg) {
-        return '<button class="store' + (u.shopBrand === tg ? ' on' : '') + '" type="button" data-act="shop-brand" data-brand="' + esc(tg) + '">' + esc(tg) + '</button>';
-      }).join('');
-    const rate = rateText();
-    return '<div class="cat-page" data-sub="catalog">' +
-      (jpTrip(t) ? '' :
-        '<div class="cat-jpnote"><b>🗾 일본 추천템 도감</b> — 지금 여행(' + esc(t.title) + ')은 일본 여행이 아니지만, 일본에서 살 만한 추천템을 함께 볼 수 있어요.</div>') +
-      '<div class="cat-search"><span class="cs-ico" aria-hidden="true">🔍</span>' +
-        '<input id="shopSearch" type="search" inputmode="search" autocomplete="off" placeholder="제품 · 일본어 이름 · 매장으로 찾기" value="' + esc(u.shopQuery || '') + '" aria-label="추천템 검색"></div>' +
-      '<div class="cats cat-cats" role="tablist" aria-label="추천템 분류">' + catChips + '</div>' +
-      '<div class="stores cat-brands" role="tablist" aria-label="추천템 매장"><span class="chip-lab">매장</span>' + brandChips + '</div>' +
-      '<div class="cat-meta"><b id="shopCatCnt">' + list.length + '개</b><span class="cat-rate">' + (rate ? '💱 ' + esc(rate) : '') + '</span></div>' +
-      '<div class="cat-grid" id="shopCatGrid">' + list.map(function (it) { return cardHTML(t, it); }).join('') + '</div>' +
-      '<div class="cat-empty" id="shopCatEmpty"' + (list.length ? ' hidden' : '') + '><span aria-hidden="true">🔎</span><b>찾는 추천템이 없어요</b><small>검색어를 바꾸거나 다른 분류·매장을 골라 보세요.</small></div>' +
-      '<p class="cat-foot">가격은 2026년 11월 기준 세금 포함 매장가 참고값이에요 · 매장·시기에 따라 달라질 수 있어요</p>' +
-    '</div>';
-  }
-  function paintCatalogGrid(t) {
-    const grid = document.getElementById('shopCatGrid');
-    if (!grid) return;
-    const list = filtered();
-    grid.innerHTML = list.map(function (it) { return cardHTML(t, it); }).join('');
-    const cnt = document.getElementById('shopCatCnt');
-    if (cnt) cnt.textContent = list.length + '개';
-    const empty = document.getElementById('shopCatEmpty');
-    if (empty) empty.hidden = list.length > 0;
-  }
-
-  function addCatalogItem(t, id) {
-    const it = DATA.filter(function (x) { return x.id === id; })[0];
-    if (!t || !it) return null;
-    if (inList(t, it)) return null;
-    const store = storeForItem(it);
-    if (!t.stores.includes(store)) t.stores.push(store);
-    const u = ui();
-    if (u.tab === 'shopping') { u.store = store; u.shopAll = false; }
-    const item = S.addShopping(t, {
-      store: store, nameOrig: it.ja, nameKo: it.ko,
-      price: it.num, cur: 'JPY', memo: String(it.corner || '').slice(0, 40)
-    });
-    if (item) S.updateShopping(t, item.id, { catalogId: it.id });
-    return item;
-  }
-
-  function openCatalogDetail(id) {
-    const t = trip();
-    const it = DATA.filter(function (x) { return x.id === id; })[0];
-    if (!t || !it) return;
-    const sec = function (title, body) {
-      return body ? '<section class="cd-sec"><h3>' + title + '</h3><p>' + esc(body) + '</p></section>' : '';
-    };
-    const added = inList(t, it);
-    const won = it.num != null ? wonText(it.num) : '';
-    const sh = FT.UI.openSheet({
-      kicker: '🗾 일본 추천템 도감 · ' + (CAT_LABEL[it.cat] || '기타'),
-      title: it.ko,
-      body: '' +
-        '<div class="cd-hero"><img src="' + esc(it.img) + '" alt="' + esc(it.ko) + '"></div>' +
-        '<div class="cd-ja" lang="ja">' + esc(it.ja) + '</div>' +
-        (it.sub ? '<div class="cd-sub">' + esc(it.sub) + '</div>' : '') +
-        '<div class="cd-price"><b>' + esc(priceText(it)) + '</b>' + (won ? '<span>같은 값 ' + esc(won) + '</span>' : '') + '</div>' +
-        '<div class="cd-chips">' + it.tags.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + (it.jp ? '<span class="jp">🇯🇵 일본 필수</span>' : '') + '</div>' +
-        sec('왜 추천하나요', it.reason) +
-        sec('💡 구매 팁', it.tip) +
-        sec('⚠️ 주의', it.caution) +
-        sec('📍 어느 코너', it.corner) +
-        '<p class="cd-note">가격은 2026년 11월 기준 세금 포함 매장가 참고값이에요 · 매장·시기에 따라 달라질 수 있어요.</p>' +
-        '<div class="sheet-foot">' +
-          '<button class="btn ghost" type="button" id="cdClose">닫기</button>' +
-          (added
-            ? '<button class="btn soft" type="button" id="cdAdd" disabled>✓ 쇼핑 리스트에 담김</button>'
-            : '<button class="btn primary" type="button" id="cdAdd">＋ 쇼핑 리스트에 담기</button>') +
-        '</div>'
-    });
-    const b = sh.body.querySelector('#cdClose');
-    if (b) b.addEventListener('click', function () { sh.close(); });
-    const add = sh.body.querySelector('#cdAdd');
-    if (add && !added) {
-      add.addEventListener('click', function () {
-        const item = addCatalogItem(t, it.id);
-        if (!item) { FT.UI.toast('이미 쇼핑 리스트에 담겨 있어요'); return; }
-        add.disabled = true;
-        add.className = 'btn soft';
-        add.textContent = '✓ 쇼핑 리스트에 담김';
-        FT.UI.toast('「' + it.ko + '」을(를) 쇼핑 리스트에 담았어요', { ms: 2600 });
-      });
-    }
   }
 
   /* ========================================================== 📸 AI 제품 인식 */
@@ -252,7 +71,7 @@
       '</dl>' +
       '<div class="air-btns">' +
         (added
-          ? '<button class="btn soft" type="button" data-act="shop-sub" data-sub="list" data-store="' + esc(aiStore) + '">✓ 담김 · 리스트 보기</button>'
+          ? '<button class="btn soft" type="button" data-act="shop-sub" data-sub="list">✓ 담김 · 리스트 보기</button>'
           : '<button class="btn primary" type="button" data-act="shop-ai-add">＋ 쇼핑 리스트에 담기</button>') +
         '<button class="btn soft" type="button" data-act="shop-ai-buy">💳 바로 구매 기록</button>' +
       '</div>' +
@@ -273,10 +92,13 @@
     if (ai.result) h += aiResultHTML(t, ai.result);
     return h;
   }
-  function aiHTML(t) {
+  function aiHTML(t, opts) {
     const key = FT.AI && FT.AI.hasKey && FT.AI.hasKey();
-    let h = '<section class="shop-ai" aria-label="AI 제품 사진 인식">' +
-      '<div class="ai-head"><span class="ai-ico" aria-hidden="true">📸</span><div><b>AI 제품 · 매대 사진 인식</b><small>진열대 · 가격표 · 제품 패키지 사진을 고르면 Gemini가 읽어요</small></div></div>';
+    const inSheet = !!(opts && opts.inSheet);
+    let h = '<section class="shop-ai' + (inSheet ? ' in-sheet' : '') + '" aria-label="AI 제품 사진 인식">';
+    if (!inSheet) {
+      h += '<div class="ai-head"><span class="ai-ico" aria-hidden="true">📸</span><div><b>AI 제품 · 매대 사진 인식</b><small>진열대 · 가격표 · 제품 패키지 사진을 고르면 Gemini가 읽어요</small></div></div>';
+    }
     if (!key) {
       h += '<div class="note-box err ai-nokey">먼저 ⚙️ 설정에서 <b>Gemini API 키</b>를 넣어 주세요.<br>설정에 넣어 둔 기존 Gemini API 키를 그대로 써요.</div>' +
         '<button class="btn primary ai-settings" type="button" data-act="open-settings">⚙️ 설정 열기</button>' +
@@ -354,7 +176,7 @@
     ai.addedId = item.id;
     paintAi();
     if (thenBuy) {
-      ui().store = item.store; ui().shopAll = false;
+      ui().shopAll = true;
       if (FT.Vault && FT.Vault.openShopBuy) FT.Vault.openShopBuy(t, item.id);
     } else if (chipAdded) {
       FT.UI.toast('「' + chipAdded + '」 매장 칩을 추가하고 담았어요!', { ms: 3200 });
@@ -415,47 +237,69 @@
     '</section>';
   }
 
+  /* ========================================================== 도구 시트 (📸 AI · 📍 매장) */
+  /* 시트 안의 data-act 버튼을 FT.Actions 로 이어 준다 (셸 위임은 #shell 안에서만 동작) */
+  function bindSheetActions(sh) {
+    sh.body.addEventListener('click', function (e) {
+      const el = e.target.closest('[data-act]');
+      if (!el) return;
+      const link = e.target.closest('a[href]');
+      if (link && link !== el) return;
+      const act = el.getAttribute('data-act');
+      if (act === 'shop-sub') {
+        const sub = el.getAttribute('data-sub') || 'list';
+        FT.UI.closeAllSheets();
+        ui().shopSub = 'list'; ui().shopView = 'wish'; ui().shopAll = true;
+        if (ui().tab !== 'shopping') ui().tab = 'shopping';
+        FT.App.render();
+        if (sub === 'ai') openToolSheet('ai');
+        else if (sub === 'near') openToolSheet('near');
+        return;
+      }
+      const fn = FT.Actions[act];
+      if (!fn) return;
+      e.preventDefault();
+      try { fn(el, e); } catch (err) { console.error(err); FT.UI.toast('잠시 문제가 생겼어요: ' + (err.message || err)); }
+    });
+  }
+  function openToolSheet(tool) {
+    const t = trip();
+    if (!t) return null;
+    const isAi = tool === 'ai';
+    const sh = FT.UI.openSheet({
+      kicker: isAi ? '📸 쇼핑 도구' : '📍 쇼핑 도구',
+      title: isAi ? 'AI 제품 · 매대 사진 인식' : '숙소 근처 매장',
+      wide: !isAi,
+      body: '<div class="v18-tool-sheet">' + (isAi ? aiHTML(t, { inSheet: true }) : nearHTML(t)) + '</div>'
+    });
+    bindSheetActions(sh);
+    return sh;
+  }
+
   /* ========================================================== 동작 */
   Object.assign(A, {
+    'shop-tool': function (el) {
+      openToolSheet(el.getAttribute('data-tool') === 'near' ? 'near' : 'ai');
+    },
     'shop-sub': function (el) {
-      const v = el.getAttribute('data-sub');
-      ui().shopSub = ['list', 'catalog', 'ai', 'near'].indexOf(v) >= 0 ? v : 'list';
-      const st = el.getAttribute('data-store');
-      const t = trip();
-      if (ui().shopSub === 'list') { ui().shopView = 'wish'; ui().shopAll = false; }
-      if (st && t && t.stores.indexOf(st) >= 0) ui().store = st;
+      const v = el.getAttribute('data-sub') || 'list';
+      if (v === 'ai' || v === 'near') { openToolSheet(v); return; }
+      FT.UI.closeAllSheets();
+      ui().shopSub = 'list'; ui().shopView = 'wish'; ui().shopAll = true;
+      if (ui().tab !== 'shopping') ui().tab = 'shopping';
       FT.App.render();
       window.scrollTo(0, 0);
     },
-    'shop-cat': function (el) { ui().shopCat = el.getAttribute('data-cat') || 'all'; FT.App.render(); },
-    'shop-brand': function (el) { ui().shopBrand = el.getAttribute('data-brand') || 'all'; FT.App.render(); },
-    'shop-add-cat': function (el) {
-      const t = trip();
-      const it = DATA.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
-      if (!t || !it) return;
-      const item = addCatalogItem(t, it.id);
-      if (!item) { FT.UI.toast('이미 쇼핑 리스트에 담겨 있어요'); return; }
-      FT.UI.toast('「' + it.ko + '」을(를) 쇼핑 리스트에 담았어요 · 샀으면 샀어요로 경비까지', { ms: 3000 });
-    },
-    'shop-cat-detail': function (el) { openCatalogDetail(el.getAttribute('data-id')); },
     'shop-ai-pick': function () { pickAiPhoto(); },
     'shop-ai-run': function () { runAi(); },
     'shop-ai-add': function () { addAiItem(false); },
     'shop-ai-buy': function () { addAiItem(true); }
   });
 
-  /* 검색 입력은 다시 그리지 않고 목록만 갈아 끼운다 (입력칸 포커스 유지) */
-  function afterRender(t) {
-    const inp = document.getElementById('shopSearch');
-    if (inp) {
-      inp.addEventListener('input', function () {
-        ui().shopQuery = inp.value;
-        paintCatalogGrid(trip());
-      });
-    }
-    /* v1.7.0-r2 — 새로 만든 매장 칩·고른 칩이 가로 스크롤 밖에 있으면 보이게 살짝 스크롤 */
-    const box = document.querySelector('.stores');
-    const on = box && box.querySelector('.store.on');
+  function afterRender() {
+    /* 고른 매장 칩이 가로 스크롤 밖에 있으면 보이게 살짝 스크롤 */
+    const box = document.querySelector('.v18-store-chips');
+    const on = box && box.querySelector('.v18-schip.on');
     if (box && on) {
       const br = box.getBoundingClientRect();
       const cr = on.getBoundingClientRect();
@@ -466,14 +310,10 @@
   }
 
   FT.Shop = {
-    subnavHTML: subnavHTML,
-    catalogHTML: catalogHTML,
     aiHTML: aiHTML,
     nearHTML: nearHTML,
+    openToolSheet: openToolSheet,
     afterRender: afterRender,
-    addCatalogItem: addCatalogItem,
-    openCatalogDetail: openCatalogDetail,
-    filtered: filtered,
     wonOf: wonOf,
     _ai: ai
   };

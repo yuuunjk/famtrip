@@ -1298,8 +1298,132 @@
     });
   }
 
+  /* ========================================================== v1.8.0 컴팩트 지도 (경로 탭 안 \u00b7 실제 OSM)
+     \u00b7 여행 탭 안에 바로 보이는 작은 Leaflet \u2014 \uc120\ud0dd\ud55c \ub0a0(\ub610\ub294 \uc804\uccb4)\uc758 \ud540\u00b7\uc22f\ub9d0 \uc120
+     \u00b7 \ud0ed\ud558\uba74 \ud06c\uac8c \ubcf4\uae30(\uc77c\uc815 \uc9c0\ub3c4 \uc624\ubc84\ub808\uc774) \u00b7 \uc88c\ud45c\uac00 \uc5c6\ub294 \uc7a5\uc18c\ub294 \uc870\uc6a9\ud788 \ucc3e\uc544 \uc800\uc7a5 */
+  let compact = null;
+  let compactGeoRunning = false;
+
+  function compactPinIcon(L, pin) {
+    const cls = pin.kind === 'stay' ? 'stay' : pin.kind === 'und' ? 'und' : 'item';
+    const inner = pin.kind === 'stay' ? '<span aria-hidden="true">\ud83c\udfe8</span>'
+      : pin.kind === 'und' ? '<span aria-hidden="true">\ud83d\udccc</span>'
+      : '<span>' + esc(String(pin.num == null ? '\u00b7' : pin.num)) + '</span>';
+    return L.divIcon({ className: 'cm-mk ' + cls, iconSize: [22, 22], iconAnchor: [11, 11], html: '<div class="cm-pin ' + cls + '">' + inner + '</div>' });
+  }
+  function compactPins(st) {
+    const all = st.day === 'all';
+    const res = collectPins(st.t, { mode: 'adult', view: all ? 'all' : 'today', day: all ? st.t.days[0] : st.day });
+    st.pins = res.pins; st.routes = res.routes;
+  }
+  function drawCompact(st) {
+    if (!st.map || st.destroyed) return;
+    const L = window.L;
+    compactPins(st);
+    st.routeLayer.clearLayers(); st.markerLayer.clearLayers();
+    st.routes.forEach((chain) => {
+      const pts = chain.filter((p) => p.coord).map((p) => [p.coord.lat, p.coord.lng]);
+      if (pts.length < 2) return;
+      L.polyline(pts, { color: '#FFFDFB', weight: 5.5, opacity: .85, lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(st.routeLayer);
+    });
+    st.routes.forEach((chain) => {
+      const pts = chain.filter((p) => p.coord).map((p) => [p.coord.lat, p.coord.lng]);
+      if (pts.length < 2) return;
+      L.polyline(pts, { color: '#1D4D54', weight: 2.2, opacity: .9, dashArray: '0.5 6', lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(st.routeLayer);
+    });
+    st.pins.forEach((pin) => {
+      if (!pin.coord) return;
+      const m = L.marker([pin.coord.lat, pin.coord.lng], { icon: compactPinIcon(L, pin), title: pin.title, keyboard: false }).addTo(st.markerLayer);
+      m.on('click', (ev) => {
+        if (ev && ev.originalEvent) L.DomEvent.stop(ev.originalEvent);
+        openMap({ mode: 'adult', day: pin.type === 'item' ? pin.date : st.day });
+      });
+    });
+  }
+  function fitCompact(st) {
+    if (!st.map || st.destroyed) return;
+    const L = window.L;
+    const ll = st.pins.filter((p) => p.coord).map((p) => [p.coord.lat, p.coord.lng]);
+    try { st.map.invalidateSize(false); } catch (e) { /* ignore */ }
+    if (!ll.length) {
+      const c = fallbackCenter(st.t);
+      try { st.map.setView([c.lat, c.lng], 11, { animate: false }); } catch (e) { /* ignore */ }
+      return;
+    }
+    if (ll.length === 1) { try { st.map.setView(ll[0], 14, { animate: false }); } catch (e) { /* ignore */ } return; }
+    try {
+      st.map.fitBounds(L.latLngBounds(ll), { paddingTopLeft: [22, 20], paddingBottomRight: [22, 26], maxZoom: 14, animate: false });
+    } catch (e) { /* ignore */ }
+  }
+  async function geoCompact(st) {
+    if (compactGeoRunning || st.day === 'all') return;
+    compactGeoRunning = true;
+    try {
+      while (compact === st && !st.destroyed && st.pins) {
+        const pin = st.pins.find((p) => !p.coord && !st.geoDone.has(p.key) && pinQuery(p));
+        if (!pin) break;
+        st.geoDone.add(pin.key);
+        let found = null;
+        try { found = await geocodeSmart(pinQuery(pin), st.t); } catch (e) { found = null; }
+        if (compact !== st || st.destroyed) break;
+        const r = found && found.results && found.results[0];
+        if (!r) continue;
+        const lat = parseFloat(r.lat), lng = parseFloat(r.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+        const geo = { lat: lat, lng: lng, geoLabel: String(r.display_name || r.name || '').trim() };
+        if (pin.type === 'stay') S.setStayGeo(st.t, pin.stay.id, geo);
+        else S.setItemGeo(st.t, pin.item.id, geo);
+        drawCompact(st);
+        fitCompact(st);
+      }
+    } finally { compactGeoRunning = false; }
+  }
+  function destroyCompact() {
+    if (!compact) return;
+    const st = compact;
+    compact = null;
+    st.destroyed = true;
+    try { if (st.map) st.map.remove(); } catch (e) { /* ignore */ }
+    st.map = null;
+  }
+  /* opts.day: ISO 날짜 | UNDECIDED | 'all' */
+  function mountCompact(el, opts) {
+    destroyCompact();
+    const t = (opts && opts.trip) || S.currentTrip();
+    if (!el || !t) return null;
+    let day = opts && opts.day;
+    if (day === 'all') day = 'all';
+    else if (day === UND) day = UND;
+    else if (!day || !t.days.includes(day)) day = t.days[0];
+    const st = { el: el, t: t, day: day, map: null, destroyed: false, pins: [], routes: [], markerLayer: null, routeLayer: null, geoDone: new Set() };
+    compact = st;
+    (async () => {
+      let L;
+      try { L = await loadLeaflet(); } catch (e) { return; }
+      if (st.destroyed || compact !== st || !document.body.contains(el)) return;
+      try {
+        st.map = L.map(el, {
+          zoomControl: false, attributionControl: false,
+          dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false,
+          boxZoom: false, keyboard: false,
+          fadeAnimation: false, zoomAnimation: false, markerZoomAnimation: false
+        });
+        addOsmLayer(L, st.map);
+        st.routeLayer = L.layerGroup().addTo(st.map);
+        st.markerLayer = L.layerGroup().addTo(st.map);
+        st.map.on('click', () => { openMap({ mode: 'adult', day: st.day === 'all' ? undefined : st.day }); });
+        drawCompact(st);
+        fitCompact(st);
+        setTimeout(() => { if (!st.destroyed && compact === st) { fitCompact(st); } }, 70);
+        geoCompact(st);
+      } catch (e) { /* ignore */ }
+    })();
+    return st;
+  }
+
   FT.TravelMap = {
     open: openMap, close: closeOverlay, _geocodeCache: geoCache,
-    mountMiniPicker: mountMiniPicker, searchPlaces: searchPlace
+    mountMiniPicker: mountMiniPicker, searchPlaces: searchPlace,
+    mountCompact: mountCompact, destroyCompact: destroyCompact
   };
 })(window.FT = window.FT || {});

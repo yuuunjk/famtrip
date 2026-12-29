@@ -155,104 +155,90 @@
       '<span class="sn-ico">' + ICO('i-bed') + '</span><b>숙소 추가</b><small>기간별로 묶어 관리해요' + ICO('i-chev-r') + '</small></button></div>';
   }
 
-  /* ========================================================== ① 경로 */
-  /* v1.6.0 — 🗺️ 일정 카드 사이: 이전 일정 → 이 일정 이동 메모·예상 시간 + 원터치 길찾기 */
-  function moveStripHTML(t, prev, it) {
+  /* ========================================================== ① 경로 (v1.8.0 단순·간편) */
+  /* v1.6.0 — 🗺️ 일정 카드 안: 이전 일정 → 이 일정 이동 메모·예상 시간 + 원터치 길찾기 */
+  function moveLineHTML(prev, it) {
     if (!prev) return '';
     const link = S.directionsLink(prev, it);
     const bits = [];
     if (it.moveMemo) bits.push(esc(it.moveMemo));
     if (it.moveMin != null) bits.push('예상 ' + it.moveMin + '분');
-    return '<div class="move-strip">' +
-      '<button class="mv-edit" type="button" data-act="edit-move" data-id="' + it.id + '" aria-label="' + esc(prev.place + ' → ' + it.place + ' 이동 메모 고치기') + '">' +
-        '<span class="mv-from"><i>↓</i>' + esc(prev.place) + ' →</span>' +
-        (bits.length ? '<span class="mv-info">' + bits.join(' · ') + '</span>' : '<span class="mv-info empty">이동 메모 · 시간 추가</span>') +
+    return '<div class="v18-move">' +
+      '<button class="v18-mv-edit" type="button" data-act="edit-move" data-id="' + it.id + '" aria-label="' + esc(prev.place + ' → ' + it.place + ' 이동 메모 고치기') + '">' +
+        '<i>↓</i> ' + esc(prev.place) + ' → ' + (bits.length ? '<span>' + bits.join(' · ') + '</span>' : '<span class="empty">이동 메모 · 시간 추가</span>') +
       '</button>' +
-      '<a class="mv-go" href="' + esc(link) + '" target="_blank" rel="noopener" aria-label="' + esc(prev.place + '에서 ' + it.place + '까지 구글 지도 길찾기') + '">🧭 길찾기</a>' +
+      '<a class="v18-mv-go" href="' + esc(link) + '" target="_blank" rel="noopener" aria-label="' + esc(prev.place + '에서 ' + it.place + '까지 구글 지도 길찾기') + '">🧭 길찾기</a>' +
     '</div>';
   }
 
-  function itemCard(t, it, prev) {
+  function tlItemCard(t, it, prev) {
     const photos = (it.photoIds || []).map((id) => t.photos[id]).filter(Boolean);
     const thumbs = photos.slice(0, 3).map((p) => {
       const src = photoSrc(p);
-      return '<button class="thumb" type="button" data-act="open-photo" data-item="' + it.id + '" data-photo="' + p.id + '" aria-label="사진 크게 보기">' +
+      return '<button class="v18-thumb" type="button" data-act="open-photo" data-item="' + it.id + '" data-photo="' + p.id + '" aria-label="사진 크게 보기">' +
         (src ? '<img src="' + esc(src) + '" alt="">' : '') + '</button>';
     }).join('');
     const more = photos.length > 3
-      ? '<button class="more-th" type="button" data-act="open-photo" data-item="' + it.id + '" data-photo="' + photos[3].id + '">+' + (photos.length - 3) + '</button>' : '';
-    const time = it.time ? '<span class="time">' + esc(it.time) + '</span>' : '<span class="time none">시간 미정</span>';
+      ? '<button class="v18-more" type="button" data-act="open-photo" data-item="' + it.id + '" data-photo="' + photos[3].id + '">+' + (photos.length - 3) + '</button>' : '';
     const link = S.mapLinkFor(it);
-    return '<article class="icard' + (prev ? ' has-move' : '') + '" data-act="edit-item" data-id="' + it.id + '">' +
-      '<div class="icard-top">' +
-        '<div class="icard-ttl">' + time + '<h3>' + esc(it.place) + '</h3></div>' +
-        '<a class="mapbtn gm" href="' + esc(link) + '" target="_blank" rel="noopener">' + ICO('i-pin') + '구글맵</a>' +
-      '</div>' +
-      (it.memo ? '<p class="icard-sub">' + esc(it.memo) + '</p>' : '') +
-      '<div class="icard-thumbs">' +
-        (photos.length ? '<span class="thumbs">' + thumbs + more + '</span>' : '') +
-        '<button class="add-photo" type="button" data-act="add-photo" data-item="' + it.id + '">' + ICO('i-cam') + '사진</button>' +
-        (photos.length ? '<span class="ph-count">사진 ' + photos.length + '장</span>' : '<span class="no-photo">아직 사진이 없어요</span>') +
-      '</div>' +
-      moveStripHTML(t, prev, it) +
-      '</article>';
+    return '<li class="v18-tl-item">' +
+      '<div class="v18-tl-time' + (it.time ? '' : ' none') + '">' + (it.time ? esc(it.time) : '미정') + '</div>' +
+      '<div class="v18-tl-rail"><i class="v18-tl-dot"></i></div>' +
+      '<article class="v18-tl-card" data-act="edit-item" data-id="' + it.id + '">' +
+        '<div class="v18-tl-top"><h3>' + esc(it.place) + '</h3>' +
+          '<a class="v18-tl-pin" href="' + esc(link) + '" target="_blank" rel="noopener" aria-label="' + esc(it.place + ' 구글맵') + '" title="구글맵">' + ICO('i-pin') + '</a></div>' +
+        (it.memo ? '<p class="v18-tl-memo">' + esc(it.memo) + '</p>' : '') +
+        (photos.length
+          ? '<div class="v18-tl-photos"><span class="v18-thumbs">' + thumbs + more + '</span><span class="v18-ph-count">사진 ' + photos.length + '장</span></div>'
+          : '') +
+        moveLineHTML(prev, it) +
+      '</article></li>';
   }
 
-  /* v1.3.0-r1 — 📌 미정 초슬림 1줄 카드: [장소명] [📅 날짜로 옮기기] [📍 구글맵] */
-  function undecidedCard(t, it) {
+  /* 📌 미정 카드: [장소명] [📅 날짜로 옮기기] [📍 구글맵] */
+  function tlUndecidedCard(t, it) {
     const link = S.mapLinkFor(it);
     const opts = t.days.map((d) => '<option value="' + d + '">' + S.dateWithWeek(d) + '</option>').join('');
-    return '<article class="icard undecided-card" data-act="edit-item" data-id="' + it.id + '">' +
-      '<div class="icard-top">' +
-        '<div class="icard-ttl"><h3>' + esc(it.place) + '</h3></div>' +
-        '<label class="mapbtn mapico movebtn" data-native="1" aria-label="날짜로 옮기기" title="날짜로 옮기기">' +
-          '<span class="mb-ico" aria-hidden="true">📅</span>' +
-          '<select class="move-date-sel" data-item="' + esc(it.id) + '" aria-label="' + esc(it.place + ' 날짜로 옮기기') + '">' +
-            '<option value="" selected disabled>날짜 고르기</option>' + opts +
-          '</select></label>' +
-        '<a class="mapbtn mapico" href="' + esc(link) + '" target="_blank" rel="noopener" aria-label="구글맵" title="구글맵">📍</a>' +
-      '</div>' +
-      (it.memo ? '<p class="icard-sub">' + esc(it.memo) + '</p>' : '') +
-      '</article>';
+    return '<li class="v18-tl-item">' +
+      '<div class="v18-tl-time none">미정</div>' +
+      '<div class="v18-tl-rail"><i class="v18-tl-dot"></i></div>' +
+      '<article class="v18-tl-card undecided-card" data-act="edit-item" data-id="' + it.id + '">' +
+        '<div class="v18-tl-top"><h3>' + esc(it.place) + '</h3>' +
+          '<label class="v18-date-sel" data-native="1" aria-label="날짜로 옮기기" title="날짜로 옮기기">' +
+            '<span aria-hidden="true">📅</span>' +
+            '<select class="move-date-sel" data-item="' + esc(it.id) + '" aria-label="' + esc(it.place + ' 날짜로 옮기기') + '">' +
+              '<option value="" selected disabled>날짜</option>' + opts +
+            '</select></label>' +
+          '<a class="v18-tl-pin" href="' + esc(link) + '" target="_blank" rel="noopener" aria-label="구글맵" title="구글맵">' + ICO('i-pin') + '</a></div>' +
+        (it.memo ? '<p class="v18-tl-memo">' + esc(it.memo) + '</p>' : '') +
+      '</article></li>';
   }
 
-  function tabRoute(t) {
-    const day = ui().day;
-    const undecided = day === S.UNDECIDED;
-    const items = S.dayItems(t, day);
-    const undCount = S.dayItems(t, S.UNDECIDED).length;
-    /* v1.3.0-r1 — 날짜 줄: 맨 왼쪽 고정 [📌 미정] + 날짜 칩 (8일 이하: 한 줄에 꽉 차게 / 9일 이상: 가로 스크롤) */
-    const many = t.days.length > 8;
-    const pinChip = '<button class="dchip pin-chip' + (undecided ? ' on' : '') + '" type="button" data-act="pick-day" data-date="' + S.UNDECIDED + '" id="undecidedChip" aria-label="미정 · 날짜 미정 가고 싶은 곳"><b>' + ICO('i-pin') + '미정</b><span>' + (undCount ? undCount + '곳' : '가고 싶은') + '</span></button>';
-    const chips = t.days.map((d) => '<button class="dchip' + (d === day ? ' on' : '') + '" type="button" data-act="pick-day" data-date="' + d + '"><b>' + S.shortDate(d) + '</b><span>' + S.weekdayOf(d) + '</span></button>').join('');
-    const chipsBar = '<div class="dates-bar' + (many ? ' many' : '') + '" role="tablist" aria-label="날짜">' + pinChip +
-      '<div class="chips-scroll dates-scroll" role="presentation"' + (many ? '' : ' style="--n:' + Math.max(1, t.days.length) + '"') + '>' + chips + '</div></div>';
-    const label = (t.dayLabels && t.dayLabels[day]) || '';
-    const dayIdx = t.days.indexOf(day);
-    const kicker = undecided ? 'UNDECIDED — WISH LIST' : 'DAY ' + String(dayIdx + 1).padStart(2, '0') + ' — ' + enDateOf(day);
-    const head = undecided
-      ? '<div class="day-head"><div class="day-title"><div class="day-kicker">' + kicker + '</div><h2>📌 미정</h2></div><div class="dh-right"><span class="day-sum">' + items.length + '곳</span></div></div>'
-      : '<div class="day-head"><div class="day-title"><div class="day-kicker">' + esc(kicker) + '</div><h2>' + S.dateWithWeek(day) +
-      ' <button class="day-tag' + (label ? '' : ' empty') + '" type="button" data-act="edit-day-label">' + esc(label || '＋ 이름 붙이기') + '</button></h2></div>' +
-      '<div class="dh-right"><span class="day-sum">일정 ' + items.length + '곳</span>' +
-      '<button class="swap-btn timesort-btn" type="button" data-act="sort-day-time" aria-label="이 날 일정을 시간순으로 정렬">⏰ 시간순 정렬</button>' +
-      '<button class="swap-btn" type="button" data-act="swap-day">' + ICO('i-swap') + '날 바꾸기</button></div></div>';
-    const cards = items.length
-      ? (undecided
-        ? '<section class="icards" aria-label="📌 미정">' + items.map((it) => undecidedCard(t, it)).join('') + '</section>'
-        : '<section class="icards" aria-label="' + esc(S.dateWithWeek(day)) + ' 일정">' + items.map((it, i) => itemCard(t, it, i ? items[i - 1] : null)).join('') + '</section>')
-      : (undecided
-        ? '<div class="empty-day"><div class="ed-ico">📌</div><b>날짜를 아직 정하지 않은 곳이 없어요</b><span>가고 싶은 식당 · 카페 · 장소를<br>＋ 일정 추가에서 날짜를 📌 미정으로 골라 모아 두고, 나중에 날짜로 옮겨요.</span></div>'
-        : '<div class="empty-day"><div class="ed-ico">🗺️</div><b>이 날 일정이 아직 없어요</b><span>위의 ＋ 일정 추가로 하나씩 넣거나,<br>붙여 넣기로 한 번에 넣어 보세요.</span></div>');
-    const quick = '<div class="quickbar four">' +
-      '<button class="qbtn main" type="button" data-act="add-item">' + ICO('i-plus') + '일정 추가</button>' +
-      '<button class="qbtn alt" type="button" data-act="paste-schedule">' + ICO('i-clip') + '붙여 넣기</button>' +
-      '<button class="qbtn rec" type="button" data-act="recommend-open">' + ICO('i-spark') + '추천 일정</button>' +
-      '<button class="qbtn map" type="button" data-act="open-map" aria-label="일정 지도 열기">' + ICO('i-map') + '지도</button>' +
-      '</div>';
-    /* v1.2.0 — 종이 여행일지·그림 사진 첨부 (글 입력 + 사진 업로드) */
-    const diaryText = undecided ? '' : ((t.diaries && t.diaries[day]) || '');
-    const diaryCard = '<section class="adult-diary" aria-label="오늘의 여행일지">' +
+  function routeDayBlock(t, d, opts) {
+    const undecided = d === S.UNDECIDED;
+    const items = S.dayItems(t, d);
+    const idx = t.days.indexOf(d);
+    const label = undecided ? '' : ((t.dayLabels && t.dayLabels[d]) || '');
+    const title = undecided ? '📌 미정' : 'DAY ' + (idx + 1) + ' · ' + S.dateWithWeek(d) + (label ? ' ' + label : '');
+    const head = '<div class="v18-day-line"><b>' + esc(title) + '</b>' +
+      '<span class="v18-day-right">일정 ' + items.length + '곳' +
+        (opts && opts.menu === false ? '' : '<button class="v18-day-more" type="button" data-act="day-menu" data-day="' + d + '" aria-label="이 날 더보기 — 이름 · 날 바꾸기 · 시간순 정렬 · 추천 · 지도">⋯</button>') +
+      '</span></div>';
+    let list;
+    if (items.length) {
+      list = '<ol class="v18-timeline" aria-label="' + esc(undecided ? '📌 미정' : S.dateWithWeek(d)) + ' 일정">' +
+        items.map((it, i) => undecided ? tlUndecidedCard(t, it) : tlItemCard(t, it, i ? items[i - 1] : null)).join('') + '</ol>';
+    } else {
+      list = undecided
+        ? '<div class="empty-day"><div class="ed-ico">📌</div><b>날짜를 아직 정하지 않은 곳이 없어요</b><span>가고 싶은 곳을 ＋ 추가 → 일정 추가에서<br>날짜를 📌 미정으로 골라 모아 두세요.</span></div>'
+        : '<div class="empty-day"><div class="ed-ico">🗺️</div><b>이 날 일정이 아직 없어요</b><span>오른쪽 위 ＋ 추가로 하나씩 넣거나,<br>붙여넣기로 한 번에 넣어 보세요.</span></div>';
+    }
+    return head + list;
+  }
+
+  function routeDiaryCard(t, day) {
+    const diaryText = (t.diaries && t.diaries[day]) || '';
+    return '<section class="adult-diary" aria-label="오늘의 여행일지">' +
       '<svg class="diary-deco" viewBox="0 0 68 40" aria-hidden="true"><path d="M2 34 C 16 36 24 26 34 24 S 48 12 56 7" fill="none" stroke="rgba(29,77,84,.35)" stroke-width="1.4" stroke-dasharray="1 5" stroke-linecap="round"/><g transform="translate(52 2) rotate(-32) scale(.5)"><path d="M21 3.5L3.5 10.8l6 2.4 2.4 6L21 3.5z" fill="rgba(217,107,82,.75)"/></g></svg>' +
       '<div class="ad-head"><div class="ad-title">' + ICO('i-book') + '<b>여행일지</b><small>' + S.dateWithWeek(day) + ' · 자동 저장</small></div>' +
         '<div class="ad-tools">' +
@@ -263,8 +249,44 @@
       diaryPhotoStripHTML(t, day, 'adult') +
       '<div class="ad-foot"><span class="saved" id="adultDiarySaved">✓ 저장했어요</span><span class="ad-hint">종이에 쓴 일기·그림은 사진으로 남겨요</span></div>' +
       '</section>';
-    return '<div class="chips-row">' + chipsBar + quick + '</div>' +
-      '<div class="content route-page">' + (undecided ? '' : stayAreaHTML(t, day)) + (undecided ? '' : flightBarHTML(t)) + head + cards + (undecided ? '' : diaryCard) + '</div>';
+  }
+
+  function undecidedCount(t) { return S.dayItems(t, S.UNDECIDED).length; }
+
+  function tabRoute(t) {
+    const u = ui();
+    const allView = !!u.routeAll;
+    const day = u.day;
+    const undecided = !allView && day === S.UNDECIDED;
+    const undCount = undecidedCount(t);
+
+    /* 날짜 칩 한 줄: 전체 · 📌 미정 · 날짜들 + 통합 [+ 추가] 버튼 하나 */
+    const chips = '<button class="v18-dchip' + (allView ? ' on' : '') + '" type="button" data-act="pick-route-all" aria-pressed="' + allView + '">전체</button>' +
+      '<button class="v18-dchip pinchip' + (undecided ? ' on' : '') + '" type="button" data-act="pick-day" data-date="' + S.UNDECIDED + '" id="undecidedChip" aria-label="미정 · 날짜 미정 가고 싶은 곳">📌 미정' + (undCount ? ' <em>' + undCount + '</em>' : '') + '</button>' +
+      t.days.map((d) => '<button class="v18-dchip' + (!allView && d === day ? ' on' : '') + '" type="button" data-act="pick-day" data-date="' + d + '">' + S.shortDate(d) + '(' + S.weekdayOf(d) + ')</button>').join('');
+    const chipsRow = '<div class="v18-chips-row">' +
+      '<div class="v18-chips-scroll" role="tablist" aria-label="날짜">' + chips + '</div>' +
+      '<button class="v18-add-btn" type="button" data-act="route-add-chooser" aria-label="일정 · 숙소 · 항공 · 붙여넣기 추가">' + ICO('i-plus') + '추가</button>' +
+    '</div>';
+
+    /* 컴팩트 실제 지도 (Leaflet · travel-map.js mountCompact) */
+    const mapCard = '<div class="v18-map-card">' +
+      '<div class="v18-map" id="ftCompactMap" role="img" aria-label="' + esc(allView ? '전체' : (undecided ? '미정' : S.dateWithWeek(day))) + ' 경로 지도"></div>' +
+      '<span class="v18-map-credit" aria-hidden="true">© OpenStreetMap</span>' +
+      '<button class="v18-map-open" type="button" data-act="open-map" aria-label="일정 지도 크게 보기">🗺 전체 지도</button>' +
+    '</div>';
+
+    let body;
+    if (allView) {
+      const blocks = [];
+      t.days.forEach((d) => { if (S.dayItems(t, d).length) blocks.push(routeDayBlock(t, d, { menu: true })); });
+      if (undCount) blocks.push(routeDayBlock(t, S.UNDECIDED, { menu: false }));
+      body = blocks.length ? '<div class="v18-route-all">' + blocks.join('') + '</div>'
+        : '<div class="empty-day"><div class="ed-ico">🗺️</div><b>아직 일정이 없어요</b><span>＋ 추가 → 일정 추가로 첫 장소를 넣어 보세요.</span></div>';
+    } else {
+      body = routeDayBlock(t, day, { menu: true }) + (undecided ? '' : routeDiaryCard(t, day));
+    }
+    return chipsRow + mapCard + '<div class="v18-route-body">' + body + '</div>';
   }
 
   /* ========================================================== v1.2.0 종이 여행일지 사진 */
@@ -354,171 +376,118 @@
     FT.UI.toast('종이 일지 사진을 지웠어요');
   }
 
-  /* ========================================================== ② 경비 */
-  /* v1.6.0 — 결제 수단별 합계 타일 (현금 · 엄마 카드 · 아빠 카드 · 루카 용돈) */
-  function paySplitHTML(t, list, domestic) {
-    if (!list.length) return '';
-    const tiles = S.PAY_METHODS.map((m) => {
-      const mine = list.filter((e) => S.payKey(e.pay) === m.key);
-      const totals = S.totalsByCur(t, mine);
-      const txt = totals.length ? S.totalsText(totals) : '0';
-      const krw = (!domestic && FT.Rates && mine.length) ? listKrw(t, mine) : 0;
-      return '<div class="pays-tile ' + m.key + (mine.length ? '' : ' zero') + '">' +
-        '<span class="pt-l">' + m.ico + ' ' + esc(m.label) + ' <em>' + mine.length + '건</em></span>' +
-        '<b class="pt-v">' + esc(txt) + '</b>' +
-        (krw ? '<small class="pt-k">' + esc(FT.Rates.krwText(krw)) + '</small>' : '') + '</div>';
-    }).join('');
-    return '<div class="pays"><div class="pays-title">결제 수단별 합계 <i>현금 · 엄마 카드 · 아빠 카드 · 루카 용돈</i></div><div class="pays-grid">' + tiles + '</div></div>';
-  }
-  /* v1.6.0 — 💴 환전 현금 지갑: 환전 + 인출(수입) − 현금 지출 = 남은 현금 */
-  function walletBoxHTML(t) {
-    const wb = S.walletBalances(t);
-    const rows = wb.length ? wb.map((w) => {
-      if (w.added > 0) {
-        const krw = (w.cur !== 'KRW' && FT.Rates && FT.Rates.rateFor(w.cur) > 0) ? FT.Rates.krwText(Math.round(w.balance * FT.Rates.rateFor(w.cur))) : '';
-        return '<div class="wb-row' + (w.balance < 0 ? ' neg' : '') + '">' +
-          '<div class="wb-l"><span class="wb-cur">' + esc(S.curName(w.cur)) + '</span>' +
-            '<small>환전 ' + esc(S.money(w.cur, w.exchange)) + ' + 인출 ' + esc(S.money(w.cur, w.withdraw)) + ' − 현금 지출 ' + esc(S.money(w.cur, w.spent)) + '</small></div>' +
-          '<div class="wb-r"><small>남은 현금</small><b>' + esc(S.money(w.cur, w.balance)) + '</b>' + (krw ? '<small class="wb-k">' + esc(krw) + '</small>' : '') + '</div>' +
-        '</div>';
-      }
-      return '<div class="wb-row"><div class="wb-l"><span class="wb-cur">' + esc(S.curName(w.cur)) + '</span><small>환전·인출 기록이 없어요</small></div>' +
-        '<div class="wb-r"><small>현금 지출</small><b>' + esc(S.money(w.cur, w.spent)) + '</b></div></div>';
-    }).join('') : '<p class="wb-empty">💱 처음 환전한 금액을 넣어 두면 💵 현금 지출이 자동으로 차감돼요.</p>';
-    return '<div class="wallet-box" aria-label="환전 현금 지갑">' +
-      '<div class="wb-head"><b>💴 환전 현금 지갑</b><button class="wb-btn" type="button" data-act="open-wallet">＋ 환전 · 인출</button></div>' +
-      rows +
-      '<small class="wb-note">가족 경비 중 💵 현금으로 낸 것만 차감해요 · 중간 ATM 인출은 + 인출(수입)으로 더해져요</small>' +
-      '</div>';
+  /* ========================================================== ② 경비 (v1.8.0 단순·간편 + 여행 예산) */
+  function budgetOfTrip(t) { return Math.max(0, Math.round(Number(t && t.budget) || 0)); }
+
+  function expMetaLine(t, e, withDate) {
+    const pk = S.payKey(e.pay);
+    const isKid = S.expBudgetOf(e) === 'kid';
+    const bits = [];
+    if (withDate) bits.push(S.dateWithWeek(e.date));
+    bits.push(esc(e.cat));
+    if (isKid) bits.push('아이 용돈');
+    bits.push(esc(S.payLabel(pk)));
+    if (Number(e.qty) > 1 && e.unitPrice != null) bits.push('단가 ' + esc(S.money(e.cur, e.unitPrice)) + ' × ' + Number(e.qty) + '개');
+    if (e.memo) bits.push(esc(e.memo));
+    return bits.join(' · ');
   }
 
-  function expenseRowHTML(t, e, withDate) {
-    const domestic = t.kind === 'domestic';
+  function expRowV18(t, e, withDate) {
     const idx = Math.max(0, t.expenseCats.indexOf(e.cat));
     const isKid = S.expBudgetOf(e) === 'kid';
-    const lead = withDate ? S.dateWithWeek(e.date) : esc(e.cat);
-    const pk = S.payKey(e.pay);
-    /* v1.7.0-r1 — 쇼핑 구매 확정 경비: 단가 × 개수 표기 */
-    const qtyDetail = (Number(e.qty) > 1 && e.unitPrice != null) ? ' · 단가 ' + esc(S.money(e.cur, e.unitPrice)) + ' × ' + Number(e.qty) + '개' : '';
-    const meta = lead +
-      '<em class="gb ' + (isKid ? 'kid' : 'family') + '">' + (isKid ? '아이 용돈' : '가족 경비') + '</em>' +
-      '<em class="pay ' + pk + '">' + esc(S.payLabel(pk)) + '</em>' +
-      qtyDetail +
-      (e.memo ? ' · ' + esc(e.memo) : '');
-    const krwOfRow = expKrwOf(t, e);
-    return '<button class="erow" type="button" data-act="edit-expense" data-id="' + e.id + '">' +
-      '<span class="eico c' + ((idx % 4) + 1) + (isKid ? ' kid' : '') + '">' + expIconOf(e.cat, t) + '</span>' +
-      '<span class="etxt"><b>' + esc(e.name) + '</b><small>' + meta + '</small>' +
-      ((!domestic && e.rateMemo) ? '<em class="erate">' + esc(S.rateMemoText(e.rateMemo, e.cur)) + '</em>' : '') +
-      '</span>' +
-      '<span class="eamt"><b>' + esc(S.money(e.cur, e.amount)) + '</b>' +
-        (krwOfRow ? '<small class="ekrw">' + esc(FT.Rates.krwText(krwOfRow.krw)) + '</small>' : '') +
-      '</span></button>';
+    const krw = expKrwOf(t, e);
+    return '<button class="v18-erow" type="button" data-act="edit-expense" data-id="' + e.id + '">' +
+      '<span class="v18-erow-ico c' + ((idx % 4) + 1) + (isKid ? ' kid' : '') + '" aria-hidden="true">' + expIconOf(e.cat, t) + '</span>' +
+      '<span class="v18-erow-mid"><span class="v18-erow-name">' + esc(e.name) + '</span><span class="v18-erow-meta">' + expMetaLine(t, e, withDate) + '</span></span>' +
+      '<span class="v18-erow-amt"><b>' + esc(S.money(e.cur, e.amount)) + '</b>' + (krw ? '<span>' + esc(FT.Rates.krwText(krw.krw)) + '</span>' : '') + '</span>' +
+    '</button>';
   }
 
   function tabExpense(t) {
-    const domestic = t.kind === 'domestic';
-    const cat = ui().expCat;
-    const scope = (ui().expScope === 'family' || ui().expScope === 'kid') ? ui().expScope : 'all';
-    const view = ui().expView === 'cat' ? 'cat' : 'date';
-    const cats = t.expenseCats.map((c) => '<button class="cat' + (c === cat ? ' on' : '') + '" type="button" data-act="pick-expcat" data-cat="' + esc(c) + '">' + esc(c) + '</button>').join('');
-
-    /* v1.1.0 — 지출 구분(가족 경비 · 아이 용돈) */
-    const scopedList = scope === 'all' ? t.expenses : S.expensesByBudget(t, scope);
-    const totals = S.totalsByCur(t, scopedList);
-    const famList = S.expensesByBudget(t, 'family');
-    const kidList = S.expensesByBudget(t, 'kid');
-    const famTotals = S.totalsByCur(t, famList);
-    const kidTotals = S.totalsByCur(t, kidList);
-    const scopeSeg = '<div class="seg scope-seg" role="tablist" aria-label="지출 구분 필터">' +
-      [['all', '전체'], ['family', '가족 경비'], ['kid', '아이 용돈']].map((p) =>
-        '<button type="button" class="' + (scope === p[0] ? 'on' : '') + '" data-act="pick-expscope" data-v="' + p[0] + '" aria-pressed="' + (scope === p[0]) + '">' + p[1] + '</button>').join('') +
-      '</div>';
-    const splitBtn = (key, list, listTotals) => {
-      const label = S.expBudgetLabel(key);
-      const txt = listTotals.length ? S.totalsText(listTotals) : (domestic ? '₩ 0' : '0');
-      const krw = (!domestic && FT.Rates && list.length) ? listKrw(t, list) : 0;
-      return '<button class="split ' + key + (scope === key ? ' on' : '') + '" type="button" data-act="pick-expscope" data-v="' + key + '" aria-pressed="' + (scope === key) + '">' +
-        '<span>' + label + '</span><b>' + esc(txt) + '</b><small>' + list.length + '건</small>' +
-        (krw ? '<small class="skrw">' + esc(FT.Rates.krwText(krw)) + '</small>' : '') + '</button>';
-    };
-    let sumHTML = '<div class="sum-top"><b>이번 여행 쓴 돈</b><span>' + (domestic ? '원화로만 더해요' : '통화별로 따로 더해요') + '</span></div>' + scopeSeg;
-    if (!totals.length) {
-      sumHTML += '<p class="sum-empty">' + (scope === 'all' ? '아직 적은 경비가 없어요. 위의 ＋ 경비 추가로 첫 경비를 넣어 보세요.' : S.expBudgetLabel(scope) + '으로 적은 경비가 아직 없어요.') + '</p>';
-    } else if (domestic) {
-      const krw = totals[0];
-      sumHTML += '<div class="cur-row"><div class="cur domestic"><span class="sym">₩</span><span class="amt">' + S.fmtNum(krw.total) + '</span><span class="cnt">' + (scope === 'all' ? '전체' : S.expBudgetLabel(scope)) + ' · ' + krw.count + '건</span></div></div>';
+    const u = ui();
+    const view = u.expView === 'cat' ? 'cat' : 'date';
+    const all = t.expenses || [];
+    const totalKrw = listKrw(t, all);
+    const totals = S.totalsByCur(t, all);
+    const hasForeign = totals.some((x) => x.cur !== 'KRW');
+    let subTxt;
+    if (!totals.length) subTxt = '아직 적은 경비가 없어요';
+    else subTxt = totals.map((x) => esc(S.money(x.cur, x.total))).join(' + ') + (hasForeign ? ' 환산 포함' : '');
+    const budget = budgetOfTrip(t);
+    const famKrw = listKrw(t, S.expensesByBudget(t, 'family'));
+    const kidKrw = listKrw(t, S.expensesByBudget(t, 'kid'));
+    let budgetHTML, barHTML = '', pctTxt = '';
+    if (budget > 0) {
+      const remain = budget - totalKrw;
+      const pct = Math.round(totalKrw / budget * 100);
+      const w = Math.min(100, Math.max(0, pct));
+      budgetHTML = '<button class="v18-sum-r" type="button" data-act="edit-budget" aria-label="예산 고치기">' +
+        '<div class="v18-sum-label">남은 예산</div>' +
+        '<div class="v18-sum-left' + (remain < 0 ? ' neg' : '') + '">' + esc((remain < 0 ? '-' : '') + '₩' + S.fmtNum(Math.abs(remain))) + '</div>' +
+        '<div class="v18-sum-budget">예산 ' + esc('₩' + S.fmtNum(budget)) + '</div></button>';
+      barHTML = '<div class="v18-sum-bar' + (pct > 100 ? ' over' : '') + '"><i style="width:' + w + '%"></i></div>';
+      pctTxt = pct + '% 사용';
     } else {
-      const cols = totals.map((x) => {
-        const own = scopedList.filter((e) => expenseCur(t, e) === x.cur);
-        const krw = (x.cur !== 'KRW' && FT.Rates) ? listKrw(t, own) : 0;
-        return '<div class="cur"><span class="sym">' + esc(S.curSym(x.cur)) + '</span><span class="amt">' + S.fmtNum(x.total) + '</span><span class="cnt">' + esc(S.curName(x.cur)) + ' ' + x.count + '건</span>' +
-          (krw ? '<small class="cur-krw">' + esc(FT.Rates.krwText(krw)) + '</small>' : '') + '</div>';
-      }).join('');
-      sumHTML += '<div class="cur-row">' + cols + '</div>';
+      budgetHTML = '<button class="v18-sum-r unset" type="button" data-act="edit-budget" aria-label="예산 설정">' +
+        '<div class="v18-sum-label">남은 예산</div>' +
+        '<div class="v18-budget-set">예산 설정 ＋</div>' +
+        '<div class="v18-sum-budget">탭해서 정해 보세요</div></button>';
     }
-    sumHTML += '<div class="sum-split">' + splitBtn('family', famList, famTotals) + splitBtn('kid', kidList, kidTotals) + '</div>';
-    /* v1.6.0 — 결제 수단별 합계 (현금 · 엄마 카드 · 아빠 카드 · 루카 용돈) + 환전 현금 지갑 */
-    sumHTML += paySplitHTML(t, scopedList, domestic);
-    sumHTML += walletBoxHTML(t);
-    /* v1.2.0 — 가계부 시트 연결 상태 (연결했을 때만 보여요) */
+    const sumCard = '<section class="v18-sum-card" aria-label="경비 요약">' +
+      '<div class="v18-sum-row">' +
+        '<div class="v18-sum-l"><div class="v18-sum-label">총 지출</div>' +
+          '<div class="v18-sum-total">' + esc('₩' + S.fmtNum(totalKrw)) + '</div>' +
+          '<div class="v18-sum-sub">' + subTxt + '</div></div>' +
+        budgetHTML +
+      '</div>' + barHTML +
+      '<div class="v18-sum-foot"><span>가족 경비 <b>' + esc('₩' + S.fmtNum(famKrw)) + '</b> · 아이 용돈 <b>' + esc('₩' + S.fmtNum(kidKrw)) + '</b></span>' +
+        (pctTxt ? '<span>' + pctTxt + '</span>' : '<span></span>') + '</div>' +
+    '</section>';
+
+    const actions = '<button class="v18-primary" type="button" data-act="add-expense-chooser">' + ICO('i-plus') + '지출 기록</button>' +
+      '<div class="v18-aux-row">' +
+        '<button class="v18-aux-chip" type="button" data-act="open-calc">🧮 환율 계산기</button>' +
+        '<button class="v18-aux-chip" type="button" data-act="open-wallet">👛 환전 지갑</button>' +
+        '<button class="v18-aux-chip" type="button" data-act="open-summary">🧾 정산 요약</button>' +
+      '</div>';
+
     const sheetOn = FT.Sheet && FT.Sheet.isConfigured && FT.Sheet.isConfigured() && !S.isDemo();
-    if (sheetOn) {
-      sumHTML += '<div class="sheet-line"><i></i>📊 가계부 시트 「' + esc(FT.Sheet.tabNameOf(t)) + '」와 자동으로 맞추는 중</div>';
-    }
+    const sheetLine = sheetOn ? '<div class="sheet-line v18-sheet-line"><i></i>📊 가계부 시트 「' + esc(FT.Sheet.tabNameOf(t)) + '」와 자동으로 맞추는 중</div>' : '';
 
-    /* v1.3.0 — 경비 보기: 분류별 | 날짜별 */
-    const viewSeg = '<div class="view-seg" role="tablist" aria-label="경비 보기 방식">' +
-      '<button type="button" class="' + (view === 'cat' ? 'on' : '') + '" data-act="exp-view" data-v="cat" aria-pressed="' + (view === 'cat') + '">🏷 분류별</button>' +
-      '<button type="button" class="' + (view === 'date' ? 'on' : '') + '" data-act="exp-view" data-v="date" aria-pressed="' + (view === 'date') + '">📅 날짜별</button></div>';
-    const cntLabel = (scope === 'all' ? '모두 ' : esc(S.expBudgetLabel(scope)) + ' ') + scopedList.length + '건';
-    const exHead = '<div class="ex-head"><div class="eh-l"><h2>경비 내역</h2><span class="eh-cnt">' + cntLabel + '</span></div>' + viewSeg + '</div>';
+    const viewSeg = '<div class="v18-seg-sm" role="tablist" aria-label="지출 내역 보기">' +
+      '<button type="button" role="tab" aria-selected="' + (view === 'date') + '" class="' + (view === 'date' ? 'on' : '') + '" data-act="exp-view" data-v="date">날짜별</button>' +
+      '<button type="button" role="tab" aria-selected="' + (view === 'cat') + '" class="' + (view === 'cat' ? 'on' : '') + '" data-act="exp-view" data-v="cat">분류별</button></div>';
+    const listHead = '<div class="v18-list-head"><div class="v18-list-title"><b>지출 내역</b><span>' + all.length + '건</span></div>' + viewSeg + '</div>';
 
-    let mainHTML;
+    let listBody;
     if (view === 'date') {
-      const byDate = S.totalsByDate(t, scopedList);
-      const allDates = byDate.map((g) => g.date);
-      const wantDate = ui().expDate || 'all';
-      const activeDate = (wantDate !== 'all' && allDates.indexOf(wantDate) >= 0) ? wantDate : 'all';
-      const dchips = '<div class="dchips" role="tablist" aria-label="날짜별 경비">' +
-        '<button type="button" class="dch2' + (activeDate === 'all' ? ' on' : '') + '" data-act="exp-date" data-v="all" aria-pressed="' + (activeDate === 'all') + '">전체</button>' +
-        allDates.map((d) => '<button type="button" class="dch2' + (activeDate === d ? ' on' : '') + '" data-act="exp-date" data-v="' + d + '" aria-pressed="' + (activeDate === d) + '"><b>' + S.shortDate(d) + '</b> ' + S.weekdayOf(d) + '</button>').join('') +
-        '</div>';
-      let groupsHTML;
+      const byDate = S.totalsByDate(t, all);
       if (!byDate.length) {
-        groupsHTML = '<div class="empty-line">' + (scope === 'all' ? '아직 적은 경비가 없어요. 위의 ＋ 경비 추가로 첫 경비를 넣어 보세요.' : esc(S.expBudgetLabel(scope)) + '으로 적은 경비가 아직 없어요.') + '</div>';
+        listBody = '<div class="v18-empty-line">아직 적은 경비가 없어요.<br>위의 ＋ 지출 기록으로 첫 경비를 넣어 보세요.</div>';
       } else {
-        const groups = byDate.filter((g) => activeDate === 'all' || g.date === activeDate);
-        groupsHTML = '<div class="dg-wrap">' + groups.map((g) => {
-          const sums = g.totals.map((x) => '<i>' + esc(S.curSym(x.cur)) + '</i>' + S.fmtNum(x.total)).join(' · ');
-          const rows = g.list.map((e) => '<li class="dg-row">' + expenseRowHTML(t, e, false) + '</li>').join('');
-          return '<section class="dgroup" aria-label="' + esc(S.dateWithWeek(g.date)) + ' 경비">' +
-            '<div class="dg-head"><span class="dg-date">' + S.shortDate(g.date) + ' <i>(' + S.weekdayOf(g.date) + ')</i></span><span class="dg-cnt">' + g.list.length + '건</span><span class="dg-sum">' + sums + '</span></div>' +
-            '<ul>' + rows + '</ul></section>';
+        listBody = '<div class="v18-exp-groups">' + byDate.map((g) => {
+          const k = listKrw(t, g.list);
+          return '<section class="v18-egroup" aria-label="' + esc(S.dateWithWeek(g.date)) + ' 경비">' +
+            '<div class="v18-eg-head"><b>' + S.shortDate(g.date) + ' (' + S.weekdayOf(g.date) + ')<em>' + g.list.length + '건</em></b><span>' + esc('₩' + S.fmtNum(k)) + '</span></div>' +
+            '<div class="v18-eg-card">' + g.list.map((e) => expRowV18(t, e, false)).join('') + '</div></section>';
         }).join('') + '</div>';
       }
-      mainHTML = exHead + dchips + groupsHTML;
     } else {
-      const mine = t.expenses.filter((e) => e.cat === cat && (scope === 'all' || S.expBudgetOf(e) === scope));
-      const catTotals = S.catTotals(t, cat, mine);
-      const rows = mine.map((e) => '<li>' + expenseRowHTML(t, e, true) + '</li>').join('');
-      const emptyMsg = scope === 'all' ? esc(cat) + ' 내역이 아직 없어요' : esc(S.expBudgetLabel(scope)) + '으로 쓴 ' + esc(cat) + ' 내역이 아직 없어요';
-      const listHTML = mine.length ? '<ul class="elist">' + rows + '</ul>' : '<div class="empty-line">' + emptyMsg + '</div>';
-      const scopeTag = scope === 'all' ? '' : ' <em class="stag ' + scope + '">' + esc(S.expBudgetLabel(scope)) + '</em>';
-      mainHTML = exHead + '<div class="sec-head"><h2>' + esc(cat) + ' 내역' + scopeTag + '</h2><span>' + mine.length + '건 · <b>' + esc(mine.length ? S.totalsText(catTotals) : '0') + '</b></span></div>' + listHTML;
+      const cat = u.expCat;
+      const catsRow = '<div class="v18-cats" role="tablist" aria-label="경비 분류">' +
+        t.expenseCats.map((c) => '<button class="v18-cat' + (c === cat ? ' on' : '') + '" type="button" data-act="pick-expcat" data-cat="' + esc(c) + '">' + esc(c) + '</button>').join('') +
+        '<button class="v18-cat add" type="button" data-act="manage-cats" data-kind="expense" aria-label="분류 편집">＋</button></div>';
+      const mine = all.filter((e) => e.cat === cat);
+      const catKrw = listKrw(t, mine);
+      const catTotals = S.totalsByCur(t, mine);
+      const head = '<div class="v18-eg-head v18-cat-head"><b>' + esc(cat) + '<em>' + mine.length + '건</em></b><span>' + esc(mine.length ? '₩' + S.fmtNum(catKrw) + (catTotals.some((x) => x.cur !== 'KRW') ? ' · ' + S.totalsText(catTotals) : '') : '₩0') + '</span></div>';
+      const rows = mine.length
+        ? '<div class="v18-eg-card">' + mine.map((e) => expRowV18(t, e, true)).join('') + '</div>'
+        : '<div class="v18-empty-line">' + esc(cat) + ' 내역이 아직 없어요.</div>';
+      listBody = catsRow + '<section class="v18-egroup">' + head + rows + '</section>';
     }
 
-    return (view === 'cat' ? '<div class="cats" role="tablist" aria-label="경비 분류">' + cats + '<button class="cat add" type="button" data-act="manage-cats" data-kind="expense" aria-label="분류 편집">＋</button></div>' : '') +
-      '<div class="quickbar four exp-quick">' +
-        '<button class="qbtn main" type="button" data-act="add-expense">' + ICO('i-plus') + '경비 추가</button>' +
-        '<button class="qbtn alt" type="button" data-act="receipt-capture">' + ICO('i-cam') + '영수증 인식</button>' +
-        '<button class="qbtn alt calc" type="button" data-act="open-calc">🧮 환율 계산기</button>' +
-        '<button class="qbtn alt summ" type="button" data-act="open-summary">🧾 정산 요약</button>' +
-      '</div>' +
-      '<div class="exp-page">' +
-        '<section class="summary" aria-label="경비 합계">' + sumHTML + '</section>' +
-        '<div class="exp-main">' + mainHTML + '</div>' +
-      '</div>';
+    return '<div class="v18-expense">' + sumCard + actions + sheetLine + listHead + listBody + '</div>';
   }
 
   /* ========================================================== ③ 짐목록 */
@@ -552,58 +521,59 @@
       '</div>';
   }
 
-  /* ========================================================== ④ 쇼핑리스트
-     v1.7.0 — 하위 전환 4개(📝 내 리스트 · 🗾 추천템 도감 · 📸 AI 제품 인식 · 📍 근처 매장)
-     나머지 세 화면은 js/shop.js 가 그리고, 여기는 기존 내 쇼핑 리스트를 그대로 이어 간다. */
+  /* ========================================================== ④ 쇼핑리스트 (v1.8.0 단순 2줄 카드 · 추천템 도감 없음) */
   function tabShopping(t) {
-    const sub = ui().shopSub || 'list';
-    const nav = FT.Shop ? FT.Shop.subnavHTML() : '';
-    if (sub !== 'list' && FT.Shop) {
-      if (sub === 'catalog') return nav + FT.Shop.catalogHTML(t);
-      if (sub === 'ai') return nav + FT.Shop.aiHTML(t);
-      if (sub === 'near') return nav + FT.Shop.nearHTML(t);
-    }
-    return nav + shopListHTML(t);
+    return shopListHTML(t);
   }
-  /* v1.7.0-r2 — 위시리스트(아직 안 산 것) · 구매완료(산 것) 카드 */
   function shopCardHTML(t, s, view) {
     const src = capSrc(s);
-    const hasCap = !!src;
     const isDone = view === 'done';
-    const paidBadge = s.bought
-      ? (s.paidPrice != null
-          ? '<span class="ppaid">✓ 실제 ' + esc(S.money(s.paidCur || s.cur, s.paidPrice)) + (Number(s.paidQty) > 1 ? ' (' + Number(s.paidQty) + '개)' : '') + ' · ' + esc(S.payLabel(s.pay)) + '</span>'
-          : '<span class="ppaid plain">✓ 구매완료</span>')
+    const ja = s.nameOrig || '';
+    const sub = ja || [s.store, s.memo].filter(Boolean).join(' · ');
+    const price = s.price != null ? S.money(s.cur, s.price) : '';
+    let paidLine = '';
+    if (isDone) {
+      if (s.paidPrice != null) {
+        const payLabel = S.payLabel(s.pay);
+        const pc = s.paidCur || s.cur;
+        const unitTxt = (Number(s.paidQty) > 1 && s.paidUnit != null)
+          ? '단가 ' + esc(S.money(pc, s.paidUnit)) + ' × ' + Number(s.paidQty) + '개 = ' + esc(S.money(pc, s.paidPrice))
+          : esc(S.money(pc, s.paidPrice));
+        paidLine = '<div class="v18-scard-paid"><span class="ppaid">✓ 실제 ' + unitTxt + ' · ' + esc(payLabel) + '</span></div>';
+      } else {
+        paidLine = '<div class="v18-scard-paid"><span class="ppaid plain">✓ 구매완료</span></div>';
+      }
+    }
+    const photoBtn = src
+      ? '<button class="v18-scard-ph" type="button" data-act="view-capture" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 캡처 크게 보기"><img src="' + esc(src) + '" alt="' + esc(s.nameKo) + ' 사진"></button>'
       : '';
-    return '<article class="pcard' + (isDone ? ' done' : '') + '">' +
-      '<div class="pmain">' +
-        '<div class="shot-frame">' +
-          '<button class="shot" type="button" data-act="' + (hasCap ? 'view-capture" data-id="' + s.id : 'edit-shop" data-id="' + s.id) + '" aria-label="캡쳐 보기">' +
-            (hasCap ? '<img src="' + esc(src) + '" alt="보관한 캡쳐">' : '<span class="noimg">🛍️</span>') +
-          '</button>' +
-          '<span class="keep' + (hasCap ? '' : ' none') + '">' + (hasCap ? '📷 보관' : '캡쳐 없음') + '</span>' +
-        '</div>' +
-        '<div class="pinfo">' +
-          (!(t.kind === 'domestic') && s.nameOrig ? '<div class="jp" lang="ja">' + esc(s.nameOrig) + '</div>' : '') +
-          '<button class="pname" type="button" data-act="edit-shop" data-id="' + s.id + '">' + esc(s.nameKo) + '</button>' +
-          '<div class="pmeta">' +
-            (isDone && paidBadge ? paidBadge : '') +
-            (s.price != null ? '<span class="price">' + esc(S.money(s.cur, s.price)) + '</span>' : '') +
-            '<span class="ptag">' + esc(s.store) + '</span>' +
-            (!isDone && paidBadge ? paidBadge : '') +
-            (s.memo ? '<span class="pmemo">' + esc(s.memo) + '</span>' : '') +
-          '</div>' +
-        '</div>' +
-        (isDone
-          ? '<button class="undo" type="button" data-act="toggle-bought" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 위시리스트로 되돌리기"><span aria-hidden="true">↩️</span>되돌리기</button>'
-          : '<button class="buy" type="button" data-act="toggle-bought" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 구매 완료 처리"><span class="box">✓</span>샀어요</button>') +
-      '</div>' +
-      (isDone ? '' :
-        '<div class="votes">' +
-          '<button class="vote like' + (s.vote === 'like' ? ' on' : '') + '" type="button" data-act="vote-shop" data-id="' + s.id + '" data-v="like">👍 좋아요</button>' +
-          '<button class="vote dis' + (s.vote === 'dislike' ? ' on' : '') + '" type="button" data-act="vote-shop" data-id="' + s.id + '" data-v="dislike">👎 싫어요</button>' +
-        '</div>') +
+    const right = isDone
+      ? '<button class="v18-undo" type="button" data-act="toggle-bought" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 위시리스트로 되돌리기"><span aria-hidden="true">↩️</span><span>되돌리기</span></button>'
+      : '<button class="v18-buy" type="button" data-act="toggle-bought" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 샀어요"><span class="v18-buy-box" aria-hidden="true">' + ICO('i-check') + '</span><span>샀어요</span></button>';
+    return '<article class="v18-scard' + (isDone ? ' done' : '') + (src ? '' : ' nophoto') + '" data-act="edit-shop" data-id="' + s.id + '">' +
+      photoBtn +
+      '<div class="v18-scard-mid">' +
+        '<div class="v18-scard-l1"><div class="v18-scard-name">' + esc(s.nameKo) + '</div>' + (price ? '<div class="v18-scard-price">' + esc(price) + '</div>' : '') + '</div>' +
+        (sub ? '<div class="v18-scard-ja"' + (ja ? ' lang="ja"' : '') + '>' + esc(sub) + '</div>' : '') +
+        paidLine +
+      '</div>' + right +
     '</article>';
+  }
+
+  function wishFooterHTML(t) {
+    const wish = (t.shopping || []).filter((s) => !s.bought);
+    const cur = defaultCur(t);
+    let sum = 0;
+    wish.forEach((s) => {
+      if (s.price == null || s.price === '') return;
+      const n = Number(s.price);
+      if (Number.isFinite(n) && (s.cur || cur) === cur) sum += n;
+    });
+    let sumHTML = '예상 합계 <b>' + esc(S.money(cur, sum)) + '</b>';
+    if (cur !== 'KRW' && FT.Rates && FT.Rates.rateFor(cur) > 0) {
+      sumHTML += ' · 약 ' + esc('₩' + S.fmtNum(Math.round(sum * FT.Rates.rateFor(cur))));
+    }
+    return '<div class="v18-shop-foot"><span>위시리스트 <b>' + wish.length + '개</b></span><span>' + sumHTML + '</span></div>';
   }
 
   function shopListHTML(t) {
@@ -617,34 +587,33 @@
     const viewList = all.filter((s) => view === 'done' ? !!s.bought : !s.bought);
     const countBy = {};
     viewList.forEach((s) => { countBy[s.store] = (countBy[s.store] || 0) + 1; });
-    const seg = '<div class="seg sm shop-viewseg" role="tablist" aria-label="위시리스트와 구매완료">' +
-      '<button type="button" role="tab" aria-selected="' + (view === 'wish' ? 'true' : 'false') + '" class="' + (view === 'wish' ? 'on' : '') + '" data-act="shop-view" data-v="wish">위시리스트 (' + wishN + ')</button>' +
-      '<button type="button" role="tab" aria-selected="' + (view === 'done' ? 'true' : 'false') + '" class="' + (view === 'done' ? 'on' : '') + '" data-act="shop-view" data-v="done">구매완료 (' + doneN + ')</button>' +
+
+    const seg = '<div class="v18-seg" role="tablist" aria-label="위시리스트와 구매완료">' +
+      '<button type="button" role="tab" aria-selected="' + (view === 'wish') + '" class="' + (view === 'wish' ? 'on' : '') + '" data-act="shop-view" data-v="wish">위시리스트 (' + wishN + ')</button>' +
+      '<button type="button" role="tab" aria-selected="' + (view === 'done') + '" class="' + (view === 'done' ? 'on' : '') + '" data-act="shop-view" data-v="done">구매완료 (' + doneN + ')</button>' +
     '</div>';
+    const tools = '<div class="v18-tool-chips">' +
+      '<button class="v18-tool-chip" type="button" data-act="shop-tool" data-tool="ai" aria-label="AI 제품 사진 인식">📸 AI</button>' +
+      '<button class="v18-tool-chip" type="button" data-act="shop-tool" data-tool="near" aria-label="숙소 근처 매장">📍 매장</button>' +
+    '</div>';
+
     const storeChip = (name, active, n) =>
-      '<button class="store' + (active ? ' on' : '') + '" type="button" data-act="pick-store" data-cat="' + esc(name) + '">' + esc(name) + '<i class="stn">' + n + '</i></button>';
-    const chips = '<button class="store st-all' + (allMode ? ' on' : '') + '" type="button" data-act="pick-store" data-cat="__all">전체<i class="stn">' + viewList.length + '</i></button>' +
+      '<button class="v18-schip' + (active ? ' on' : '') + '" type="button" data-act="pick-store" data-cat="' + esc(name) + '">' + esc(name) + '<em>' + n + '</em></button>';
+    const chips = '<button class="v18-schip st-all' + (allMode ? ' on' : '') + '" type="button" data-act="pick-store" data-cat="__all">전체<em>' + viewList.length + '</em></button>' +
       t.stores.map((s) => storeChip(s, !allMode && s === store, countBy[s] || 0)).join('') +
-      '<button class="store add" type="button" data-act="manage-cats" data-kind="store" aria-label="구매처 편집">＋</button>';
+      '<button class="v18-schip plus" type="button" data-act="manage-cats" data-kind="store" aria-label="구매처 편집">＋</button>';
     const mine = viewList.filter((s) => allMode || s.store === store);
-    const scopeAll = all.filter((s) => allMode || s.store === store);
-    const scBought = scopeAll.filter((s) => s.bought).length;
-    const scopeLabel = allMode ? '전체' : store;
-    const headTitle = view === 'done' ? scopeLabel + ' 구매완료' : scopeLabel + ' 살 것';
     const cards = mine.map((s) => shopCardHTML(t, s, view)).join('');
     const emptyMsg = view === 'done'
       ? (allMode ? '아직 구매완료한 상품이 없어요.<br>위시리스트에서 <b>샀어요</b>를 누르면 여기 모여요.' : esc(store) + '에서 구매완료한 상품이 아직 없어요.')
-      : (allMode ? '아직 위시리스트가 비어 있어요.<br>＋ 위시리스트로 직접 입력하거나 사진(캡처)을 올려 담아 보세요.' : esc(store) + '에서 살 것이 아직 없어요. ＋ 위시리스트 · 🗾 추천템 도감에서 골라 담아 보세요.');
-    return seg +
-      '<div class="stores" role="tablist" aria-label="구매처">' + chips + '</div>' +
-      '<div class="quickbar one">' +
-        '<button class="qbtn main" type="button" data-act="wish-add" aria-label="＋ 위시리스트">' + ICO('i-plus') + '위시리스트</button>' +
-      '</div>' +
-      '<div class="shop-page"><div class="shop-head"><h2>' + esc(headTitle) + '</h2>' +
-        '<div class="shop-right">' +
-          (!allMode ? '<a class="shop-map" href="' + esc(S.mapsSearchLink(store)) + '" target="_blank" rel="noopener">📍 근처 ' + esc(store) + '</a>' : '') +
-          '<span class="shop-cnt"><b>' + scBought + '</b> / ' + scopeAll.length + ' 샀어요</span></div></div>' +
-        (mine.length ? '<section class="plist" aria-label="' + (view === 'done' ? '구매완료 상품' : '쇼핑 상품') + '">' + cards + '</section>' : '<div class="empty-line">' + emptyMsg + '</div>') + '</div>';
+      : (allMode ? '아직 위시리스트가 비어 있어요.<br>＋ 위시리스트로 직접 입력하거나 사진(캡처)을 올려 담아 보세요.' : esc(store) + '에서 살 것이 아직 없어요.');
+    const listHTML = mine.length
+      ? '<div class="v18-shop-list">' + cards + '</div>'
+      : '<div class="v18-empty-line">' + emptyMsg + '</div>';
+    return '<div class="v18-shop-top">' + seg + tools + '</div>' +
+      '<div class="v18-store-row"><div class="v18-store-chips">' + chips + '</div>' +
+        '<button class="v18-wish-btn" type="button" data-act="wish-add" aria-label="＋ 위시리스트">' + ICO('i-plus') + '위시리스트</button></div>' +
+      listHTML + wishFooterHTML(t);
   }
 
   /* v1.7.0-r2 — ＋ 위시리스트: 직접 입력 / 사진(캡처) 올리기 선택 */
@@ -673,6 +642,147 @@
     sh.body.querySelector('#wishCancel').addEventListener('click', () => sh.close());
     sh.body.querySelector('#wishDirect').addEventListener('click', () => { sh.close(); openShopForm(null); });
     sh.body.querySelector('#wishPhoto').addEventListener('click', () => { sh.close(); shoppingCapture(); });
+  }
+
+  /* v1.8.0 — 경로 탭 [＋ 추가] 통합: 일정 추가 / 숙소 추가 / 항공·교통 추가 / 붙여넣기 */
+  function openRouteAddChooser() {
+    const t = trip();
+    if (!t) return;
+    const opt = (a, ico, title, sub) => '<button class="v18-menu-opt" type="button" data-a="' + a + '">' +
+      '<span class="v18-menu-ic" aria-hidden="true">' + ico + '</span>' +
+      '<span class="v18-menu-tx"><b>' + title + '</b><small>' + sub + '</small></span>' +
+      '<span class="v18-menu-go" aria-hidden="true">›</span></button>';
+    const sh = FT.UI.openSheet({
+      kicker: '＋ 추가',
+      title: '무엇을 추가할까요?',
+      body: '<div class="v18-menu">' +
+        opt('item', '📅', '일정 추가', '가고 싶은 곳 · 식당 · 카페') +
+        opt('stay', '🏨', '숙소 추가', '기간별 숙소를 묶어서 관리해요') +
+        opt('flight', '✈️', '항공 · 교통 추가', '비행기 · 기차 · 버스 편') +
+        opt('paste', '📋', '붙여넣기', '여러 줄 일정 글을 한 번에') +
+        '</div><div class="sheet-foot"><button class="btn ghost" type="button" id="racClose">닫기</button></div>'
+    });
+    sh.body.addEventListener('click', (e) => {
+      if (e.target.closest('#racClose')) { sh.close(); return; }
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      const a = b.getAttribute('data-a');
+      sh.close();
+      if (a === 'item') openItemForm(null);
+      else if (a === 'stay') openStayForm(null);
+      else if (a === 'flight') openFlightForm(null);
+      else if (a === 'paste') openPasteSheet();
+    });
+  }
+
+  /* v1.8.0 — DAY 헤더 ⋯: 이름 · 날 바꾸기 · 시간순 정렬 · 추천 일정 · 일정 지도 */
+  function openDayMenu(day) {
+    const t = trip();
+    if (!t || !day) return;
+    const isUnd = day === S.UNDECIDED;
+    const label = (t.dayLabels && t.dayLabels[day]) || '';
+    const opt = (m, ico, title, sub) => '<button class="v18-menu-opt" type="button" data-m="' + m + '">' +
+      '<span class="v18-menu-ic" aria-hidden="true">' + ico + '</span>' +
+      '<span class="v18-menu-tx"><b>' + title + '</b><small>' + sub + '</small></span>' +
+      '<span class="v18-menu-go" aria-hidden="true">›</span></button>';
+    let body = '<div class="v18-menu">';
+    if (!isUnd) {
+      body += opt('label', '🏷️', '이 날 이름 붙이기', esc(label || '예: 🏰 디즈니랜드'));
+      body += opt('swap', '⇄', '날 바꾸기', '다른 날과 일정 · 일기를 통째로 맞바꿔요');
+      body += opt('sort', '⏰', '시간순 정렬', '이 날 일정을 시각 순서로 다시 정리');
+      body += opt('rec', '✨', '추천 일정', 'Gemini로 이 날에 어울리는 곳 찾기');
+    }
+    body += opt('map', '🗺️', '일정 지도 크게 보기', '핀 · 동선 · 위치 수정') +
+      '</div><div class="sheet-foot"><button class="btn ghost" type="button" id="dmClose">닫기</button></div>';
+    const sh = FT.UI.openSheet({
+      kicker: isUnd ? '📌 미정' : '📅 ' + S.dateWithWeek(day),
+      title: '이 날 더보기',
+      body: body
+    });
+    sh.body.addEventListener('click', (e) => {
+      if (e.target.closest('#dmClose')) { sh.close(); return; }
+      const b = e.target.closest('[data-m]');
+      if (!b) return;
+      const m = b.getAttribute('data-m');
+      sh.close();
+      if (m === 'label') { if (FT.Actions['edit-day-label']) FT.Actions['edit-day-label'](); }
+      else if (m === 'swap') openSwapSheet();
+      else if (m === 'sort') { if (FT.Actions['sort-day-time']) FT.Actions['sort-day-time'](); }
+      else if (m === 'rec') openRecommendSheet();
+      else if (m === 'map') { if (FT.TravelMap) FT.TravelMap.open({ mode: 'adult', day: day }); }
+    });
+  }
+
+  /* v1.8.0 — 경비 탭 ＋ 지출 기록: 직접 입력 / 영수증 인식 */
+  function openExpenseChooser() {
+    const sh = FT.UI.openSheet({
+      kicker: '💰 경비',
+      title: '어떻게 기록할까요?',
+      body: '<div class="v18-menu">' +
+        '<button class="v18-menu-opt" type="button" data-a="direct"><span class="v18-menu-ic" aria-hidden="true">✏️</span><span class="v18-menu-tx"><b>직접 입력하기</b><small>무엇에 얼마를 썼는지 적어요</small></span><span class="v18-menu-go" aria-hidden="true">›</span></button>' +
+        '<button class="v18-menu-opt" type="button" data-a="receipt"><span class="v18-menu-ic" aria-hidden="true">📷</span><span class="v18-menu-tx"><b>영수증 인식</b><small>영수증 사진을 찍으면 AI가 읽어요</small></span><span class="v18-menu-go" aria-hidden="true">›</span></button>' +
+        '</div><div class="sheet-foot"><button class="btn ghost" type="button" id="ecClose">닫기</button></div>'
+    });
+    sh.body.addEventListener('click', (e) => {
+      if (e.target.closest('#ecClose')) { sh.close(); return; }
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      const a = b.getAttribute('data-a');
+      sh.close();
+      if (a === 'direct') openExpenseForm(null);
+      else if (a === 'receipt') receiptCapture();
+    });
+  }
+
+  /* v1.8.0 — 💰 여행 예산(원화) 설정 · 지우기 */
+  function openBudgetForm() {
+    const t = trip();
+    if (!t) return;
+    const cur = budgetOfTrip(t);
+    const spent = listKrw(t, t.expenses || []);
+    const sh = FT.UI.openSheet({
+      kicker: '💰 여행 예산',
+      title: '얼마까지 쓸까요?',
+      body: '<p class="v18-modal-lead">원화(₩)로 정해 두면 바깥 통화 지출도 환산해서 <b>남은 예산</b>을 자동으로 보여 줘요.</p>' +
+        '<label class="field"><span>여행 예산 (원화)</span><input class="input" id="bgAmount" inputmode="numeric" autocomplete="off" placeholder="예: 1500000" value="' + (cur > 0 ? cur : '') + '"></label>' +
+        '<div class="v18-budget-preview" id="bgPreview"></div>' +
+        '<div class="sheet-foot split">' +
+          (cur > 0 ? '<button class="btn danger" type="button" id="bgClear">예산 지우기</button>' : '<button class="btn ghost" type="button" id="bgCancel">닫기</button>') +
+          '<button class="btn primary" type="button" id="bgSave">저장</button>' +
+        '</div>'
+    });
+    const $ = (q) => sh.body.querySelector(q);
+    function parseBudget(v) {
+      const raw = String(v || '').replace(/[,\s₩원]/g, '');
+      const n = Number(raw);
+      return (raw !== '' && Number.isFinite(n) && n >= 0) ? Math.round(n) : null;
+    }
+    function preview() {
+      const box = $('#bgPreview');
+      const n = parseBudget($('#bgAmount').value);
+      if (!box) return;
+      if (n == null || n <= 0) { box.innerHTML = '<span>비워 두면 예산 미설정으로 둬요.</span>'; return; }
+      const remain = n - spent;
+      const pct = Math.round(spent / n * 100);
+      box.innerHTML = '<span>지금까지 <b>' + esc('₩' + S.fmtNum(spent)) + '</b> (' + pct + '% 사용)</span>' +
+        '<span class="' + (remain < 0 ? 'neg' : '') + '">남은 예산 <b>' + esc((remain < 0 ? '-' : '') + '₩' + S.fmtNum(Math.abs(remain))) + '</b></span>';
+    }
+    $('#bgAmount').addEventListener('input', preview);
+    preview();
+    if ($('#bgCancel')) $('#bgCancel').addEventListener('click', () => sh.close());
+    if ($('#bgClear')) $('#bgClear').addEventListener('click', () => {
+      S.setTripBudget(t, 0);
+      sh.close();
+      FT.UI.toast('예산을 지웠어요');
+    });
+    $('#bgSave').addEventListener('click', () => {
+      const raw = String($('#bgAmount').value || '').trim();
+      const n = parseBudget(raw);
+      if (raw !== '' && n == null) { FT.UI.toast('예산은 숫자로 넣어 주세요'); return; }
+      S.setTripBudget(t, raw === '' ? 0 : n);
+      sh.close();
+      FT.UI.toast(n && n > 0 ? '여행 예산을 ' + '₩' + S.fmtNum(n) + '(으)로 정했어요' : '예산을 비워 두었어요');
+    });
   }
 
   /* ========================================================== 사진 업로드 */
@@ -852,9 +962,17 @@
   /* ========================================================== 동작들: 경로 */
   Object.assign(A, {
     'pick-day': function (el) {
+      ui().routeAll = false;
       ui().day = el.getAttribute('data-date');
       FT.App.render();
     },
+    /* v1.8.0 — 경로 탭: 전체 보기 · 통합 + 추가 · 이 날 더보기 메뉴 */
+    'pick-route-all': function () {
+      ui().routeAll = true;
+      FT.App.render();
+    },
+    'route-add-chooser': function () { openRouteAddChooser(); },
+    'day-menu': function (el) { openDayMenu(el.getAttribute('data-day')); },
     'edit-day-label': function () {
       const t = trip(); const day = ui().day;
       const cur = (t.dayLabels && t.dayLabels[day]) || '';
@@ -996,6 +1114,7 @@
         '</div>' +
         '<label class="field"><span>구글맵 링크 (선택)</span><input class="input" id="itMap" inputmode="url" placeholder="비워 두면 장소 이름으로 자동 검색해요" value="' + esc(base.mapUrl || '') + '"></label>' +
         (editing ? '<div class="btn-row" style="margin-top:8px">' +
+          '<button class="btn soft sm" type="button" id="itAddPhoto">📷 사진 추가' + ((base.photoIds && base.photoIds.length) ? ' (' + base.photoIds.length + '장)' : '') + '</button>' +
           '<button class="btn ghost sm" type="button" id="itUp">↑ 위로</button>' +
           '<button class="btn ghost sm" type="button" id="itDown">↓ 아래로</button>' +
           '<button class="btn danger sm" type="button" id="itDel">삭제</button></div>' +
@@ -1084,6 +1203,7 @@
     $('#itSave').addEventListener('click', () => saveOne(false));
     if (!editing) $('#itMore').addEventListener('click', () => saveOne(true));
     if (editing) {
+      $('#itAddPhoto').addEventListener('click', () => { sh.close(); handleAddPhotos(it.id); });
       $('#itUp').addEventListener('click', () => { if (S.moveItineraryItem(t, it.id, -1)) { sh.close(); ui().day = it.date; FT.UI.toast('순서를 올렸어요'); } else FT.UI.toast('이미 맨 위예요'); });
       $('#itDown').addEventListener('click', () => { if (S.moveItineraryItem(t, it.id, 1)) { sh.close(); ui().day = it.date; FT.UI.toast('순서를 내렸어요'); } else FT.UI.toast('이미 맨 아래예요'); });
       $('#itDel').addEventListener('click', async () => {
@@ -1235,6 +1355,9 @@
     },
     'shop-view': function (el) { ui().shopView = el.getAttribute('data-v') === 'done' ? 'done' : 'wish'; FT.App.render(); },
     'wish-add': function () { openWishChooser(); },
+    /* v1.8.0 — 경비 탭: ＋ 지출 기록 선택 시트 · 예산 설정 */
+    'add-expense-chooser': function () { openExpenseChooser(); },
+    'edit-budget': function () { openBudgetForm(); },
     'add-expense': function () { openExpenseForm(null); },
     'edit-expense': function (el) { openExpenseForm(el.getAttribute('data-id')); },
     'manage-cats': function (el) { openCatManager(el.getAttribute('data-kind')); },
@@ -1992,7 +2115,7 @@
         price: price, cur: $('#shCur').value, memo: $('#shMemo').value.trim()
       };
       ui().store = data.store;
-      ui().shopAll = false;
+      ui().shopAll = true;
       ui().shopView = 'wish';
       if (editing) S.updateShopping(t, s0.id, data);
       else S.addShopping(t, Object.assign({ captureId: opts && opts.captureId ? opts.captureId : null, captureSrc: null }, data));
@@ -2626,6 +2749,13 @@
     /* v1.6.0 — 📖 추억 한 권 PDF 가 경비 계산을 똑같이 쓰도록 공개 */
     listKrw: listKrw, expKrwOf: expKrwOf, expenseCur: expenseCur, diaryPhotoSrc: diaryPhotoSrc, capSrc: capSrc, photoSrc: photoSrc,
     afterRender: function (t) {
+      /* v1.8.0 — 경로 탭 컴팩트 실제 지도 (Leaflet · 오늘/고른 날 또는 전체) */
+      const cmap = document.getElementById('ftCompactMap');
+      if (cmap && FT.TravelMap && FT.TravelMap.mountCompact) {
+        FT.TravelMap.mountCompact(cmap, { trip: t, day: ui().routeAll ? 'all' : ui().day });
+      } else if (FT.TravelMap && FT.TravelMap.destroyCompact) {
+        FT.TravelMap.destroyCompact();
+      }
       /* v1.7.0 — 🗾 추천템 도감 검색 입력 (다시 그리지 않고 목록만 거른다) */
       if (FT.Shop && FT.Shop.afterRender) FT.Shop.afterRender(t);
       /* v1.3.0-r1 — 📌 미정 카드의 📅 날짜로 옮기기 (투명 <select> 가 고르면 바로 그 날짜로 이동) */
