@@ -1594,23 +1594,53 @@
       }
     });
   }
+  /* v1.8.0-r2 — 항공·교통 입력: 시간은 네이티브 time 선택기 · 출발지/도착지 2칸 · 구분 빠른 선택 칩 */
+  function timeInputVal(v) {
+    const n = normalizeTime(v);
+    if (!n) return '';
+    const m = /^(\d{1,2}):(\d{2})$/.exec(n);
+    return m ? m[1].padStart(2, '0') + ':' + m[2] : '';
+  }
+  function splitTerminal(term) {
+    const s = String(term || '').trim();
+    const m = /^(.*?)\s*(?:→|->)\s*(.*)$/.exec(s);
+    if (!m) return { from: s, to: '' };
+    return { from: m[1].trim(), to: m[2].trim() };
+  }
+  function joinTerminal(from, to) {
+    const a = String(from || '').trim(), b = String(to || '').trim();
+    if (a && b) return a + ' → ' + b;
+    return a || b;
+  }
   function openFlightForm(flight) {
     const t = trip(); if (!t) return;
     const editing = !!flight;
     const base = flight || { label: '', code: '', depTime: '', arrTime: '', terminal: '', bookingRef: '', memo: '' };
+    const route = splitTerminal(base.terminal || '');
+    const FL_QUICK_LABELS = ['가는 편', '오는 편', '경유·이동'];
+    const curLabel = String(base.label || '').trim();
     const sh = FT.UI.openSheet({
       kicker: editing ? '✎ 항공·교통 고치기' : '✈️ 항공·교통 추가',
       title: editing ? '항공·교통 고치기' : '항공·교통 추가',
       body: '' +
+        '<div class="fl-label-chips" role="group" aria-label="구분 빠른 선택">' +
+          FL_QUICK_LABELS.map((v) => '<button class="fl-label-chip' + (curLabel === v ? ' on' : '') + '" type="button" data-fl-label="' + esc(v) + '" aria-pressed="' + (curLabel === v) + '">' + esc(v) + '</button>').join('') +
+        '</div>' +
         '<div class="row2">' +
           '<label class="field"><span>구분 (예: 가는 편 · 오는 편)</span><input class="input" id="flLabel" maxlength="20" placeholder="예: 가는 편" value="' + esc(base.label || '') + '"></label>' +
           '<label class="field"><span>편명 · 차편 (예: KE703)</span><input class="input" id="flCode" maxlength="20" placeholder="예: KE703" value="' + esc(base.code || '') + '"></label>' +
         '</div>' +
         '<div class="row2">' +
-          '<label class="field"><span>출발 시각</span><input class="input" id="flDep" inputmode="numeric" placeholder="예: 09:00" value="' + esc(base.depTime || '') + '"></label>' +
-          '<label class="field"><span>도착 시각</span><input class="input" id="flArr" inputmode="numeric" placeholder="예: 11:20" value="' + esc(base.arrTime || '') + '"></label>' +
+          '<label class="field"><span>출발 시각</span><input class="input" type="time" id="flDep" step="60" value="' + esc(timeInputVal(base.depTime || '')) + '"></label>' +
+          '<label class="field"><span>도착 시각</span><input class="input" type="time" id="flArr" step="60" value="' + esc(timeInputVal(base.arrTime || '')) + '"></label>' +
         '</div>' +
-        '<label class="field"><span>터미널 · 출발지 → 도착지</span><input class="input" id="flTerm" maxlength="50" placeholder="예: 인천 T2 → 나리타 T1" value="' + esc(base.terminal || '') + '"></label>' +
+        '<div class="field"><span>출발지 → 도착지</span>' +
+          '<div class="fl-route-row">' +
+            '<input class="input" id="flFrom" maxlength="24" placeholder="예: 인천 T2" aria-label="출발지" value="' + esc(route.from) + '">' +
+            '<span class="fl-arrow" aria-hidden="true">→</span>' +
+            '<input class="input" id="flTo" maxlength="24" placeholder="예: 나리타 T1" aria-label="도착지" value="' + esc(route.to) + '">' +
+          '</div>' +
+        '</div>' +
         '<label class="field"><span>예약번호 (선택)</span><input class="input" id="flRef" maxlength="30" placeholder="예: ABC123" value="' + esc(base.bookingRef || '') + '"></label>' +
         '<label class="field"><span>메모 (선택)</span><input class="input" id="flMemo" maxlength="60" placeholder="예: 좌석 3열 · 수하물 23kg" value="' + esc(base.memo || '') + '"></label>' +
         (editing
@@ -1625,21 +1655,43 @@
     });
     const $ = (s) => sh.body.querySelector(s);
     if (editing) $('#flCancel').addEventListener('click', () => sh.close());
+    /* 구분 빠른 선택 칩 — 한 번 탭으로 채우고 직접 수정도 가능 */
+    const labelInput = $('#flLabel');
+    function syncLabelChips() {
+      const v = labelInput.value.trim();
+      sh.body.querySelectorAll('[data-fl-label]').forEach((b) => {
+        const on = b.getAttribute('data-fl-label') === v;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    sh.body.addEventListener('click', (e) => {
+      const ch = e.target.closest('[data-fl-label]');
+      if (!ch) return;
+      labelInput.value = ch.getAttribute('data-fl-label');
+      syncLabelChips();
+    });
+    labelInput.addEventListener('input', syncLabelChips);
     function saveOne(more) {
-      const tv = (sel) => { const v = $(sel).value.trim(); return normalizeTime(v) || v; };
+      const tv = (sel) => {
+        const v = $(sel).value.trim();
+        if (!v) return '';
+        return timeInputVal(v) || normalizeTime(v) || v;
+      };
       const data = {
         label: $('#flLabel').value.trim() || (editing ? base.label : '') || '항공·교통',
         code: $('#flCode').value.trim().toUpperCase(),
         depTime: tv('#flDep'), arrTime: tv('#flArr'),
-        terminal: $('#flTerm').value.trim(), bookingRef: $('#flRef').value.trim(), memo: $('#flMemo').value.trim()
+        terminal: joinTerminal($('#flFrom').value, $('#flTo').value), bookingRef: $('#flRef').value.trim(), memo: $('#flMemo').value.trim()
       };
       if (!data.code && !data.depTime && !data.arrTime && !data.terminal && !data.bookingRef && !data.memo) {
-        FT.UI.toast('편명·시간·터미널 중 하나는 넣어 주세요'); return;
+        FT.UI.toast('편명·시간·출발지/도착지 중 하나는 넣어 주세요'); return;
       }
       if (editing) S.updateFlight(t, flight.id, data);
       else S.addFlight(t, data);
       if (more) {
-        ['#flLabel', '#flCode', '#flDep', '#flArr', '#flTerm', '#flRef', '#flMemo'].forEach((s) => { $(s).value = ''; });
+        ['#flLabel', '#flCode', '#flDep', '#flArr', '#flFrom', '#flTo', '#flRef', '#flMemo'].forEach((s) => { $(s).value = ''; });
+        syncLabelChips();
         const kick = sh.sheet.querySelector('.sheet-kicker');
         if (kick) kick.textContent = '✈️ 항공·교통 추가';
         $('#flCode').focus();
