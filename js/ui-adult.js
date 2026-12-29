@@ -398,9 +398,12 @@
     const isKid = S.expBudgetOf(e) === 'kid';
     const lead = withDate ? S.dateWithWeek(e.date) : esc(e.cat);
     const pk = S.payKey(e.pay);
+    /* v1.7.0-r1 — 쇼핑 구매 확정 경비: 단가 × 개수 표기 */
+    const qtyDetail = (Number(e.qty) > 1 && e.unitPrice != null) ? ' · 단가 ' + esc(S.money(e.cur, e.unitPrice)) + ' × ' + Number(e.qty) + '개' : '';
     const meta = lead +
       '<em class="gb ' + (isKid ? 'kid' : 'family') + '">' + (isKid ? '아이 용돈' : '가족 경비') + '</em>' +
       '<em class="pay ' + pk + '">' + esc(S.payLabel(pk)) + '</em>' +
+      qtyDetail +
       (e.memo ? ' · ' + esc(e.memo) : '');
     const krwOfRow = expKrwOf(t, e);
     return '<button class="erow" type="button" data-act="edit-expense" data-id="' + e.id + '">' +
@@ -585,7 +588,7 @@
             '<div class="pmeta">' +
               (s.price != null ? '<span class="price">' + esc(S.money(s.cur, s.price)) + '</span>' : '') +
               '<span class="ptag">' + esc(s.store) + '</span>' +
-              (s.bought && s.paidPrice != null ? '<span class="ppaid">✓ 실제 ' + esc(S.money(s.paidCur || s.cur, s.paidPrice)) + ' · ' + esc(S.payLabel(s.pay)) + '</span>' : '') +
+              (s.bought && s.paidPrice != null ? '<span class="ppaid">✓ 실제 ' + esc(S.money(s.paidCur || s.cur, s.paidPrice)) + (Number(s.paidQty) > 1 ? ' (' + Number(s.paidQty) + '개)' : '') + ' · ' + esc(S.payLabel(s.pay)) + '</span>' : '') +
               (s.memo ? '<span class="pmemo">' + esc(s.memo) + '</span>' : '') +
             '</div>' +
           '</div>' +

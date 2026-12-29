@@ -383,6 +383,8 @@
     let pay = S.payKey(defaultPay);
     let budget = defaultBudget;
     let unsubRates = null;
+    let totalEdited = false;
+    const unit0 = (s.price != null && s.price !== '' && Number.isFinite(Number(s.price))) ? String(Number(s.price)) : '';
     const sh = FT.UI.openSheet({
       kicker: '🛍️ 구매 확정 · ' + s.store,
       title: s.nameKo,
@@ -392,14 +394,24 @@
           '<span class="tk-kind k-etc">' + esc(s.store) + '</span>' +
           (s.price != null ? '<span class="sb-est">적어 둔 가격 <b>' + esc(S.money(s.cur, s.price)) + '</b></span>' : '<span class="sb-est">적어 둔 가격 없음</span>') +
         '</div>' +
-        '<p class="sb-hint">실제로 낸 가격과 결제 수단을 고쳐서 확정하면 <b>경비에 자동으로 추가</b>돼요.</p>' +
-        '<div class="row2">' +
-          '<label class="field"><span>실제 구매 가격 (필수)</span><input class="input" id="sbAmt" inputmode="decimal" placeholder="예: 1320" value="' + (s.price == null ? '' : esc(String(s.price))) + '"></label>' +
-          '<label class="field"><span>통화</span><select class="input" id="sbCur">' +
-            S.CURRENCIES.map((c) => '<option value="' + c.code + '"' + (c.code === (s.cur || defaultCur(t)) ? ' selected' : '') + '>' + c.sym + ' ' + c.name + ' (' + c.code + ')</option>').join('') +
-          '</select></label>' +
+        '<p class="sb-hint">실제로 낸 <b>단가 · 개수</b>를 넣으면 <b>총 금액</b>이 바로 계산돼요.<br>결제 수단을 고쳐서 확정하면 <b>경비에 자동으로 추가</b>돼요.</p>' +
+        '<div class="sb-calc" id="sbCalc">' +
+          '<div class="row2">' +
+            '<label class="field"><span>단가</span><input class="input" id="sbUnit" inputmode="decimal" autocomplete="off" placeholder="예: 1320" value="' + esc(unit0) + '"></label>' +
+            '<label class="field"><span>통화</span><select class="input" id="sbCur">' +
+              S.CURRENCIES.map((c) => '<option value="' + c.code + '"' + (c.code === (s.cur || defaultCur(t)) ? ' selected' : '') + '>' + c.sym + ' ' + c.name + ' (' + c.code + ')</option>').join('') +
+            '</select></label>' +
+          '</div>' +
+          '<div class="row2">' +
+            '<div class="field"><span>개수</span><div class="qty-step" role="group" aria-label="개수">' +
+              '<button type="button" id="sbQtyMinus" aria-label="개수 1 줄이기">−</button>' +
+              '<input id="sbQty" inputmode="numeric" autocomplete="off" value="1" aria-label="개수">' +
+              '<button type="button" id="sbQtyPlus" aria-label="개수 1 늘리기">＋</button>' +
+            '</div></div>' +
+            '<label class="field"><span>총 금액 <em class="sb-auto" id="sbAuto">단가 × 개수</em></span><input class="input sb-total" id="sbTotal" inputmode="decimal" autocomplete="off" placeholder="0" value="' + esc(unit0) + '"></label>' +
+          '</div>' +
+          '<div class="ex-preview sb-preview" id="sbPreview" hidden></div>' +
         '</div>' +
-        '<div class="ex-preview" id="sbPreview" hidden></div>' +
         '<div class="field"><span>결제 수단</span><div class="seg sm four payseg" id="sbPay">' +
           S.PAY_METHODS.map((m) => '<button type="button" data-v="' + m.key + '" class="' + (pay === m.key ? 'on' : '') + '">' + m.ico + ' ' + esc(m.label) + '</button>').join('') +
         '</div></div>' +
@@ -413,7 +425,7 @@
           '</select></label>' +
         '</div>' +
         '<label class="field"><span>경비 메모 (선택)</span><input class="input" id="sbMemo" maxlength="50" placeholder="예: 돈키호테 3층 · 면세" value="' + esc([s.store, s.memo].filter(Boolean).join(' · ')) + '"></label>' +
-        '<div class="note-box sb-note">확정하면 「쇼핑」 경비로 넣고, 쇼핑 항목을 <b>샀어요</b>로 바꿔요. 같은 버튼을 다시 누르면 표시와 경비를 함께 풀 수 있어요.</div>' +
+        '<div class="note-box sb-note">확정하면 「쇼핑」 경비로 넣고, 쇼핑 항목을 <b>샀어요</b>로 바꿔요. 개수가 2개 이상이면 경비 이름에 <b>× N개</b>가 함께 남아요.<br>같은 버튼을 다시 누르면 표시와 경비를 함께 풀 수 있어요.</div>' +
         '<div class="sheet-foot split">' +
           '<button class="btn ghost" type="button" id="sbCancel">취소</button>' +
           '<button class="btn primary" type="button" id="sbSave">✓ 구매 확정 · 경비에 넣기</button>' +
@@ -421,20 +433,91 @@
     });
     const $ = (q) => sh.body.querySelector(q);
     function defaultCur(tr) { return tr.kind === 'domestic' ? 'KRW' : ((FT.Rates && FT.Rates.currencyForTrip && FT.Rates.currencyForTrip(tr)) || 'JPY'); }
+    function parseAmt(v) {
+      const raw = String(v == null ? '' : v).replace(/[,\s₩¥$€₫]/g, '');
+      if (raw === '') return null;
+      const n = Number(raw);
+      return (Number.isFinite(n) && n >= 0) ? n : null;
+    }
+    function round2(n) { return Math.round(n * 100) / 100; }
+    function readQty() {
+      const digits = String($('#sbQty').value || '').replace(/[^\d]/g, '');
+      const n = Math.floor(Number(digits));
+      return (digits !== '' && Number.isFinite(n) && n >= 1) ? n : null;
+    }
+    function applyQty(n) {
+      const q = Math.max(1, Math.floor(Number(n) || 1));
+      $('#sbQty').value = String(q);
+      const minus = $('#sbQtyMinus');
+      minus.disabled = q <= 1;
+      minus.setAttribute('aria-disabled', q <= 1 ? 'true' : 'false');
+      return q;
+    }
+    function calcTotalFromUnit() {
+      const u = parseAmt($('#sbUnit').value);
+      const q = readQty();
+      if (u == null || q == null) return null;
+      return round2(u * q);
+    }
+    function setTotal(v) { $('#sbTotal').value = v == null ? '' : String(v); }
+    function recalcTotal() {
+      const u = parseAmt($('#sbUnit').value);
+      if (u == null) { updatePreview(); return; } // 단가가 비어 있으면 사용자가 넣은 총 금액을 그대로 둔다
+      totalEdited = false;
+      setTotal(calcTotalFromUnit());
+      updatePreview();
+    }
     function updatePreview() {
       const box = $('#sbPreview');
       const cur = $('#sbCur').value;
-      const n = Number(String($('#sbAmt').value || '').replace(/[,\s₩¥$€₫]/g, ''));
-      if (cur === 'KRW' || !(n > 0) || !FT.Rates) { box.hidden = true; box.innerHTML = ''; return; }
-      const r = FT.Rates.convert(t, n, cur, { date: $('#sbDate').value });
-      if (!(r.krw > 0)) { box.hidden = true; box.innerHTML = ''; return; }
+      const total = parseAmt($('#sbTotal').value);
+      const unit = parseAmt($('#sbUnit').value);
+      const qty = readQty();
+      if (!(total > 0)) { box.hidden = true; box.innerHTML = ''; return; }
+      let line = '총 ' + S.money(cur, total);
+      let rateLine = '';
+      if (cur !== 'KRW' && FT.Rates) {
+        const r = FT.Rates.convert(t, total, cur, { date: $('#sbDate').value });
+        if (r.krw > 0) {
+          line += ' ≈ ' + FT.Rates.krwText(r.krw);
+          rateLine = FT.Rates.rateLine(cur, $('#sbDate').value);
+        }
+      }
+      const bits = [];
+      if (unit != null && qty != null) bits.push('단가 ' + S.money(cur, unit) + ' × ' + qty + '개');
+      if (totalEdited) bits.push('총 금액 직접 입력');
       box.hidden = false;
-      box.innerHTML = '<b>' + esc(S.money(cur, n)) + ' ≈ ' + esc(FT.Rates.krwText(r.krw)) + '</b><small>' + esc(FT.Rates.rateLine(cur, $('#sbDate').value)) + '</small>';
+      box.innerHTML = '<b>' + esc(line) + '</b>' +
+        (bits.length ? '<small class="sb-pform">' + esc(bits.join(' · ')) + '</small>' : '') +
+        (rateLine ? '<small>' + esc(rateLine) + '</small>' : '');
     }
-    $('#sbAmt').addEventListener('input', updatePreview);
+    /* 단가 · 개수 → 총 금액 자동 계산 · 총 금액을 직접 고치면 그 값을 그대로 쓴다 */
+    $('#sbUnit').addEventListener('input', recalcTotal);
+    $('#sbTotal').addEventListener('input', () => { totalEdited = true; updatePreview(); });
+    $('#sbQty').addEventListener('input', (e) => {
+      const digits = String(e.target.value || '').replace(/[^\d]/g, '');
+      if (digits !== e.target.value) e.target.value = digits;
+      if (digits === '') { $('#sbQtyMinus').disabled = true; updatePreview(); return; }
+      const q = Math.max(1, Math.floor(Number(digits)) || 1);
+      $('#sbQtyMinus').disabled = q <= 1;
+      recalcTotal();
+    });
+    $('#sbQty').addEventListener('blur', () => {
+      applyQty(readQty() || 1);
+      recalcTotal();
+    });
+    $('#sbQtyMinus').addEventListener('click', () => {
+      applyQty((readQty() || 1) - 1);
+      recalcTotal();
+    });
+    $('#sbQtyPlus').addEventListener('click', () => {
+      applyQty((readQty() || 1) + 1);
+      recalcTotal();
+    });
     $('#sbCur').addEventListener('change', updatePreview);
     $('#sbDate').addEventListener('change', updatePreview);
     if (FT.Rates) unsubRates = FT.Rates.subscribe(updatePreview);
+    applyQty(1);
     updatePreview();
     $('#sbPay').addEventListener('click', (e) => {
       const b = e.target.closest('[data-v]'); if (!b) return;
@@ -452,17 +535,19 @@
     });
     $('#sbCancel').addEventListener('click', () => sh.close());
     $('#sbSave').addEventListener('click', () => {
-      const raw = String($('#sbAmt').value || '').replace(/[,\s₩¥$€₫]/g, '');
-      const amt = Number(raw);
-      if (raw === '' || isNaN(amt) || amt < 0) { FT.UI.toast('실제 구매 가격을 숫자로 넣어 주세요'); return; }
       const cur = $('#sbCur').value;
+      const total = parseAmt($('#sbTotal').value);
+      if (total == null) { FT.UI.toast('총 금액을 숫자로 넣어 주세요'); return; }
+      const qty = applyQty(readQty() || 1);
+      let unit = parseAmt($('#sbUnit').value);
+      if (unit == null && total > 0) unit = round2(total / qty);
       const ex = S.purchaseShopping(t, s.id, {
-        amount: amt, cur: cur, pay: pay, budget: budget, date: $('#sbDate').value, memo: $('#sbMemo').value.trim()
+        amount: total, unit: unit, qty: qty, cur: cur, pay: pay, budget: budget, date: $('#sbDate').value, memo: $('#sbMemo').value.trim()
       });
       if (!ex) { FT.UI.toast('구매 확정을 저장하지 못했어요'); return; }
       if (FT.App && FT.App.ui) FT.App.ui.lastPay = pay;
       sh.close();
-      FT.UI.toast('구매 확정! 경비에 ' + S.money(cur, amt) + ' · ' + S.payLabel(pay) + '로 넣었어요', { ms: 3200 });
+      FT.UI.toast('구매 확정! 경비에 ' + S.money(cur, total) + (qty > 1 ? ' (' + qty + '개)' : '') + ' · ' + S.payLabel(pay) + '로 넣었어요', { ms: 3200 });
     });
   }
 

@@ -353,6 +353,9 @@
       if (!s || typeof s !== 'object') return;
       if (s.pay != null) s.pay = payKey(s.pay);
       s.paidPrice = (s.paidPrice === '' || s.paidPrice == null || !Number.isFinite(Number(s.paidPrice))) ? null : Math.max(0, Number(s.paidPrice));
+      /* v1.7.0-r1 — 구매 확정 시 단가 · 개수 (예전 기록은 개수 1로 본다) */
+      s.paidQty = (s.paidQty == null || s.paidQty === '' || !Number.isFinite(Number(s.paidQty)) || Number(s.paidQty) < 1) ? ((s.bought && s.paidPrice != null) ? 1 : null) : Math.floor(Number(s.paidQty));
+      s.paidUnit = (s.paidUnit == null || s.paidUnit === '' || !Number.isFinite(Number(s.paidUnit)) || Number(s.paidUnit) < 0) ? null : Number(s.paidUnit);
       s.expenseId = s.expenseId || null;
       s.boughtDate = s.boughtDate || '';
     });
@@ -901,6 +904,9 @@
       budget: e.budget === 'kid' ? 'kid' : 'family',
       shopId: e.shopId || null,
       memo: String(e.memo || '').trim(), rateMemo: String(e.rateMemo || '').trim(),
+      /* v1.7.0-r1 — 쇼핑 구매 확정이면 단가 · 개수도 함께 남긴다 (일반 경비는 null) */
+      qty: (e.qty != null && Number.isFinite(Number(e.qty)) && Number(e.qty) >= 1) ? Math.floor(Number(e.qty)) : null,
+      unitPrice: (e.unitPrice != null && e.unitPrice !== '' && Number.isFinite(Number(e.unitPrice)) && Number(e.unitPrice) >= 0) ? Number(e.unitPrice) : null,
       sheet: false, sheetDirty: true
     };
     trip.expenses.push(item);
@@ -1120,29 +1126,54 @@
     save('shopping');
     return removed;
   }
-  /** v1.6.0 — 🛍️ 구매 확정: 실제 가격 · 통화 · 결제 수단 · 구분을 받아 경비에 자동 추가하고 쇼핑 항목을 샀어요로 */
+  /** v1.7.0-r1 — 🛍️ 구매 확정: 단가 · 개수 · 총 금액 · 통화 · 결제 수단 · 구분을 받아 경비에 자동 추가하고 쇼핑 항목을 샀어요로
+     · 경비에는 총 금액(amount), 단가(unitPrice), 개수(qty)를 남기고 이름에 `× N개`(2개 이상)를 붙인다 */
   function purchaseShopping(trip, id, data) {
     const s = trip.shopping.find((x) => x.id === id);
     if (!s) return null;
+    const qty = (data.qty != null && Number.isFinite(Number(data.qty)) && Number(data.qty) >= 1) ? Math.floor(Number(data.qty)) : 1;
+    const amount = Number(data.amount) || 0;
+    const cur = data.cur || s.cur || (trip.kind === 'domestic' ? 'KRW' : 'JPY');
+    const unit = (data.unit == null || data.unit === '' || !Number.isFinite(Number(data.unit))) ? null : Math.max(0, Number(data.unit));
+    const baseName = String(data.name || s.nameKo || '쇼핑').trim() || '쇼핑';
+    const exName = baseName + (qty > 1 ? ' × ' + qty + '개' : '');
+    const memo = String(data.memo == null ? ([s.store, s.memo].filter(Boolean).join(' · ')) : data.memo).trim();
     if (s.expenseId && trip.expenses.some((e) => e.id === s.expenseId)) {
       // 이미 연결된 경비가 있으면(예전 기록) 그 경비를 고친다
-      return updateExpense(trip, s.expenseId, {
-        amount: Number(data.amount) || 0, cur: data.cur || s.cur || 'JPY', pay: payKey(data.pay),
-        budget: data.budget === 'kid' ? 'kid' : 'family', date: data.date || trip.days[0]
-      });
+      const patch = {
+        amount: amount, cur: cur, pay: payKey(data.pay),
+        budget: data.budget === 'kid' ? 'kid' : 'family', date: data.date || trip.days[0],
+        name: exName, qty: qty, unitPrice: unit
+      };
+      if (data.memo != null) patch.memo = memo;
+      const ex = updateExpense(trip, s.expenseId, patch);
+      if (ex) {
+        s.bought = true;
+        s.paidPrice = amount;
+        s.paidCur = ex.cur;
+        s.paidQty = qty;
+        s.paidUnit = unit;
+        s.pay = ex.pay;
+        s.boughtDate = ex.date;
+        trip.updatedAt = Date.now();
+        save('shopping');
+      }
+      return ex;
     }
     if (!trip.expenseCats.includes('쇼핑')) { trip.expenseCats.push('쇼핑'); }
     const ex = addExpense(trip, {
       cat: '쇼핑', date: data.date || trip.days[0],
-      name: (data.name || s.nameKo || '쇼핑').trim(),
-      amount: Number(data.amount) || 0, cur: data.cur || s.cur || (trip.kind === 'domestic' ? 'KRW' : 'JPY'),
+      name: exName,
+      amount: amount, cur: cur,
       pay: payKey(data.pay), budget: data.budget === 'kid' ? 'kid' : 'family',
-      memo: String(data.memo == null ? ([s.store, s.memo].filter(Boolean).join(' · ')) : data.memo).trim(),
-      shopId: s.id
+      memo: memo,
+      shopId: s.id, qty: qty, unitPrice: unit
     });
     s.bought = true;
-    s.paidPrice = Number(data.amount) || 0;
+    s.paidPrice = amount;
     s.paidCur = ex.cur;
+    s.paidQty = qty;
+    s.paidUnit = unit;
     s.pay = ex.pay;
     s.boughtDate = ex.date;
     s.expenseId = ex.id;
@@ -1150,7 +1181,7 @@
     save('shopping');
     return ex;
   }
-  /** v1.6.0 — 🛍️ 구매 표시 풀기: 샀어요를 끄고 자동으로 넣은 경비도 함께 지운다 */
+  /** v1.7.0-r1 — 🛍️ 구매 표시 풀기: 샀어요를 끄고 자동으로 넣은 경비도 함께 지운다 */
   function unpurchaseShopping(trip, id) {
     const s = trip.shopping.find((x) => x.id === id);
     if (!s) return null;
@@ -1163,6 +1194,8 @@
     s.expenseId = null;
     s.paidPrice = null;
     s.paidCur = '';
+    s.paidQty = null;
+    s.paidUnit = null;
     s.pay = null;
     s.boughtDate = '';
     trip.updatedAt = Date.now();
