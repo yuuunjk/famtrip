@@ -2569,7 +2569,10 @@
     const today = ui().day && days.indexOf(ui().day) >= 0 ? ui().day : days[0];
     const tIdx = days.indexOf(today);
     const nextDay = days[Math.min(days.length - 1, Math.max(0, tIdx) + 1)] || today;
-    const base = stay || { name: '', checkIn: today, checkOut: nextDay, place: '', mapUrl: '', memo: '' };
+    const base = stay || { name: '', checkIn: today, checkOut: nextDay, place: '', mapUrl: '', memo: '', lat: null, lng: null, geoLabel: '' };
+    /* v1.8.0-r4 — 📍 숙소 위치 미니 지도 · 구글맵 링크 좌표 자동 추출 */
+    const hasGeo = base.lat != null && base.lng != null && Number.isFinite(Number(base.lat)) && Number.isFinite(Number(base.lng));
+    let geo = hasGeo ? { lat: Number(base.lat), lng: Number(base.lng), geoLabel: base.geoLabel || '저장된 위치' } : null;
     /* v1.8.0-r1 — 📄 예약 확인서 파일(PDF · 이미지) 첨부 목록 (저장을 눌러야 반영) */
     let atts = (stay && Array.isArray(stay.attachments)) ? stay.attachments.slice() : [];
     const dayOpts = (sel) => days.map((d) => '<option value="' + d + '"' + (d === sel ? ' selected' : '') + '>' + S.dateWithWeek(d) + '</option>').join('');
@@ -2584,6 +2587,23 @@
         '</div>' +
         '<label class="field"><span>위치 (선택)</span><input class="input" id="stPlace" maxlength="60" placeholder="예: 하카타역 지하철 1번 출구 앞" value="' + esc(base.place) + '"></label>' +
         '<label class="field"><span>구글맵 링크 (선택)</span><input class="input" id="stMap" inputmode="url" placeholder="비워 두면 숙소 이름으로 자동 검색해요" value="' + esc(base.mapUrl) + '"></label>' +
+        '<div class="map-url-msg" id="stMapMsg" hidden></div>' +
+        /* v1.8.0-r4 — 📍 숙소 위치 미니 지도 (검색 버튼 · 후보 선택 칩 · 핀 끌기/지도 탭) */
+        '<div class="geo-check stay-geo" id="stGeoCheck">' +
+          '<div class="geo-check-top">' +
+            '<span class="geo-title">📍 숙소 위치</span>' +
+            '<span class="geo-saved" id="stGeoSaved"' + (geo ? '' : ' hidden') + '>' + (geo ? esc(geo.geoLabel || '저장된 위치') : '') + '</span>' +
+          '</div>' +
+          '<div class="mini-map-wrap" id="stGeoWrap">' +
+            '<div class="mini-map-search">' +
+              '<input class="input" id="stGeoQ" placeholder="주소·숙소 이름 (예: 미나토구 카이간 3-3-18)" autocomplete="off" spellcheck="false" aria-label="숙소 위치 검색어">' +
+              '<button class="btn soft sm" type="button" id="stGeoGo">🔎 지도에서 찾기</button>' +
+            '</div>' +
+            '<div class="mini-map" id="stGeoMap" data-mm-map role="img" aria-label="숙소 위치 확인 지도"></div>' +
+            '<div class="mini-map-info" id="stGeoInfo" data-mm-info></div>' +
+            '<div class="mini-map-res" id="stGeoRes" data-mm-res></div>' +
+          '</div>' +
+        '</div>' +
         '<label class="field"><span>메모 (선택)</span><input class="input" id="stMemo" maxlength="60" placeholder="예: 조식 포함 · 7층 가족 트윈" value="' + esc(base.memo) + '"></label>' +
         FT.Attach.fieldHTML(atts) +
         (editing ? '<button class="btn danger sm" type="button" id="stDel" style="margin-top:9px">이 숙소 지우기</button>' : '') +
@@ -2595,7 +2615,8 @@
           : '<div class="sheet-foot split">' +
             '<button class="btn soft" type="button" id="stMore">저장 후 계속 추가</button>' +
             '<button class="btn primary" type="button" id="stSave">추가하기</button>' +
-            '</div>')
+            '</div>'),
+      onClose: function () { if (picker) { try { picker.destroy(); } catch (e) { /* ignore */ } picker = null; } }
     });
     const $ = (q) => sh.body.querySelector(q);
     /* v1.8.0-r1 — 📄 예약서 첨부 영역: 올리기 · 보기(바로 열람) · 지우기 */
@@ -2630,18 +2651,136 @@
       });
     }
     if (editing) $('#stCancel').addEventListener('click', () => sh.close());
+    /* ======================================================== v1.8.0-r4 📍 숙소 위치 미니 지도 */
+    const geoWrap = $('#stGeoWrap');
+    const geoQ = $('#stGeoQ');
+    const geoMsg = $('#stMapMsg');
+    const geoSaved = $('#stGeoSaved');
+    const mapInput = $('#stMap');
+    const placeInput = $('#stPlace');
+    const nameInput = $('#stName');
+    const basePlace = String((stay && stay.place) || '').trim();
+    const baseName = String((stay && stay.name) || '').trim();
+    const baseMapUrl = String((stay && stay.mapUrl) || '').trim();
+    let picker = null;
+    let geoSource = hasGeo ? 'base' : '';   // '' | 'base' | 'url' | 'picked'
+    let placeHint = false;
+    let lastUrlVal = baseMapUrl;
+
+    function fmtCoord(g) { return Number(g.lat).toFixed(5) + ', ' + Number(g.lng).toFixed(5); }
+    function sameGeo(a, b) { return !!(a && b && Math.abs(Number(a.lat) - Number(b.lat)) < 1e-7 && Math.abs(Number(a.lng) - Number(b.lng)) < 1e-7); }
+    function isBaseGeo(g) { return !!(editing && hasGeo && sameGeo(g, { lat: Number(base.lat), lng: Number(base.lng) })); }
+    function setSavedChip(g) {
+      if (!geoSaved) return;
+      if (g) { geoSaved.hidden = false; geoSaved.textContent = g.geoLabel || '저장된 위치'; }
+      else { geoSaved.hidden = true; geoSaved.textContent = ''; }
+    }
+    function setGeoMsg(txt, cls) {
+      if (!geoMsg) return;
+      if (!txt) { geoMsg.hidden = true; geoMsg.textContent = ''; geoMsg.className = 'map-url-msg'; return; }
+      geoMsg.hidden = false; geoMsg.textContent = txt;
+      geoMsg.className = 'map-url-msg' + (cls ? ' ' + cls : '');
+    }
+    function ensurePicker() {
+      if (picker) return picker;
+      if (!FT.TravelMap || !FT.TravelMap.mountMiniPicker) return null;
+      picker = FT.TravelMap.mountMiniPicker(geoWrap, { trip: t });
+      geoWrap.addEventListener('click', (e) => {
+        if (e.target.closest('#stGeoGo')) { doSearch(); return; }
+        setTimeout(syncFromPicker, 30);
+      });
+      geoQ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
+      return picker;
+    }
+    function syncFromPicker() {
+      if (!picker || !picker.hasGeo()) return;
+      const g = picker.getGeo();
+      if (!g) return;
+      if (!sameGeo(g, geo)) {
+        geo = g; geoSource = 'picked';
+        setSavedChip(g);
+        if (placeHint) { placeHint = false; setGeoMsg(''); }
+      }
+    }
+    function openPicker(init) {
+      if (!ensurePicker()) return;
+      picker.open(init || {});
+      requestAnimationFrame(() => setTimeout(() => { if (picker) picker.invalidate(); }, 80));
+    }
+    function doSearch() {
+      if (!ensurePicker()) { FT.UI.toast('지도를 불러오지 못했어요'); return; }
+      let q = geoQ.value.trim();
+      if (!q) {
+        q = placeInput.value.trim() || nameInput.value.trim();
+        if (q) geoQ.value = q;
+      }
+      if (!q) { FT.UI.toast('주소나 숙소 이름을 넣어 주세요'); return; }
+      Promise.resolve(picker.search(q)).then(syncFromPicker);
+    }
+    function checkPlaceHint() {
+      if (!editing || !geo || !isBaseGeo(geo)) { if (placeHint) { placeHint = false; setGeoMsg(''); } return; }
+      if (placeInput.value.trim() !== basePlace || nameInput.value.trim() !== baseName) {
+        placeHint = true;
+        setGeoMsg('이름·위치가 바뀌었어요 · 🔎 지도에서 찾기로 새 위치를 확인해 주세요 (저장하면 예전 좌표는 지워져요)', 'warn');
+      } else if (placeHint) { placeHint = false; setGeoMsg(''); }
+    }
+    function applyMapUrl() {
+      const raw = mapInput.value.trim();
+      if (raw === lastUrlVal) return;
+      lastUrlVal = raw;
+      if (!raw) { placeHint = false; setGeoMsg(''); checkPlaceHint(); return; }
+      const TM = FT.TravelMap || {};
+      const c = TM.parseMapCoords ? TM.parseMapCoords(raw) : null;
+      if (c) {
+        const g = { lat: c.lat, lng: c.lng, geoLabel: '구글맵 링크에서 잡은 위치' };
+        geo = g; geoSource = 'url'; placeHint = false;
+        setSavedChip(g);
+        setGeoMsg('📍 구글맵 링크에서 좌표를 잡았어요 · ' + fmtCoord(g), 'ok');
+        openPicker({ lat: g.lat, lng: g.lng, geoLabel: g.geoLabel });
+        return;
+      }
+      if (TM.isShortMapLink && TM.isShortMapLink(raw)) {
+        placeHint = false;
+        setGeoMsg('단축 링크(goo.gl) 대신 브라우저 주소창의 전체 구글맵 링크나 아래 지도에서 핀을 찍어 주세요', 'warn');
+        return;
+      }
+      placeHint = false;
+      setGeoMsg('링크에서 좌표를 찾지 못했어요 · 아래 지도에서 핀을 찍어 주세요', 'warn');
+    }
+    mapInput.addEventListener('input', applyMapUrl);
+    mapInput.addEventListener('change', applyMapUrl);
+    placeInput.addEventListener('input', checkPlaceHint);
+    nameInput.addEventListener('input', checkPlaceHint);
+    openPicker(geo ? { lat: geo.lat, lng: geo.lng, geoLabel: geo.geoLabel } : {});
+
     function saveOne(more) {
       const name = $('#stName').value.trim();
       if (!name) { FT.UI.toast('숙소 이름을 넣어 주세요'); return; }
       const checkIn = $('#stIn').value, checkOut = $('#stOut').value;
       if (S.daysBetween(checkIn, checkOut) < 0) { FT.UI.toast('체크아웃은 체크인과 같거나 그 뒤여야 해요'); return; }
-      const data = { name: name, checkIn: checkIn, checkOut: checkOut, place: $('#stPlace').value.trim(), mapUrl: $('#stMap').value.trim(), memo: $('#stMemo').value.trim(), attachments: atts };
+      applyMapUrl();
+      syncFromPicker();
+      const place = placeInput.value.trim();
+      const mapUrl = mapInput.value.trim();
+      const data = { name: name, checkIn: checkIn, checkOut: checkOut, place: place, mapUrl: mapUrl, memo: $('#stMemo').value.trim(), attachments: atts };
+      /* v1.8.0-r4 — 새 핀(지도 탭 · 검색 · 구글맵 링크) 좌표 우선. 이름·위치·링크가 바뀌었는데 핀을 안 만졌으면 낡은 좌표는 지운다 */
+      const textChanged = editing && (name !== baseName || place !== basePlace || mapUrl !== baseMapUrl);
+      if (geo && !(editing && geoSource === 'base' && textChanged)) {
+        data.lat = Number(geo.lat); data.lng = Number(geo.lng); data.geoLabel = geo.geoLabel || '지도에서 고른 위치';
+      } else if (editing && geoSource === 'base' && textChanged) {
+        data.lat = null; data.lng = null; data.geoLabel = '';
+      }
       ui().day = checkIn;
       if (editing) S.updateStay(t, stay.id, data);
       else S.addStay(t, data);
       if (more) {
         $('#stName').value = ''; $('#stPlace').value = ''; $('#stMap').value = ''; $('#stMemo').value = '';
         atts = []; refreshAtts();
+        geo = null; geoSource = ''; placeHint = false; lastUrlVal = '';
+        setGeoMsg(''); setSavedChip(null);
+        geoQ.value = '';
+        if (picker) picker.clear();
+        openPicker({});
         $('#stName').focus();
         FT.UI.toast('숙소를 추가했어요 · 계속 추가할 수 있어요');
         return;

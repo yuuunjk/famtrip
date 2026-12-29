@@ -64,12 +64,76 @@
     }
     return String((pin.item && pin.item.place) || '').trim();
   }
+  /* v1.8.0-r4 — 숙소는 주소(place)로 못 찾으면 숙소 이름(name)으로도 한 번 더 찾아 본다 */
+  function pinQueries(pin) {
+    if (!pin) return [];
+    if (pin.type === 'stay') {
+      const s = pin.stay || {};
+      return [s.place || s.address || '', s.name || ''].map((x) => String(x || '').trim())
+        .filter((x, i, a) => x && a.indexOf(x) === i);
+    }
+    const q = String((pin.item && pin.item.place) || '').trim();
+    return q ? [q] : [];
+  }
   function pinTitle(pin) {
     if (!pin) return '';
     return pin.type === 'stay' ? (pin.stay && pin.stay.name) || '숙소' : (pin.item && pin.item.place) || '';
   }
   function gmapCoordsUrl(ll) {
     return 'https://www.google.com/maps/search/?api=1&query=' + Number(ll.lat).toFixed(6) + ',' + Number(ll.lng).toFixed(6);
+  }
+  /* v1.8.0-r4 — 구글맵 링크에서 위도·경도 뽑기
+     · https://www.google.com/maps/place/.../@35.6585805,139.7454329,17z
+     · ...data=!4m6!3m5!1s...!8m2!3d35.6585805!4d139.7454329!16z...
+     · ?q=35.6585805,139.7454329 · ?query=loc:35.6585805,139.7454329 · ?ll=35.6585805,139.7454329
+     단축 링크(maps.app.goo.gl 등)는 좌표가 없어 null 을 돌려준다. */
+  function parseMapCoords(input) {
+    const raw = String(input == null ? '' : input).trim();
+    if (!raw) return null;
+    let s = raw;
+    try { s = decodeURIComponent(raw); } catch (e) { s = raw; }
+    s = s.replace(/\s+/g, ' ');
+    const make = (la, ln) => {
+      const lat = Number(la), lng = Number(ln);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+      return { lat: lat, lng: lng };
+    };
+    // 1) 장소 좌표 !3d위도!4d경도 (가장 정확 · 장소 핀의 실제 좌표)
+    let m = s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+    if (m) return make(m[1], m[2]);
+    // 2) 지도 화면 중심 @위도,경도,17z
+    m = s.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+    if (m) return make(m[1], m[2]);
+    // 3) ?q= · ?query= · ?ll= · ?center= · ?destination= · ?daddr=
+    const qi = s.indexOf('?');
+    if (qi >= 0) {
+      const qs = s.slice(qi + 1).split('#')[0];
+      try {
+        const p = new URLSearchParams(qs);
+        const keys = ['q', 'query', 'll', 'center', 'destination', 'daddr'];
+        for (let i = 0; i < keys.length; i++) {
+          let v = p.get(keys[i]);
+          if (!v) continue;
+          v = String(v).replace(/^\s*loc\s*:\s*/i, '');
+          const mm = v.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+          if (mm) { const c = make(mm[1], mm[2]); if (c) return c; }
+        }
+      } catch (e) { /* ignore */ }
+    }
+    // 4) 물음표 없이 q=lat,lng 만 적은 조각
+    m = s.match(/(?:^|[?&,\s])(?:q|query|ll|center)\s*=\s*(?:loc\s*:\s*)?(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/i);
+    if (m) return make(m[1], m[2]);
+    // 5) "35.6585805,139.7454329" 좌표만 적은 경우
+    m = s.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (m) return make(m[1], m[2]);
+    return null;
+  }
+  /* maps.app.goo.gl · goo.gl/maps · g.co 같은 단축 링크 (브라우저 CORS 로 풀 수 없어 안내만) */
+  function isShortMapLink(input) {
+    const s = String(input == null ? '' : input).trim();
+    if (!s) return false;
+    return /^(?:https?:\/\/)?(?:maps\.app\.goo\.gl|goo\.gl|g\.co)\//i.test(s);
   }
   function fallbackCenter(t) {
     // 여행의 다른 장소들(지금 보기 밖 포함)의 평균, 없으면 국가 기본값
@@ -212,6 +276,16 @@
   async function searchPlace(q, t) {
     const found = await geocodeSmart(q, t);
     return found ? found.results : null;
+  }
+  /* v1.8.0-r4 — 핀의 검색어(숙소: 주소 → 이름)를 차례로 시도해 처음 찾은 결과를 돌려준다 */
+  async function geocodePin(pin, t) {
+    const list = pinQueries(pin);
+    for (let i = 0; i < list.length; i++) {
+      let found = null;
+      try { found = await geocodeSmart(list[i], t); } catch (e) { found = null; }
+      if (found && found.results && found.results.length) return found;
+    }
+    return null;
   }
   function resName(r) {
     const n = String((r && r.name) || '').trim();
@@ -707,14 +781,13 @@
     try {
       while (state && overlay) {
         const stAtStart = state;
-        const pin = stAtStart.pins.find((p) => !p.coord && !stAtStart.geoDone.has(p.key) && !stAtStart.geoPending.has(p.key) && pinQuery(p));
+        const pin = stAtStart.pins.find((p) => !p.coord && !stAtStart.geoDone.has(p.key) && !stAtStart.geoPending.has(p.key) && pinQueries(p).length);
         if (!pin) break;
         stAtStart.geoPending.add(pin.key);
         updateGeoHint();
         renderSheet();
-        const q = pinQuery(pin);
         let found = null;
-        try { found = await geocodeSmart(q, stAtStart.t); } catch (e) { found = null; }
+        try { found = await geocodePin(pin, stAtStart.t); } catch (e) { found = null; }
         const results = found ? found.results : null;
         let ok = false;
         if (results && results.length) {
@@ -1237,14 +1310,17 @@
     }
     async function open(init) {
       st.destroyed = false;
+      const mySeq = ++st.seq;
+      // v1.8.0-r4 — 지도를 기다리기 전에 이전 좌표·핀을 먼저 비운다 (붙여넣은 링크 좌표가 옛 핀보다 우선)
+      st.results = []; st.selectedIdx = -1; st.error = '';
+      st.target = null; st.geoLabel = '';
+      if (st.marker && st.map) { try { st.map.removeLayer(st.marker); } catch (e) { /* ignore */ } }
+      st.marker = null;
+      renderRes(false);
       let ok = false;
       try { ok = await ensureMap(); } catch (e) { ok = false; }
-      if (st.destroyed) return;
+      if (st.destroyed || st.seq !== mySeq) return;
       if (!ok) { setInfo('지도를 불러오지 못했어요', 'err'); return; }
-      st.results = []; st.selectedIdx = -1; st.error = ''; st.seq++;
-      st.target = null; st.geoLabel = '';
-      if (st.marker) { try { st.map.removeLayer(st.marker); } catch (e) { /* ignore */ } st.marker = null; }
-      renderRes(false);
       requestAnimationFrame(() => { try { if (st.map) st.map.invalidateSize(false); } catch (e) { /* ignore */ } });
       const hasCoord = init && Number.isFinite(Number(init.lat)) && Number.isFinite(Number(init.lng)) && init.lat !== null && init.lng !== null && init.lat !== '' && init.lng !== '';
       if (hasCoord) {
@@ -1360,11 +1436,11 @@
     compactGeoRunning = true;
     try {
       while (compact === st && !st.destroyed && st.pins) {
-        const pin = st.pins.find((p) => !p.coord && !st.geoDone.has(p.key) && pinQuery(p));
+        const pin = st.pins.find((p) => !p.coord && !st.geoDone.has(p.key) && pinQueries(p).length);
         if (!pin) break;
         st.geoDone.add(pin.key);
         let found = null;
-        try { found = await geocodeSmart(pinQuery(pin), st.t); } catch (e) { found = null; }
+        try { found = await geocodePin(pin, st.t); } catch (e) { found = null; }
         if (compact !== st || st.destroyed) break;
         const r = found && found.results && found.results[0];
         if (!r) continue;
@@ -1424,6 +1500,8 @@
   FT.TravelMap = {
     open: openMap, close: closeOverlay, _geocodeCache: geoCache,
     mountMiniPicker: mountMiniPicker, searchPlaces: searchPlace,
-    mountCompact: mountCompact, destroyCompact: destroyCompact
+    mountCompact: mountCompact, destroyCompact: destroyCompact,
+    parseMapCoords: parseMapCoords, isShortMapLink: isShortMapLink, _pinQueries: pinQueries
   };
+  FT.parseMapCoords = parseMapCoords;
 })(window.FT = window.FT || {});

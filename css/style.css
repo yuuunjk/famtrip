@@ -1832,6 +1832,13 @@ body[data-mode="adult"] .tabs{margin-top:11px}
 .geo-check-top{display:flex;align-items:center;gap:7px;min-width:0}
 .geo-toggle{flex:none;width:auto;padding:0 12px;height:34px;font-size:12px}
 .geo-saved{flex:1;min-width:0;font-size:10px;font-weight:700;color:var(--teal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* v1.8.0-r4 — 숙소 위치 미니 지도 · 구글맵 링크 안내 */
+.geo-title{flex:none;font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap}
+.map-url-msg{margin-top:6px;font-size:10.5px;line-height:1.4;font-weight:700;color:var(--teal);word-break:break-word}
+.map-url-msg[hidden]{display:none}
+.map-url-msg.ok{color:var(--teal)}
+.map-url-msg.warn{color:var(--danger)}
+.stay-geo .mini-map-wrap{margin-top:6px}
 .mini-map-wrap{margin-top:8px;border:1px solid var(--line);border-radius:14px;background:var(--cream2);padding:8px;display:flex;flex-direction:column;gap:6px}
 .mini-map-wrap[hidden]{display:none}
 .mini-map-search{display:flex;gap:5px}
