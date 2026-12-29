@@ -692,8 +692,8 @@
       return '<div class="trip-item' + (on ? ' on' : '') + '">' +
         '<button class="ti-ico" type="button" data-t="pick" data-id="' + t.id + '" style="border:1px solid var(--line)">' + (t.kind === 'domestic' ? '🚗' : '✈️') + '</button>' +
         '<button class="ti-txt" type="button" data-t="pick" data-id="' + t.id + '" style="text-align:left;min-width:0;flex:1"><b>' + esc(t.title) + '</b><small>' + esc(meta) + '</small></button>' +
-        '<button class="ti-btn" type="button" data-t="edit" data-id="' + t.id + '" aria-label="여행 편집">✎</button>' +
-        '<button class="ti-btn" type="button" data-t="del" data-id="' + t.id + '" aria-label="여행 삭제">🗑</button>' +
+        '<button class="ti-btn" type="button" data-t="edit" data-id="' + t.id + '" aria-label="여행 수정" title="수정">✏️</button>' +
+        '<button class="ti-btn" type="button" data-t="del" data-id="' + t.id + '" aria-label="삭제" title="삭제">🗑</button>' +
         '</div>';
     }).join('');
     const sh = openSheet({

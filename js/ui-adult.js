@@ -42,6 +42,21 @@
   function currencyOptions(selected) {
     return S.CURRENCIES.map((c) => '<option value="' + c.code + '"' + (c.code === selected ? ' selected' : '') + '>' + c.sym + ' ' + c.name + ' (' + c.code + ')' + '</option>').join('');
   }
+  /* v1.8.0-r3 — 숫자만 적은 3~4자리 시간(HHMM): 2005 → 20:05 · 905 → 09:05 (시 00~23 · 분 00~59 범위 밖이면 null) */
+  function timeFromDigits(s) {
+    const str = String(s || '').trim();
+    let m = /^(\d{2}):?(\d{2})$/.exec(str);
+    if (m) {
+      const h = +m[1], mi = +m[2];
+      return (h <= 23 && mi <= 59) ? m[1] + ':' + m[2] : null;
+    }
+    m = /^(\d):?(\d{2})$/.exec(str);
+    if (m) {
+      const mi = +m[2];
+      return (mi <= 59) ? '0' + m[1] + ':' + m[2] : null;
+    }
+    return null;
+  }
   function normalizeTime(v) {
     const s = String(v || '').trim();
     if (!s) return '';
@@ -51,6 +66,8 @@
       if (h <= 23 && mi <= 59) return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
       return null;
     }
+    /* v1.8.0-r3 — 2005 · 905 처럼 숫자만 적어도 시간으로 (범위 밖이면 null) */
+    if (/^\d{3,4}$/.test(s)) return timeFromDigits(s);
     const tm = FT.Parser.takeTime(s);
     if (tm && !tm.rest.trim()) return tm.time;
     return null;
@@ -101,12 +118,17 @@
     }
     const rows = list.map((f) => {
       const times = [f.depTime, f.arrTime].filter(Boolean).join(' → ');
-      return '<button class="fb-row" type="button" data-act="manage-flights" aria-label="' + esc((f.label || '항공·교통') + ' ' + (f.code || '') + ' 관리') + '">' +
+      /* v1.8.0-r3 — 📲 모바일 체크인 링크가 있으면 요약 바에서도 탭 한 번으로 열기 */
+      const cu = f.checkinUrl ? S.safeCheckinUrl(f.checkinUrl) : '';
+      return '<div class="fb-item">' +
+        '<button class="fb-row" type="button" data-act="manage-flights" aria-label="' + esc((f.label || '항공·교통') + ' ' + (f.code || '') + ' 관리') + '">' +
         '<b class="fb-label">' + esc(f.label || '항공·교통') + '</b>' +
         (f.code ? '<span class="fb-code">' + esc(f.code) + '</span>' : '') +
         (times ? '<span class="fb-time">' + esc(times) + '</span>' : '') +
         (f.terminal ? '<span class="fb-term">' + esc(f.terminal) + '</span>' : '') +
-        '</button>';
+        '</button>' +
+        (cu ? '<a class="fb-checkin" href="' + esc(cu) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc((f.label || '항공·교통') + (f.code ? ' ' + f.code : '') + ' 모바일 체크인 열기') + '">📲 체크인</a>' : '') +
+        '</div>';
     }).join('');
     return '<section class="flightbar" aria-label="항공·교통">' +
       '<div class="fb-top">' +
@@ -1564,18 +1586,24 @@
         box.innerHTML = '<div class="empty-line">아직 적은 항공·교통이 없어요.<br>비행기·기차·버스 편명과 시간을 적어 두면 경로 탭 위에 요약해서 보여 줘요.</div>';
         return;
       }
-      box.innerHTML = list.map((f) =>
-        '<div class="fl-item" data-id="' + esc(f.id) + '">' +
+      box.innerHTML = list.map((f) => {
+        /* v1.8.0-r3 — 📲 모바일 체크인 바로 열기 · ✏️ 수정 · 🗑 삭제(목록형 아이콘 버튼) */
+        const cu = f.checkinUrl ? S.safeCheckinUrl(f.checkinUrl) : '';
+        return '<div class="fl-item" data-id="' + esc(f.id) + '">' +
           '<div class="fl-txt"><b>' + esc(f.label || '항공·교통') + (f.code ? ' · ' + esc(f.code) : '') + '</b>' +
             (flightSummaryLine(f) ? '<small>' + esc(flightSummaryLine(f)) + '</small>' : '') + '</div>' +
-          '<button class="fl-btn" type="button" data-fl-edit="' + esc(f.id) + '">고치기</button>' +
-          '<button class="fl-btn del" type="button" data-fl-del="' + esc(f.id) + '" aria-label="지우기">✕</button>' +
-        '</div>').join('');
+          (cu ? '<a class="fl-checkin" data-fl-checkin href="' + esc(cu) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc((f.label || '항공·교통') + (f.code ? ' ' + f.code : '') + ' 모바일 체크인 열기') + '">📲 모바일 체크인</a>' : '') +
+          '<button class="fl-btn ed" type="button" data-fl-edit="' + esc(f.id) + '" aria-label="수정" title="수정">✏️</button>' +
+          '<button class="fl-btn del" type="button" data-fl-del="' + esc(f.id) + '" aria-label="삭제" title="삭제">🗑</button>' +
+        '</div>';
+      }).join('');
     }
     draw();
     sh.body.addEventListener('click', async (e) => {
       if (e.target.closest('#flClose')) { sh.close(); return; }
       if (e.target.closest('#flAdd')) { sh.close(); openFlightForm(null); return; }
+      /* 📲 모바일 체크인 링크는 새 탭으로 열기만 하고 수정/삭제 클릭과 겹치지 않게 한다 */
+      if (e.target.closest('[data-fl-checkin]')) { e.stopPropagation(); return; }
       const ed = e.target.closest('[data-fl-edit]');
       if (ed) {
         const f = (t.flights || []).find((x) => x.id === ed.getAttribute('data-fl-edit'));
@@ -1594,7 +1622,8 @@
       }
     });
   }
-  /* v1.8.0-r2 — 항공·교통 입력: 시간은 네이티브 time 선택기 · 출발지/도착지 2칸 · 구분 빠른 선택 칩 */
+  /* v1.8.0-r2 — 항공·교통 입력: 출발지/도착지 2칸 · 구분 빠른 선택 칩
+     v1.8.0-r3 — 출발/도착 시각 숫자 4자리 입력(2005 → 20:05) · 📲 모바일 체크인 링크(#flCheckin) */
   function timeInputVal(v) {
     const n = normalizeTime(v);
     if (!n) return '';
@@ -1620,8 +1649,8 @@
     const FL_QUICK_LABELS = ['가는 편', '오는 편', '경유·이동'];
     const curLabel = String(base.label || '').trim();
     const sh = FT.UI.openSheet({
-      kicker: editing ? '✎ 항공·교통 고치기' : '✈️ 항공·교통 추가',
-      title: editing ? '항공·교통 고치기' : '항공·교통 추가',
+      kicker: editing ? '✏️ 항공·교통 수정' : '✈️ 항공·교통 추가',
+      title: editing ? '항공·교통 수정' : '항공·교통 추가',
       body: '' +
         '<div class="fl-label-chips" role="group" aria-label="구분 빠른 선택">' +
           FL_QUICK_LABELS.map((v) => '<button class="fl-label-chip' + (curLabel === v ? ' on' : '') + '" type="button" data-fl-label="' + esc(v) + '" aria-pressed="' + (curLabel === v) + '">' + esc(v) + '</button>').join('') +
@@ -1631,8 +1660,8 @@
           '<label class="field"><span>편명 · 차편 (예: KE703)</span><input class="input" id="flCode" maxlength="20" placeholder="예: KE703" value="' + esc(base.code || '') + '"></label>' +
         '</div>' +
         '<div class="row2">' +
-          '<label class="field"><span>출발 시각</span><input class="input" type="time" id="flDep" step="60" value="' + esc(timeInputVal(base.depTime || '')) + '"></label>' +
-          '<label class="field"><span>도착 시각</span><input class="input" type="time" id="flArr" step="60" value="' + esc(timeInputVal(base.arrTime || '')) + '"></label>' +
+          '<label class="field"><span>출발 시각</span><input class="input" type="text" id="flDep" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="예: 0900 · 2005" value="' + esc(timeInputVal(base.depTime || '')) + '"></label>' +
+          '<label class="field"><span>도착 시각</span><input class="input" type="text" id="flArr" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="예: 0900 · 2005" value="' + esc(timeInputVal(base.arrTime || '')) + '"></label>' +
         '</div>' +
         '<div class="field"><span>출발지 → 도착지</span>' +
           '<div class="fl-route-row">' +
@@ -1642,6 +1671,8 @@
           '</div>' +
         '</div>' +
         '<label class="field"><span>예약번호 (선택)</span><input class="input" id="flRef" maxlength="30" placeholder="예: ABC123" value="' + esc(base.bookingRef || '') + '"></label>' +
+        /* v1.8.0-r3 — 📲 모바일 체크인 링크(선택): https:// 주소 · 없으면 https:// 자동 보정 */
+        '<label class="field"><span>모바일 체크인 링크 (선택)</span><input class="input" type="url" id="flCheckin" inputmode="url" autocomplete="off" spellcheck="false" placeholder="예: https://..." value="' + esc(base.checkinUrl || '') + '"></label>' +
         '<label class="field"><span>메모 (선택)</span><input class="input" id="flMemo" maxlength="60" placeholder="예: 좌석 3열 · 수하물 23kg" value="' + esc(base.memo || '') + '"></label>' +
         (editing
           ? '<button class="btn danger sm" type="button" id="flDel" style="margin-top:9px">이 항공·교통 지우기</button>' +
@@ -1672,25 +1703,69 @@
       syncLabelChips();
     });
     labelInput.addEventListener('input', syncLabelChips);
+    /* v1.8.0-r3 — 시각 입력: 숫자 4자리가 차면 2005 → 20:05 자동 변환 · blur 시 905 → 09:05 · 백스페이스는 : 를 그대로 지운다 */
+    function bindTimeInput(sel) {
+      const el = $(sel);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const clean = el.value.replace(/[^\d:]/g, '').slice(0, 5);
+        if (clean !== el.value) el.value = clean;
+        if (/^\d{4}$/.test(clean)) {
+          const n = timeFromDigits(clean);
+          if (n) el.value = n;
+        }
+      });
+      el.addEventListener('blur', () => {
+        const v = el.value.trim();
+        if (!v) return;
+        const n = normalizeTime(v);
+        if (n) el.value = n;   // 905 → 09:05 · 9:5 → 09:05 (잘못된 값은 그대로 두고 저장 때 토스트로 알린다)
+      });
+    }
+    bindTimeInput('#flDep');
+    bindTimeInput('#flArr');
+    /* 📲 모바일 체크인 링크도 blur 시 https:// 자동 보정(유효할 때만) */
+    const checkinInput = $('#flCheckin');
+    if (checkinInput) checkinInput.addEventListener('blur', () => {
+      const v = checkinInput.value.trim();
+      if (!v) return;
+      const n = S.safeCheckinUrl(v);
+      if (n) checkinInput.value = n;
+    });
     function saveOne(more) {
-      const tv = (sel) => {
-        const v = $(sel).value.trim();
-        if (!v) return '';
-        return timeInputVal(v) || normalizeTime(v) || v;
-      };
+      function timeOf(sel) {
+        const raw = $(sel).value.trim();
+        if (!raw) return '';
+        const n = normalizeTime(raw);
+        if (n === null) return null;
+        $(sel).value = n;
+        return n;
+      }
+      const dep = timeOf('#flDep');
+      const arr = timeOf('#flArr');
+      if (dep === null || arr === null) {
+        FT.UI.toast('시간은 00:00~23:59 사이로 적어 주세요 (예: 2005)'); return;
+      }
+      const urlRaw = $('#flCheckin').value.trim();
+      let checkinUrl = '';
+      if (urlRaw) {
+        checkinUrl = S.safeCheckinUrl(urlRaw);
+        if (!checkinUrl) { FT.UI.toast('체크인 링크는 https:// 로 시작하는 주소를 넣어 주세요'); return; }
+        $('#flCheckin').value = checkinUrl;
+      }
       const data = {
         label: $('#flLabel').value.trim() || (editing ? base.label : '') || '항공·교통',
         code: $('#flCode').value.trim().toUpperCase(),
-        depTime: tv('#flDep'), arrTime: tv('#flArr'),
-        terminal: joinTerminal($('#flFrom').value, $('#flTo').value), bookingRef: $('#flRef').value.trim(), memo: $('#flMemo').value.trim()
+        depTime: dep, arrTime: arr,
+        terminal: joinTerminal($('#flFrom').value, $('#flTo').value), bookingRef: $('#flRef').value.trim(), checkinUrl: checkinUrl, memo: $('#flMemo').value.trim()
       };
-      if (!data.code && !data.depTime && !data.arrTime && !data.terminal && !data.bookingRef && !data.memo) {
+      if (!data.code && !data.depTime && !data.arrTime && !data.terminal && !data.bookingRef && !data.checkinUrl && !data.memo) {
         FT.UI.toast('편명·시간·출발지/도착지 중 하나는 넣어 주세요'); return;
       }
       if (editing) S.updateFlight(t, flight.id, data);
       else S.addFlight(t, data);
       if (more) {
-        ['#flLabel', '#flCode', '#flDep', '#flArr', '#flFrom', '#flTo', '#flRef', '#flMemo'].forEach((s) => { $(s).value = ''; });
+        ['#flLabel', '#flCode', '#flDep', '#flArr', '#flFrom', '#flTo', '#flRef', '#flCheckin', '#flMemo'].forEach((s) => { $(s).value = ''; });
         syncLabelChips();
         const kick = sh.sheet.querySelector('.sheet-kicker');
         if (kick) kick.textContent = '✈️ 항공·교통 추가';
@@ -1699,7 +1774,7 @@
         return;
       }
       sh.close();
-      FT.UI.toast(editing ? '항공·교통을 고쳤어요' : '항공·교통을 추가했어요');
+      FT.UI.toast(editing ? '항공·교통을 수정했어요' : '항공·교통을 추가했어요');
     }
     $('#flSave').addEventListener('click', () => saveOne(false));
     if (!editing) $('#flMore').addEventListener('click', () => saveOne(true));
@@ -2456,8 +2531,8 @@
           ((s.place || s.memo) ? '<small class="si-memo">' + esc([s.place, s.memo].filter(Boolean).join(' · ')) + '</small>' : '') +
           (attN ? '<button class="si-att" type="button" data-st="att" data-id="' + s.id + '" aria-label="' + esc(s.name) + ' 예약서 ' + attN + '개 보기">📄 예약서 ' + attN + '</button>' : '') +
           '</span>' +
-          '<button class="ti-btn" type="button" data-st="edit" data-id="' + s.id + '" aria-label="숙소 편집">✎</button>' +
-          '<button class="ti-btn" type="button" data-st="del" data-id="' + s.id + '" aria-label="숙소 삭제">🗑</button>' +
+          '<button class="ti-btn" type="button" data-st="edit" data-id="' + s.id + '" aria-label="수정" title="수정">✏️</button>' +
+          '<button class="ti-btn" type="button" data-st="del" data-id="' + s.id + '" aria-label="삭제" title="삭제">🗑</button>' +
         '</div>';
       }).join('');
       sh.body.querySelector('#stayMgr').innerHTML =
@@ -2499,8 +2574,8 @@
     let atts = (stay && Array.isArray(stay.attachments)) ? stay.attachments.slice() : [];
     const dayOpts = (sel) => days.map((d) => '<option value="' + d + '"' + (d === sel ? ' selected' : '') + '>' + S.dateWithWeek(d) + '</option>').join('');
     const sh = FT.UI.openSheet({
-      kicker: editing ? '✎ 숙소 고치기' : '🏨 기간별 숙소 추가',
-      title: editing ? '숙소 고치기' : '어디에서 묵을까요?',
+      kicker: editing ? '✏️ 숙소 수정' : '🏨 기간별 숙소 추가',
+      title: editing ? '숙소 수정' : '어디에서 묵을까요?',
       body: '' +
         '<label class="field"><span>숙소 이름 (필수)</span><input class="input" id="stName" maxlength="40" placeholder="예: 하카타 엑셀 호텔" value="' + esc(base.name) + '"></label>' +
         '<div class="row2">' +
@@ -2572,7 +2647,7 @@
         return;
       }
       sh.close();
-      FT.UI.toast(editing ? '숙소를 고쳤어요' : '숙소를 추가했어요');
+      FT.UI.toast(editing ? '숙소를 수정했어요' : '숙소를 추가했어요');
     }
     $('#stSave').addEventListener('click', () => saveOne(false));
     if (!editing) $('#stMore').addEventListener('click', () => saveOne(true));

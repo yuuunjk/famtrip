@@ -356,7 +356,8 @@
     t.expenseCats = (Array.isArray(t.expenseCats) && t.expenseCats.length) ? t.expenseCats : ['식비', '교통', '숙소', '입장료'];
     t.rates = Array.isArray(t.rates) ? t.rates : [];
     /* v1.5.0 — ✈️ 항공·교통 핵심 정보 (여행 전체에 한 번 적어 두는 비행기·기차·버스 편)
-       [{ id, label:'가는 편', code:'KE703', depTime:'09:00', arrTime:'11:20', terminal:'인천 T2 → 나리타 T1', bookingRef:'ABC123', memo:'' }]
+       [{ id, label:'가는 편', code:'KE703', depTime:'09:00', arrTime:'11:20', terminal:'인천 T2 → 나리타 T1', bookingRef:'ABC123', checkinUrl:'https://...', memo:'' }]
+       v1.8.0-r3 — 📲 모바일 체크인 링크(checkinUrl): http(s)만 허용 · 스킴 없으면 https:// 자동 보정
        동기화(sync.js)는 trip 객체를 통째로 옮기므로 불러올 때 여기서 모양을 맞춰 준다 */
     t.flights = Array.isArray(t.flights) ? t.flights.filter((f) => f && typeof f === 'object').map((f) => ({
       id: f.id || uid('fl'),
@@ -366,6 +367,7 @@
       arrTime: String(f.arrTime || '').trim(),
       terminal: String(f.terminal || '').trim(),
       bookingRef: String(f.bookingRef || '').trim(),
+      checkinUrl: safeCheckinUrl(f.checkinUrl),
       memo: String(f.memo || '').trim()
     })) : [];
     /* v1.5.0 — 나라별 자동 통화의 수동 기본 통화(비워 두면 여행 지역으로 자동). 예: 'JPY' */
@@ -864,6 +866,22 @@
   }
 
   /* ---------------------------------------------------------- v1.5.0 ✈️ 항공·교통 */
+  /* v1.8.0-r3 — 📲 모바일 체크인 링크 정규화: http:// · https:// 만 허용(javascript: 등 차단)
+     스킴 없이 주소처럼 생겼으면(예: checkin.koreanair.com/...) https:// 를 붙여 준다. 잘못된 값은 '' */
+  function safeCheckinUrl(v) {
+    let s = String(v || '').trim();
+    if (!s) return '';
+    if (/[\s\u0000-\u001f]/.test(s)) return '';
+    if (/^(javascript|data|vbscript|file|blob):/i.test(s)) return '';
+    if (!/^https?:\/\//i.test(s)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return '';      // http(s) 가 아닌 다른 스킴
+      if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+(?:[:/?#].*)?$/i.test(s)) return '';  // 도메인처럼 생기지 않으면 거절
+      s = 'https://' + s;
+    }
+    const m = /^https?:\/\/([^\/?#\s]+)/i.exec(s);
+    if (!m || !/\./.test(m[1]) || /^\.|\.$|\.\./.test(m[1])) return '';
+    return s;
+  }
   function flightFields(f) {
     f = f || {};
     return {
@@ -874,13 +892,14 @@
       arrTime: String(f.arrTime || '').trim(),
       terminal: String(f.terminal || '').trim(),
       bookingRef: String(f.bookingRef || '').trim(),
+      checkinUrl: safeCheckinUrl(f.checkinUrl),
       memo: String(f.memo || '').trim()
     };
   }
   function addFlight(trip, f) {
     if (!trip) return null;
     const item = flightFields(f);
-    if (!item.code && !item.depTime && !item.arrTime && !item.terminal && !item.bookingRef && !item.memo) return null;
+    if (!item.code && !item.depTime && !item.arrTime && !item.terminal && !item.bookingRef && !item.checkinUrl && !item.memo) return null;
     trip.flights = Array.isArray(trip.flights) ? trip.flights : [];
     trip.flights.push(item);
     trip.updatedAt = Date.now();
@@ -1577,7 +1596,7 @@
     stayMapLink: stayMapLink, staysForDay: staysForDay, staysAll: staysAll, stayForDate: stayForDate,
     stayPeriodLabel: stayPeriodLabel, stayRangeText: stayRangeText,
     addStay: addStay, updateStay: updateStay, deleteStay: deleteStay,
-    addFlight: addFlight, updateFlight: updateFlight, deleteFlight: deleteFlight,
+    addFlight: addFlight, updateFlight: updateFlight, deleteFlight: deleteFlight, safeCheckinUrl: safeCheckinUrl,
     addExpense: addExpense, updateExpense: updateExpense, deleteExpense: deleteExpense,
     totalsByCur: totalsByCur, catTotals: catTotals, totalsText: totalsText, totalsByDate: totalsByDate,
     expensesByPay: expensesByPay, totalsByPay: totalsByPay,

@@ -2913,3 +2913,18 @@ input[type="time"].input::-webkit-calendar-picker-indicator{margin-left:0;opacit
 .fl-route-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:6px}
 .fl-route-row .input{min-width:0;width:100%}
 .fl-arrow{flex:none;font-family:"BusanDandi",sans-serif;font-weight:700;font-size:15px;line-height:1;color:var(--coral-deep);user-select:none}
+
+/* ============================================================
+   v1.8.0-r3 — ⌨️ 항공·교통 숫자 4자리 시각(2005 → 20:05) · 📲 모바일 체크인 링크 · ✏️/🗑 아이콘 버튼
+   ============================================================ */
+.fl-item .fl-btn.ed{width:30px;padding:0;background:var(--card);border-color:var(--line);font-size:13px;line-height:1}
+.fl-item .fl-btn.del{font-size:12px;line-height:1}
+.fl-checkin{flex:none;display:inline-flex;align-items:center;height:30px;padding:0 8px;border-radius:9px;background:var(--teal-soft);border:1px solid var(--teal-line);color:var(--teal);font-size:10.5px;font-weight:700;white-space:nowrap;text-decoration:none}
+.fl-checkin:active{filter:brightness(.97)}
+.fb-item{display:flex;align-items:center;gap:5px;min-width:0}
+.fb-item .fb-row{flex:1;min-width:0}
+.fb-checkin{flex:none;display:inline-flex;align-items:center;height:24px;padding:0 6px;border-radius:8px;background:var(--teal-soft);border:1px solid var(--teal-line);color:var(--teal);font-size:10px;font-weight:700;white-space:nowrap;text-decoration:none}
+@media (max-width:400px){
+  .fl-checkin{padding:0 6px;font-size:10px}
+  .fb-checkin{padding:0 5px;font-size:9.5px}
+}
