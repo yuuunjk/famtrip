@@ -431,6 +431,86 @@
     return res;
   }
 
+  /* ---------------------------------------------------------- ④ 📸 제품 · 매대 사진 인식 (v1.7.0)
+     japan-shopping v1.1.0 사진 자동 인식을 확장 — 일본어 제품명 · 한국어 설명 · 용도 · 추천 여부 · 예상 엔화 가격.
+     404 대체 모델 힌트 · 429/503 폴백 체인은 callGemini 를 그대로 쓴다. */
+  const AI_PROD_CAT = ['kaldi', 'donki', 'drug', 'seven', 'lawson', 'famima', 'muji', 'daiso', 'standard', 'uniqlo', 'loft', 'etc'];
+  const AI_CAT_ALIAS = {
+    '7-eleven': 'seven', '7eleven': 'seven', 'seven eleven': 'seven', 'seven-eleven': 'seven', 'セブン-イレブン': 'seven', 'セブンイレブン': 'seven', '세븐일레븐': 'seven', '세븐-일레븐': 'seven',
+    'ローソン': 'lawson', '로손': 'lawson',
+    'family mart': 'famima', 'familymart': 'famima', 'family-mart': 'famima', 'ファミリーマート': 'famima', '패밀리마트': 'famima', '패밀리 마트': 'famima',
+    '無印良品': 'muji', '무인양품': 'muji', '무인 양품': 'muji',
+    'ダイソー': 'daiso', '다이소': 'daiso', '100엔샵': 'daiso',
+    'standardproducts': 'standard', 'standard products': 'standard', 'スタンダードプロダクツ': 'standard', '스탠다드 프로덕츠': 'standard', '스탠다드프로덕츠': 'standard',
+    'ユニクロ': 'uniqlo', '유니클로': 'uniqlo',
+    'ロフト': 'loft', '로프트': 'loft',
+    'don_quijote': 'donki', 'don quijote': 'donki', 'donquijote': 'donki', 'don quixote': 'donki', 'ドン・キホーテ': 'donki', 'ドンキ': 'donki', '돈키호테': 'donki',
+    'drugstore': 'drug', 'drug store': 'drug', 'matsumoto': 'drug', 'matsukiyo': 'drug', 'マツモトキヨシ': 'drug', '드럭스토어': 'drug',
+    'kaldi coffee farm': 'kaldi', 'caldi': 'kaldi', 'カルディ': 'kaldi', '칼디': 'kaldi',
+    'conv': 'etc', 'konbini': 'etc', 'convenience': 'etc', 'convenience store': 'etc', 'コンビニ': 'etc', '편의점': 'etc',
+    'other': 'etc', '기타': 'etc'
+  };
+  async function analyzeProductPhoto(opts) {
+    const o = opts || {};
+    const imgParts = imageParts(o.dataUrls || o.images || o.dataUrl);
+    const prompt = [
+      '너는 일본 여행 쇼핑을 돕는 도우미야. 사진은 일본 매장 진열대·상품 패키지·가격표·캡처 중 하나야.',
+      sliceNote(imgParts.length),
+      '사진 속 글자(제품명·패키지·가격표)를 읽고, 알고 있는 일본 공식 제품 정보로 확인해서 아래 JSON 객체 하나만 답해.',
+      '사진에 상품이 여러 개면 가장 크게 보이는 대표 제품 하나를 골라. 설명·인사·마크다운 없이 JSON만.',
+      '- nameKo: 정확한 한국어 제품명 (예: "사론파스 (40매)")',
+      '- nameJa: 일본어 공식 제품명 (패키지에 적힌 그대로, 예: "サロンパス 40枚")',
+      '- desc: 한국어 설명 1~2문장 — 어떤 물건이고 무엇이 좋은지',
+      '- purpose: 용도 한 줄 (예: "어깨·허리 결림 완화", "아이 간식")',
+      '- recommend: 이 물건을 사는 걸 추천하는지 — "yes" | "maybe" | "no" 중 하나',
+      '- recommendWhy: 추천·비추천 이유 한 줄',
+      '- priceJpy: 사진이나 알려진 정보로 본 예상 엔화 가격 (숫자만, 예: 748). 확실하지 않으면 null',
+      '- cat: 이 제품을 사기 좋은 판매처 하나만 — kaldi(칼디) | donki(돈키호테) | drug(드럭스토어) | seven(세븐일레븐) | lawson(로손) | famima(패밀리마트) | muji(무인양품) | daiso(다이소) | standard(스탠다드 프로덕츠) | uniqlo(유니클로) | loft(로프트) | etc(기타)',
+      '- tip: 구매 팁 한 줄 (선택, 없으면 "")',
+      '사진으로 확실하지 않은 값은 지어내지 말고 빈 문자열 또는 null 로 둬.'
+    ].join('\n');
+    const schema = {
+      type: 'OBJECT',
+      properties: {
+        nameKo: { type: 'STRING' }, nameJa: { type: 'STRING' },
+        desc: { type: 'STRING' }, purpose: { type: 'STRING' },
+        recommend: { type: 'STRING' }, recommendWhy: { type: 'STRING' },
+        priceJpy: { type: 'NUMBER', nullable: true },
+        cat: { type: 'STRING' }, tip: { type: 'STRING' }
+      },
+      required: ['nameKo', 'nameJa', 'desc', 'purpose', 'recommend', 'cat']
+    };
+    const out = await callGemini(imgParts.concat([{ text: prompt }]), schema);
+    const nameKo = String(out.nameKo || '').trim().slice(0, 80);
+    const nameJa = String(out.nameJa || '').trim().slice(0, 80);
+    if (!nameKo && !nameJa) {
+      const e = new Error('empty');
+      e.code = 'empty';
+      throw finalize(e);
+    }
+    let cat = String(out.cat || '').toLowerCase().replace(/[\u300c\u300d"'`\[\]]/g, '').trim();
+    if (Object.prototype.hasOwnProperty.call(AI_CAT_ALIAS, cat)) cat = AI_CAT_ALIAS[cat];
+    if (AI_PROD_CAT.indexOf(cat) < 0) cat = 'etc';
+    const recRaw = String(out.recommend || '').toLowerCase().trim();
+    const recommend = /(^|[^a-z])(no|not|avoid|false|0)([^a-z]|$)|비추|안 사|사지 마/.test(recRaw) ? 'no'
+      : (/maybe|보통|상황|취향|depends/.test(recRaw) ? 'maybe' : 'yes');
+    let priceJpy = null;
+    if (out.priceJpy !== null && out.priceJpy !== undefined && out.priceJpy !== '') {
+      const n = Number(String(out.priceJpy).replace(/[^0-9.]/g, ''));
+      if (isFinite(n) && n > 0) priceJpy = Math.round(n);
+    }
+    return {
+      nameKo: nameKo || nameJa, nameJa: nameJa || nameKo,
+      desc: String(out.desc || '').trim().slice(0, 320),
+      purpose: String(out.purpose || '').trim().slice(0, 80),
+      recommend: recommend,
+      recommendWhy: String(out.recommendWhy || '').trim().slice(0, 140),
+      priceJpy: priceJpy,
+      cat: cat,
+      tip: String(out.tip || '').trim().slice(0, 160)
+    };
+  }
+
   /* ---------------------------------------------------------- ③ 추천 일정 (v1.3.0)
      여행 조건·기존 일정·숙소 글자만 Gemini에 보내 추천 장소 JSON을 받아온다 (사진 없음) */
   function normTime(v, slot) {
@@ -565,6 +645,7 @@
     hasKey: hasKey,
     listModels: listModels,
     analyzeShoppingCapture: analyzeShoppingCapture,
+    analyzeProductPhoto: analyzeProductPhoto,
     recognizeReceipt: recognizeReceipt,
     recommendItinerary: recommendItinerary,
     aiErrText: aiErrText,

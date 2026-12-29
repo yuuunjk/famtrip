@@ -132,6 +132,8 @@
   const App = {
     ui: {
       tab: 'route', day: null, expCat: null, expScope: 'all', packCat: null, store: null,
+      /* v1.7.0 — 🛍️ 쇼핑 하위 전환(내 리스트 · 추천템 도감 · AI 제품 인식 · 근처 매장)과 도감 필터·검색 */
+      shopSub: 'list', shopCat: 'all', shopBrand: 'all', shopQuery: '',
       /* v1.3.0 — 경비 보기(분류별|날짜별) · 날짜 필터 */
       expView: 'date', expDate: 'all',
       kidTab: 'schedule', mapView: 'world', regionSel: 'JPN',
@@ -144,7 +146,7 @@
     ready: false
   };
   FT.App = App;
-  FT.VERSION = 'v1.6.0';
+  FT.VERSION = 'v1.7.0';
 
   function currentTrip() { return S.currentTrip(); }
 
@@ -163,6 +165,10 @@
     if (!trip.packingCats.includes(ui.packCat)) ui.packCat = trip.packingCats[0];
     if (!trip.stores.includes(ui.store)) ui.store = trip.stores[0];
     if (ui.tab !== 'route' && ui.tab !== 'expense' && ui.tab !== 'packing' && ui.tab !== 'shopping') ui.tab = 'route';
+    if (['list', 'catalog', 'ai', 'near'].indexOf(ui.shopSub) < 0) ui.shopSub = 'list';
+    if (ui.shopCat == null) ui.shopCat = 'all';
+    if (ui.shopBrand == null) ui.shopBrand = 'all';
+    if (ui.shopQuery == null) ui.shopQuery = '';
     if (ui.kidTab !== 'schedule' && ui.kidTab !== 'map' && ui.kidTab !== 'allowance') ui.kidTab = 'schedule';
     if (ui.mapView !== 'world' && ui.mapView !== 'korea') ui.mapView = 'world';
     if (ui.mapMode !== 'prov' && ui.mapMode !== 'muni') ui.mapMode = 'prov';

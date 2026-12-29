@@ -549,8 +549,20 @@
       '</div>';
   }
 
-  /* ========================================================== ④ 쇼핑리스트 */
+  /* ========================================================== ④ 쇼핑리스트
+     v1.7.0 — 하위 전환 4개(📝 내 리스트 · 🗾 추천템 도감 · 📸 AI 제품 인식 · 📍 근처 매장)
+     나머지 세 화면은 js/shop.js 가 그리고, 여기는 기존 내 쇼핑 리스트를 그대로 이어 간다. */
   function tabShopping(t) {
+    const sub = ui().shopSub || 'list';
+    const nav = FT.Shop ? FT.Shop.subnavHTML() : '';
+    if (sub !== 'list' && FT.Shop) {
+      if (sub === 'catalog') return nav + FT.Shop.catalogHTML(t);
+      if (sub === 'ai') return nav + FT.Shop.aiHTML(t);
+      if (sub === 'near') return nav + FT.Shop.nearHTML(t);
+    }
+    return nav + shopListHTML(t);
+  }
+  function shopListHTML(t) {
     const store = ui().store;
     const domestic = t.kind === 'domestic';
     const chips = t.stores.map((s) => '<button class="store' + (s === store ? ' on' : '') + '" type="button" data-act="pick-store" data-cat="' + esc(s) + '">' + esc(s) + '</button>').join('');
@@ -594,7 +606,7 @@
       '<div class="shop-page"><div class="shop-head"><h2>' + esc(store) + ' 살 것</h2>' +
         '<div class="shop-right"><a class="shop-map" href="' + esc(S.mapsSearchLink(store)) + '" target="_blank" rel="noopener">📍 근처 ' + esc(store) + '</a>' +
         '<span class="shop-cnt"><b>' + bought + '</b> / ' + mine.length + ' 샀어요</span></div></div>' +
-      (mine.length ? '<section class="plist" aria-label="쇼핑 상품">' + cards + '</section>' : '<div class="empty-line">' + esc(store) + '에서 살 것이 아직 없어요. 캡쳐를 올리거나 ＋ 상품 추가로 넣어 보세요.</div>') + '</div>';
+      (mine.length ? '<section class="plist" aria-label="쇼핑 상품">' + cards + '</section>' : '<div class="empty-line">' + esc(store) + '에서 살 것이 아직 없어요. 캡쳐를 올리거나 ＋ 상품 추가 · 🗾 추천템 도감에서 골라 담아 보세요.</div>') + '</div>';
   }
 
   /* ========================================================== 사진 업로드 */
@@ -2524,6 +2536,8 @@
     /* v1.6.0 — 📖 추억 한 권 PDF 가 경비 계산을 똑같이 쓰도록 공개 */
     listKrw: listKrw, expKrwOf: expKrwOf, expenseCur: expenseCur, diaryPhotoSrc: diaryPhotoSrc, capSrc: capSrc, photoSrc: photoSrc,
     afterRender: function (t) {
+      /* v1.7.0 — 🗾 추천템 도감 검색 입력 (다시 그리지 않고 목록만 거른다) */
+      if (FT.Shop && FT.Shop.afterRender) FT.Shop.afterRender(t);
       /* v1.3.0-r1 — 📌 미정 카드의 📅 날짜로 옮기기 (투명 <select> 가 고르면 바로 그 날짜로 이동) */
       if (!bindMoveDateOnce.done) {
         bindMoveDateOnce.done = true;

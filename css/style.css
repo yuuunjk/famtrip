@@ -2423,3 +2423,150 @@ body[data-mode="adult"] .tabs{margin-top:11px}
   .topbar .icon-btn{width:26px;height:26px}
   .topbar .mode-chip{padding:0 6px;font-size:10px}
 }
+
+/* ============================================================
+   v1.7.0 — 🛍️ 쇼핑 탭 확장 (japan-shopping 기능 통합)
+     · 하위 전환: 📝 내 쇼핑 리스트 · 🗾 일본 추천템 도감 · 📸 AI 제품 인식 · 📍 근처 매장
+     · 🗾 도감 — 검색 · 분류/매장 필터 · 카드 격자(사진 · 일본어 이름 · 엔화+원화 · 구매 팁 · ＋ 리스트에 담기)
+     · 📸 AI 인식 — 사진 고르기 · 결과 카드(용도 · 추천 · 예상 가격 · 담기 / 바로 구매 기록)
+     · 📍 근처 매장 — 숙소 기준 위치 카드 + 매장 6종 구글 지도 검색 버튼
+   ============================================================ */
+.shop-subnav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:10px;padding:4px;border-radius:15px;background:var(--tab-bg);border:1px solid var(--line)}
+.snav{height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;gap:3px;font-size:11.5px;font-weight:700;color:var(--muted);white-space:nowrap;letter-spacing:-.02em;min-width:0;padding:0 2px}
+.snav .sn-e{font-size:12.5px;line-height:1;flex:none}
+.snav.on{background:var(--card);color:var(--deep);box-shadow:0 1px 2px rgba(30,50,56,.08),0 3px 8px -4px rgba(30,50,56,.2),inset 0 -2px 0 var(--coral)}
+@media (max-width:420px){ .snav{font-size:10.8px;gap:2px} .snav .sn-e{font-size:11.5px} }
+@media (max-width:359px){ .snav{font-size:9.8px} .snav .sn-e{font-size:10.5px} }
+
+/* ---------- 🗾 추천템 도감 ---------- */
+.cat-page{margin-top:10px}
+.cat-jpnote{margin-top:0;margin-bottom:9px;padding:8px 10px;border-radius:12px;background:var(--cream2);border:1px solid var(--line);font-size:11px;line-height:1.45;color:var(--ink2)}
+.cat-jpnote b{font-weight:700;color:var(--ink)}
+.cat-search{position:relative}
+.cat-search .cs-ico{position:absolute;left:11px;top:50%;transform:translateY(-50%);font-size:13px;line-height:1;pointer-events:none;opacity:.75}
+.cat-search input{width:100%;height:40px;border-radius:13px;border:1.5px solid var(--line);background:#FFFFFF;padding:0 12px 0 34px;font-size:13px;color:var(--ink);outline:none;-webkit-appearance:none;appearance:none}
+.cat-search input::placeholder{color:#8B9694}
+.cat-search input:focus{border-color:var(--light);box-shadow:0 0 0 3px rgba(46,106,112,.16)}
+.cat-page .cat-cats{margin-top:8px}
+.cat-page .cat-brands{margin-top:6px}
+.chip-lab{flex:none;font-size:10px;font-weight:700;color:var(--muted);padding:0 2px 0 4px;white-space:nowrap}
+.cat-meta{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-top:9px;padding:0 2px}
+.cat-meta b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:12.5px;color:var(--deep);white-space:nowrap}
+.cat-rate{font-size:10px;color:var(--muted);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;margin-top:8px;align-items:stretch}
+.ccard{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow)}
+.ccard.added{border-color:rgba(29,77,84,.28)}
+.cimg{position:relative;display:block;width:100%;aspect-ratio:4/3;background:#FFFFFF;overflow:hidden;flex:none}
+.cimg img{display:block;width:100%;height:100%;object-fit:contain;padding:2px}
+.cflag{position:absolute;left:6px;top:6px;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.93);border:1px solid var(--line);font-size:9px;font-weight:700;color:var(--coral-deep);white-space:nowrap;line-height:1}
+.cbody{display:flex;flex-direction:column;min-width:0;flex:1;padding:7px 9px 0}
+.cbody .cja{font-size:9.8px;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cko{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:left;font-family:"BusanDandi",sans-serif;font-weight:700;font-size:13px;line-height:1.28;color:var(--ink);margin-top:1px;min-height:33px}
+.cprc{display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 5px;margin-top:3px}
+.cprc b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:13.5px;line-height:1.15;color:var(--deep);white-space:nowrap}
+.cprc span{font-size:9.5px;font-weight:700;color:var(--muted);white-space:nowrap}
+.ctag{font-size:9px;color:#6B7A7A;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctip{display:flex;gap:3px;margin-top:4px;padding:4px 6px;border-radius:8px;background:var(--cream2);font-size:9.4px;line-height:1.4;color:var(--ink2);overflow:hidden}
+.ctip i{font-style:normal;flex:none}
+.ctip span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.cadd{flex:none;margin:7px 9px 9px;height:32px;border-radius:10px;background:var(--coral);color:#FFFFFF;font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap;box-shadow:0 6px 12px -9px rgba(185,83,61,.9)}
+.cadd.on{background:var(--teal-soft);border:1px solid var(--teal-line);color:var(--deep);box-shadow:none}
+.cat-empty{display:flex;flex-direction:column;align-items:center;gap:3px;margin-top:9px;padding:20px 10px;border-radius:15px;border:1px dashed var(--line2);background:var(--cream2);text-align:center}
+.cat-empty span{font-size:26px;line-height:1}
+.cat-empty b{font-size:13px;color:var(--ink)}
+.cat-empty small{font-size:10.5px;color:var(--muted)}
+.cat-foot{margin-top:10px;padding:0 2px;font-size:9.5px;line-height:1.5;color:var(--muted)}
+
+/* 도감 상세 시트 */
+.cd-hero{width:100%;border-radius:14px;overflow:hidden;background:#F4F1E9;border:1px solid var(--line)}
+.cd-hero img{display:block;width:100%;max-height:230px;object-fit:contain;margin:0 auto}
+.cd-ja{margin-top:9px;font-size:12px;line-height:1.35;color:var(--ink2);font-weight:500;overflow-wrap:anywhere}
+.cd-sub{font-size:10.5px;color:var(--muted);margin-top:2px}
+.cd-price{display:flex;align-items:baseline;gap:7px;margin-top:6px}
+.cd-price b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:19px;color:var(--deep);white-space:nowrap}
+.cd-price span{font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap}
+.cd-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.cd-chips span{display:inline-flex;align-items:center;height:23px;padding:0 8px;border-radius:999px;background:var(--sand-soft);border:1px solid var(--line);font-size:10px;font-weight:700;color:var(--ink2);white-space:nowrap}
+.cd-chips span.jp{background:var(--coral-soft);border-color:var(--coral-line);color:var(--coral-deep)}
+.cd-sec{margin-top:10px;padding-top:9px;border-top:1px dashed var(--line2)}
+.cd-sec h3{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:12.5px;color:var(--ink)}
+.cd-sec p{margin-top:3px;font-size:12px;line-height:1.6;color:var(--ink2);white-space:pre-line;overflow-wrap:anywhere}
+.cd-note{margin-top:10px;font-size:10px;line-height:1.5;color:var(--muted)}
+
+/* ---------- 📸 AI 제품 인식 ---------- */
+.shop-ai{margin-top:10px}
+.ai-head{display:flex;align-items:center;gap:9px;padding:11px 12px;border-radius:16px;background:linear-gradient(160deg,#F6F1E7 0%,#EFE9DC 100%);border:1px solid var(--line)}
+.ai-ico{flex:none;width:38px;height:38px;border-radius:12px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-size:18px;line-height:1}
+.ai-head b{display:block;font-family:"BusanDandi",sans-serif;font-weight:700;font-size:14px;color:var(--ink);line-height:1.25}
+.ai-head small{display:block;font-size:10.5px;line-height:1.4;color:var(--muted);margin-top:1px}
+.ai-nokey{margin-top:10px}
+.ai-settings{width:100%;margin-top:8px}
+.ai-priv{margin-top:7px;padding:0 2px;font-size:9.5px;line-height:1.5;color:var(--muted)}
+.shop-ai #shopAiBox{margin-top:10px;padding:12px;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+.ai-drop{display:flex;flex-direction:column;align-items:center;gap:3px;padding:14px 8px;border-radius:13px;border:1.5px dashed var(--line2);background:var(--cream2);text-align:center}
+.ai-drop-ico{font-size:28px;line-height:1}
+.ai-drop b{font-size:12.5px;color:var(--ink)}
+.ai-drop span{font-size:10.5px;color:var(--muted);line-height:1.4}
+.ai-pick,.ai-run{width:100%;margin-top:9px}
+.ai-prev{display:flex;align-items:center;gap:10px}
+.ai-prev img{flex:none;width:96px;height:96px;border-radius:12px;border:1px solid var(--line);object-fit:cover;background:#F4F1E9}
+.ai-prev-meta{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.ai-prev-meta b{max-width:100%;font-size:12px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-prev-meta span{font-size:10px;color:var(--muted);line-height:1.4}
+.ai-repick{height:28px;padding:0 9px;border-radius:8px;background:var(--sand-soft);border:1px solid var(--line);font-size:10.5px;font-weight:700;color:var(--ink2);white-space:nowrap}
+.ai-err{margin-top:9px;overflow-wrap:anywhere}
+.ai-res{margin-top:11px;padding-top:11px;border-top:1px dashed var(--line2)}
+.air-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.air-badge{font-size:10px;font-weight:700;color:var(--muted);white-space:nowrap}
+.air-rec{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.air-rec.yes{background:var(--teal-soft);border:1px solid var(--teal-line);color:var(--deep)}
+.air-rec.maybe{background:var(--cream2);border:1px solid var(--line);color:var(--ink2)}
+.air-rec.no{background:#EEF2F2;border:1px solid #C6D3D4;color:#54686B}
+.ai-res .cja{margin-top:6px;font-size:11px}
+.air-name{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:17px;line-height:1.25;color:var(--ink);margin-top:1px;overflow-wrap:anywhere}
+.air-desc{margin-top:5px;font-size:11.5px;line-height:1.55;color:var(--ink2);overflow-wrap:anywhere}
+.air-dl{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.air-dl > div{display:flex;align-items:flex-start;gap:8px;font-size:11.5px;line-height:1.45}
+.air-dl dt{flex:none;width:56px;font-weight:700;color:var(--muted);white-space:nowrap}
+.air-dl dd{flex:1;min-width:0;margin:0;font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.air-dl dd em{font-style:normal;margin-left:3px;font-size:10.5px;font-weight:700;color:var(--deep);white-space:nowrap}
+.air-none{color:var(--muted)}
+.air-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:11px}
+.air-btns .btn{width:100%;height:42px;border-radius:12px;font-size:12.5px;padding:0 6px}
+.air-btns .btn.primary{background:var(--coral);border:0;box-shadow:0 8px 14px -10px rgba(185,83,61,.9)}
+.air-btns .btn.soft{background:var(--soft);border:1.5px solid #CDE0DE;color:var(--deep)}
+
+/* ---------- 📍 숙소 근처 매장 ---------- */
+.shop-near{margin-top:10px}
+.near-base{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:16px;background:linear-gradient(135deg,#F1F6F5 0%,#EAF1F0 100%);border:1.5px solid #CDE0DE;box-shadow:var(--shadow)}
+.near-base.none{background:var(--cream2);border:1.5px dashed var(--line2);box-shadow:none}
+.nb-ico{flex:none;width:38px;height:38px;border-radius:12px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-size:18px;line-height:1}
+.nb-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.nb-kick{font-size:9.5px;font-weight:700;color:var(--deep);white-space:nowrap}
+.near-base.none .nb-kick{color:var(--muted)}
+.nb-txt b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:14px;line-height:1.25;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nb-txt small{font-size:10px;line-height:1.35;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nb-map{flex:none;display:inline-flex;align-items:center;height:26px;padding:0 9px;border-radius:999px;background:var(--card);border:1px solid var(--teal-line);color:var(--deep);font-size:10.5px;font-weight:700;white-space:nowrap;text-decoration:none}
+.near-manage{width:100%;height:38px;margin-top:8px;border-radius:12px;background:var(--card);border:1px dashed var(--line2);font-size:11.5px;font-weight:700;color:var(--teal);white-space:nowrap}
+.near-jpnote{margin-top:9px;margin-bottom:0}
+.near-hint{margin-top:9px;padding:0 2px;font-size:10.5px;line-height:1.45;color:var(--muted)}
+.near-hint b{color:var(--ink2);font-weight:700}
+.near-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
+.nstore{display:flex;align-items:center;gap:8px;min-width:0;min-height:56px;padding:8px 9px;border-radius:14px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);text-decoration:none}
+.ns-ico{flex:none;width:32px;height:32px;border-radius:10px;background:var(--cream2);border:1px solid var(--line);display:grid;place-items:center;font-size:16px;line-height:1}
+.ns-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.ns-txt b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:12.5px;line-height:1.25;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ns-txt small{font-size:9.5px;line-height:1.35;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ns-go{flex:none;font-size:15px;line-height:1;color:var(--muted)}
+.near-foot{margin-top:9px;padding:0 2px;font-size:9.5px;line-height:1.5;color:var(--muted)}
+.near-foot b{color:var(--ink2);font-weight:700}
+@media (min-width:700px){ .near-grid{grid-template-columns:repeat(3,minmax(0,1fr))} }
+@media (min-width:1000px){ .shop-ai,.shop-near{max-width:640px} }
+@media (max-width:999px){
+  .shop-subnav{margin-top:12px}
+  .cat-page,.shop-ai,.shop-near{margin-top:12px}
+}
+@media (max-width:360px){
+  .cat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .air-btns{grid-template-columns:1fr}
+}
