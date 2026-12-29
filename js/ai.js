@@ -183,7 +183,9 @@
   }
 
   /* generateContent 한 번 호출.
-     opts.useSchema === false 면 responseSchema 없이 JSON 모드(responseMimeType)로만 보낸다 (스키마 거부·잘림 방어). */
+     opts.useSchema === false 면 responseSchema 없이 JSON 모드(responseMimeType)로만 보낸다 (스키마 거부·잘림 방어).
+     opts.json === false 면 responseMimeType·responseSchema 둘 다 없이 보낸다 (v1.8.0-r6 · google_search 도구와 함께 쓸 때는 스키마를 넣으면 400).
+     opts.tools 가 있으면 요청 body 에 tools 를 붙인다 (예: [{ google_search: {} }]) */
   async function callOnce(model, key, parts, schema, opts) {
     const o = opts || {};
     const gen = { temperature: o.temperature == null ? 0.1 : o.temperature };
@@ -200,7 +202,9 @@
       res = await fetch(ENDPOINT + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: gen }),
+        body: JSON.stringify((o.tools && o.tools.length)
+          ? { contents: [{ role: 'user', parts: parts }], generationConfig: gen, tools: o.tools }
+          : { contents: [{ role: 'user', parts: parts }], generationConfig: gen }),
         signal: ctrl ? ctrl.signal : undefined
       });
       raw = await res.text();
@@ -454,6 +458,62 @@
     'conv': 'etc', 'konbini': 'etc', 'convenience': 'etc', 'convenience store': 'etc', 'コンビニ': 'etc', '편의점': 'etc',
     'other': 'etc', '기타': 'etc'
   };
+  /* v1.8.0-r6 — 사진에서 가격을 못 읽었을 때(priceJpy null) 웹 검색으로 일본 현지 판매가(JPY)를 찾아 채운다.
+     · tools: [{ google_search: {} }] (Google 검색 그라운딩) + responseMimeType/responseSchema 없이 요청 (둘을 같이 보내면 400 방지)
+     · 모델이 google_search 도구를 거절(400)하면 도구 없는 일반 지식 추정으로 1회 폴백
+     · 검색 실패·가격 없음이어도 제품 인식 결과 자체는 막지 않는다 (null 반환) */
+  function priceFromAiText(text) {
+    const s = String(text || '');
+    if (!s.trim()) return null;
+    const obj = extractJsonText(s);
+    let v = null;
+    if (obj) {
+      if (obj.priceJpy !== undefined) v = obj.priceJpy;
+      else if (obj.price !== undefined) v = obj.price;
+    } else {
+      const m = /"?priceJpy"?\s*[:=]\s*"?([0-9][0-9,]*)/i.exec(s);
+      if (m) v = m[1];
+    }
+    if (v === null || v === undefined || v === '' || v === false) {
+      const m2 = /[¥￥]\s*([0-9][0-9,]*)|([0-9][0-9,]*)\s*円/.exec(s);
+      if (m2) v = m2[1] || m2[2];
+    }
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(String(v).replace(/[^0-9.]/g, ''));
+    if (!isFinite(n) || n <= 0) return null;
+    const r = Math.round(n);
+    return r > 0 ? r : null;
+  }
+  async function searchProductPriceJpy(nameJa, nameKo, store) {
+    const label = [String(nameJa || '').trim(), String(nameKo || '').trim()].filter(function (x) { return x; }).join(' / ');
+    if (!label) return null;
+    const key = apiKey();
+    if (!key) return null;
+    const st = String(store || '').trim();
+    const prompt = '이 일본 상품(' + label + (st ? ', 주로 ' + st + '에서 파는' : '') + ')의 일본 현지 일반 판매가(세금 포함 엔화 가격 숫자 하나)를 검색해서 {"priceJpy": 숫자} JSON으로만 답해. 가격을 모르면 {"priceJpy": null} 로 답해.';
+    let models = [];
+    try { models = await candidateModels(key); } catch (e) { models = []; }
+    if (!models || !models.length) models = MODEL_PREF.slice(0, 3);
+    const withTools = { json: false, tools: [{ google_search: {} }], temperature: 0.1, timeoutMs: 30000 };
+    let rejectModel = '';
+    for (let i = 0; i < Math.min(models.length, 3); i++) {
+      const model = models[i];
+      try {
+        const out = await callOnce(model, key, [{ text: prompt }], null, withTools);
+        return priceFromAiText(out && out.text);
+      } catch (e) {
+        if (e && e.status === 400) { rejectModel = model; break; }   /* 도구 거절 → 아래 지식 추정 폴백 1회 */
+        if (e && (e.status === 404 || e.status === 429 || e.status >= 500 || isModelUnsupported(e))) continue;
+        return null;                                                /* 키·권한·네트워크 오류 → 조용히 포기 */
+      }
+    }
+    if (!rejectModel) return null;
+    try {
+      const out2 = await callOnce(rejectModel, key, [{ text: prompt }], null, { json: false, temperature: 0.1, timeoutMs: 30000 });
+      return priceFromAiText(out2 && out2.text);
+    } catch (e2) { return null; }
+  }
+
   async function analyzeProductPhoto(opts) {
     const o = opts || {};
     const imgParts = imageParts(o.dataUrls || o.images || o.dataUrl);
@@ -505,6 +565,15 @@
       const n = Number(String(out.priceJpy).replace(/[^0-9.]/g, ''));
       if (isFinite(n) && n > 0) priceJpy = Math.round(n);
     }
+    /* v1.8.0-r6 — 사진에서 가격을 못 읽었으면(priceJpy null) 웹 검색으로 일본 현지 판매가를 찾아 채운다 (실패해도 인식 결과는 그대로) */
+    let priceSource = priceJpy != null ? 'photo' : '';
+    const foundStore = String(out.store || out.storeName || '').trim().slice(0, 30);
+    if (priceJpy == null) {
+      try {
+        const found = await searchProductPriceJpy(nameJa || nameKo, nameKo || nameJa, foundStore);
+        if (found != null) { priceJpy = found; priceSource = 'search'; }
+      } catch (e) { /* 검색 실패해도 제품 인식 결과는 그대로 반환 */ }
+    }
     return {
       nameKo: nameKo || nameJa, nameJa: nameJa || nameKo,
       desc: String(out.desc || '').trim().slice(0, 320),
@@ -512,8 +581,9 @@
       recommend: recommend,
       recommendWhy: String(out.recommendWhy || '').trim().slice(0, 140),
       priceJpy: priceJpy,
+      priceSource: priceSource,
       cat: cat,
-      store: String(out.store || out.storeName || '').trim().slice(0, 30),
+      store: foundStore,
       storeName: String(out.storeName || out.store || '').trim().slice(0, 30),
       tip: String(out.tip || '').trim().slice(0, 160)
     };
@@ -654,6 +724,7 @@
     listModels: listModels,
     analyzeShoppingCapture: analyzeShoppingCapture,
     analyzeProductPhoto: analyzeProductPhoto,
+    searchProductPriceJpy: searchProductPriceJpy,
     recognizeReceipt: recognizeReceipt,
     recommendItinerary: recommendItinerary,
     aiErrText: aiErrText,

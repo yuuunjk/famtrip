@@ -2,11 +2,16 @@
    shop.js — v1.8.0 🛍️ 쇼핑 도구 (AI 제품 인식 · 숙소 근처 매장)
      · v1.7.0 의 하위 전환 4개(내 리스트 · 추천템 도감 · AI 제품 인식 · 근처 매장)와
        🗾 추천템 도감은 v1.8.0 에서 화면에서 걷어냈다 (사용자 지시 — 도감 메뉴·칩 없음).
-     · 쇼핑 탭 상단의 작은 도구 칩 [📸 AI] · [📍 매장] 을 누르면 아래 시트가 열린다.
+     · 쇼핑 탭 상단의 작은 도구 칩 [📍 매장] 을 누르면 아래 시트가 열린다.
+     · 📸 AI 시트는 쇼핑 탭 [＋ 위시리스트] → [📸 사진으로 자동 인식 & 담기]에서 사진을 고르면 열린다 (v1.8.0-r6 — 📸 AI 도구 칩 제거·일원화)
      · 📸 AI 제품/매대 사진 인식 — 설정에 넣은 Gemini API 키 그대로 사용 (FT.AI.analyzeProductPhoto)
          결과 → ＋ 쇼핑 리스트에 담기 / 💳 바로 구매 기록 (구매 확정 모달)
      · 📍 숙소 근처 매장 — 지금 여행의 숙소 주소(없으면 여행 지역) 기준으로 돈키호테 · 드럭스토어 · 칼디 · 편의점 3사 구글 지도 검색
      · 면세 기준·계산기는 넣지 않는다 (사용자 지시)
+     · v1.8.0-r6: 위시리스트와 📸 AI 일원화 — 쇼핑 탭 상단 📸 AI 도구 칩 제거(📍 매장만 남김)
+       · ＋ 위시리스트 하나로 등록 통일(✏️ 직접 입력하기 / 📸 사진으로 자동 인식 & 담기)
+       · ＋ 위시리스트 → 사진으로 자동 인식 & 담기에서 사진 선택창을 클릭 동기 구간에 먼저 띄우고(모바일 user activation 유지),
+         사진을 고르면 📸 AI 시트로 넘겨 자동 인식(runAi) · 📷 다른 사진도 고르면 바로 인식 · 담기 직후 위시리스트 즉시 갱신(FT.App.render)
    ============================================================ */
 (function (FT) {
   'use strict';
@@ -31,6 +36,16 @@
     return n >= 10000 ? Math.round(won / 100) * 100 : Math.round(won / 10) * 10;
   }
   function wonText(jpy) { const w = wonOf(jpy); return w > 0 ? ('약 ' + S.fmtNum(w) + '원') : ''; }
+  /* v1.8.0-r6 — 외화 금액 → 실시간 한화(보조 표기). JPY 는 wonOf 와 같은 10원 단위, 그 외 통화는 1원 단위 반올림. KRW·환율 없음은 0 */
+  function krwOf(cur, amt) {
+    const code = String(cur || '').toUpperCase();
+    const n = Number(amt);
+    if (!code || code === 'KRW' || !(n > 0) || !FT.Rates || !FT.Rates.rateFor) return 0;
+    if (code === 'JPY') return wonOf(n);
+    const per = FT.Rates.rateFor(code);
+    if (!(per > 0)) return 0;
+    return Math.round(n * per);
+  }
 
   function jpTrip(t) {
     if (!t) return false;
@@ -65,7 +80,7 @@
       '<dl class="air-dl">' +
         (r.purpose ? '<div><dt>용도</dt><dd>' + esc(r.purpose) + '</dd></div>' : '') +
         (r.recommendWhy ? '<div><dt>추천 이유</dt><dd>' + esc(r.recommendWhy) + '</dd></div>' : '') +
-        '<div><dt>예상 가격</dt><dd>' + (r.priceJpy != null ? '¥' + S.fmtNum(r.priceJpy) + (won ? ' <em>' + esc(won) + '</em>' : '') : '<span class="air-none">사진에서 가격은 못 읽었어요</span>') + '</dd></div>' +
+        '<div><dt>예상 가격</dt><dd>' + (r.priceJpy != null ? '¥' + S.fmtNum(r.priceJpy) + (won ? ' <em>' + esc(won) + '</em>' : '') + (r.priceSource === 'search' ? ' <span class="air-src">· 웹 검색 참고가</span>' : '') : '<span class="air-none">사진과 웹 검색에서 가격을 못 찾았어요</span>') + '</dd></div>' +
         '<div><dt>파는 곳</dt><dd>' + esc(aiStore) + '</dd></div>' +
         (r.tip ? '<div><dt>구매 팁</dt><dd>' + esc(r.tip) + '</dd></div>' : '') +
       '</dl>' +
@@ -118,19 +133,37 @@
     box.innerHTML = aiInnerHTML(t);
   }
 
-  async function pickAiPhoto() {
+  /* v1.8.0-r6 — 사진 선택창을 클릭 핸들러의 동기 구간에서 가장 먼저 띄운다 (시트 닫기/열기로 DOM 을 바꾸기 전에 FT.UI.pickFiles 호출 → 모바일 user activation 유지)
+     opts.openSheetOnPick: 파일을 고르면 지금 시트를 닫고 📸 AI 시트를 연다 (＋ 위시리스트 → 사진으로 자동 인식 & 담기)
+     opts.autoRun: 사진을 고르면 곧바로 AI 인식(runAi)까지 자동 실행 ("사진을 고르면 바로 읽어요") */
+  async function pickAiPhoto(opts) {
+    opts = opts || {};
+    const hasKey = !!(FT.AI && FT.AI.hasKey && FT.AI.hasKey());
+    /* Gemini API 키가 없으면 파일 선택창 대신 📸 AI 시트(⚙️ 설정 열기 안내)를 바로 연다 */
+    if (!hasKey) {
+      if (opts.openSheetOnPick) { FT.UI.closeAllSheets(); openToolSheet('ai'); }
+      return;
+    }
     const files = await FT.UI.pickFiles({ accept: 'image/*', multiple: false });
     if (!files.length) return;
+    let readFailed = false;
     try {
       const stored = await FT.Photos.makeThumb(files[0], 800, 0.72);
       const forApi = await FT.Photos.fileToAiParts(files[0]);
       ai.photo = stored.dataUrl; ai.kb = stored.kb; ai.forApi = forApi; ai.fileName = files[0].name || '고른 사진';
       ai.result = null; ai.err = ''; ai.addedId = null; ai.busy = false;
-      paintAi();
     } catch (e) {
+      readFailed = true;
       ai.err = (e && e.message) || '사진을 읽지 못했어요. 다른 사진으로 다시 해 보세요.';
+      ai.result = null; ai.addedId = null; ai.busy = false;
+    }
+    if (opts.openSheetOnPick) {
+      FT.UI.closeAllSheets();
+      openToolSheet('ai');
+    } else {
       paintAi();
     }
+    if (opts.autoRun && !readFailed && ai.photo && !ai.busy) runAi();
   }
 
   async function runAi() {
@@ -192,6 +225,8 @@
     }
     if (!item) { FT.UI.toast('쇼핑 리스트에 담지 못했어요'); return; }
     ai.addedId = item.id;
+    /* v1.8.0-r6 — 담기 · 사진 갱신 직후 뒤쪽 위시리스트(개수 · 새 카드 · 사진 썸네일)를 바로 다시 그린다 (시트를 닫지 않아도 반영) */
+    if (FT.App && FT.App.render) FT.App.render();
     paintAi();
     const photoNote = photoSaved ? ' · 사진도 함께 저장했어요' : '';
     if (thenBuy) {
@@ -313,7 +348,8 @@
       FT.App.render();
       window.scrollTo(0, 0);
     },
-    'shop-ai-pick': function () { pickAiPhoto(); },
+    /* v1.8.0-r6 — 📷 사진 고르기/다른 사진: 사진을 고르면 바로 AI 인식 시작 */
+    'shop-ai-pick': function () { pickAiPhoto({ autoRun: true }); },
     'shop-ai-run': function () { runAi(); },
     'shop-ai-add': function () { addAiItem(false); },
     'shop-ai-buy': function () { addAiItem(true); }
@@ -339,6 +375,7 @@
     pickAiPhoto: pickAiPhoto,
     afterRender: afterRender,
     wonOf: wonOf,
+    krwOf: krwOf,
     _ai: ai
   };
 })(window.FT = window.FT || {});

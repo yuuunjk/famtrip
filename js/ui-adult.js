@@ -556,6 +556,13 @@
     const ja = s.nameOrig || '';
     const sub = ja || [s.store, s.memo].filter(Boolean).join(' · ');
     const price = s.price != null ? S.money(s.cur, s.price) : '';
+    /* v1.8.0-r6 — 외화(JPY 등) 가격이면 금액 바로 밑에 실시간 환율 기준 한화 보조 줄(.v18-scard-krw). 스토어 저장 시 환율이 바뀌면 render() 로 다시 계산된다 */
+    const priceCur = String((s.price != null && s.cur) || defaultCur(t)).toUpperCase();
+    const priceKrw = (s.price != null && s.price !== '' && priceCur !== 'KRW' && FT.Shop && FT.Shop.krwOf) ? FT.Shop.krwOf(priceCur, s.price) : 0;
+    const priceHTML = price
+      ? '<div class="v18-scard-price"><span class="v18-scard-jpy">' + esc(price) + '</span>' + (priceKrw > 0 ? '<span class="v18-scard-krw">약 ' + esc(S.fmtNum(priceKrw)) + '원</span>' : '') + '</div>'
+      : '';
+    const krwOf = (cur, amt) => (FT.Shop && FT.Shop.krwOf) ? FT.Shop.krwOf(cur, amt) : 0;
     let paidLine = '';
     if (isDone) {
       if (s.paidPrice != null) {
@@ -564,7 +571,8 @@
         const unitTxt = (Number(s.paidQty) > 1 && s.paidUnit != null)
           ? '단가 ' + esc(S.money(pc, s.paidUnit)) + ' × ' + Number(s.paidQty) + '개 = ' + esc(S.money(pc, s.paidPrice))
           : esc(S.money(pc, s.paidPrice));
-        paidLine = '<div class="v18-scard-paid"><span class="ppaid">✓ 실제 ' + unitTxt + ' · ' + esc(payLabel) + '</span></div>';
+        const paidKrw = krwOf(pc, s.paidPrice);
+        paidLine = '<div class="v18-scard-paid"><span class="ppaid">✓ 실제 ' + unitTxt + (paidKrw > 0 ? ' (약 ' + esc(S.fmtNum(paidKrw)) + '원)' : '') + ' · ' + esc(payLabel) + '</span></div>';
       } else {
         paidLine = '<div class="v18-scard-paid"><span class="ppaid plain">✓ 구매완료</span></div>';
       }
@@ -578,7 +586,7 @@
     return '<article class="v18-scard' + (isDone ? ' done' : '') + (src ? '' : ' nophoto') + '" data-act="edit-shop" data-id="' + s.id + '">' +
       photoBtn +
       '<div class="v18-scard-mid">' +
-        '<div class="v18-scard-l1"><div class="v18-scard-name">' + esc(s.nameKo) + '</div>' + (price ? '<div class="v18-scard-price">' + esc(price) + '</div>' : '') + '</div>' +
+        '<div class="v18-scard-l1"><div class="v18-scard-name">' + esc(s.nameKo) + '</div>' + priceHTML + '</div>' +
         (sub ? '<div class="v18-scard-ja"' + (ja ? ' lang="ja"' : '') + '>' + esc(sub) + '</div>' : '') +
         paidLine +
       '</div>' + right +
@@ -617,8 +625,8 @@
       '<button type="button" role="tab" aria-selected="' + (view === 'wish') + '" class="' + (view === 'wish' ? 'on' : '') + '" data-act="shop-view" data-v="wish">위시리스트 (' + wishN + ')</button>' +
       '<button type="button" role="tab" aria-selected="' + (view === 'done') + '" class="' + (view === 'done' ? 'on' : '') + '" data-act="shop-view" data-v="done">구매완료 (' + doneN + ')</button>' +
     '</div>';
+    /* v1.8.0-r6 — 📸 AI 도구 칩 제거: 등록은 ＋ 위시리스트 하나로 일원화(직접 입력 / 사진으로 자동 인식 & 담기) · 도구 칩은 📍 매장만 */
     const tools = '<div class="v18-tool-chips">' +
-      '<button class="v18-tool-chip" type="button" data-act="shop-tool" data-tool="ai" aria-label="AI 제품 사진 인식">📸 AI</button>' +
       '<button class="v18-tool-chip" type="button" data-act="shop-tool" data-tool="near" aria-label="숙소 근처 매장">📍 매장</button>' +
     '</div>';
 
@@ -631,7 +639,7 @@
     const cards = mine.map((s) => shopCardHTML(t, s, view)).join('');
     const emptyMsg = view === 'done'
       ? (allMode ? '아직 구매완료한 상품이 없어요.<br>위시리스트에서 <b>샀어요</b>를 누르면 여기 모여요.' : esc(store) + '에서 구매완료한 상품이 아직 없어요.')
-      : (allMode ? '아직 위시리스트가 비어 있어요.<br>＋ 위시리스트로 직접 입력하거나 사진(캡처)을 올려 담아 보세요.' : esc(store) + '에서 살 것이 아직 없어요.');
+      : (allMode ? '아직 위시리스트가 비어 있어요.<br>＋ 위시리스트로 직접 입력하거나 사진을 올려 자동으로 담아 보세요.' : esc(store) + '에서 살 것이 아직 없어요.');
     const listHTML = mine.length
       ? '<div class="v18-shop-list">' + cards + '</div>'
       : '<div class="v18-empty-line">' + emptyMsg + '</div>';
@@ -641,7 +649,7 @@
       listHTML + wishFooterHTML(t);
   }
 
-  /* v1.7.0-r2 — ＋ 위시리스트: 직접 입력 / 사진(캡처) 올리기 선택 */
+  /* v1.7.0-r2 — ＋ 위시리스트: 직접 입력 / 사진으로 자동 인식 & 담기 (v1.8.0-r6 — 이 버튼 하나로 모든 등록을 일원화) */
   function openWishChooser() {
     const t = trip();
     if (!t) return;
@@ -658,7 +666,7 @@
           '</button>' +
           '<button class="wish-opt" type="button" id="wishPhoto">' +
             '<span class="wish-ic" aria-hidden="true">📸</span>' +
-            '<span class="wish-tx"><b>사진(캡처) 올리기</b><small>📸 AI가 상품을 찾고 사진도 함께 저장해요</small></span>' +
+            '<span class="wish-tx"><b>사진으로 자동 인식 &amp; 담기</b><small>사진을 고르면 AI가 상품을 찾고 사진도 함께 저장해요</small></span>' +
             '<span class="wish-go" aria-hidden="true">›</span>' +
           '</button>' +
         '</div>' +
@@ -666,13 +674,15 @@
     });
     sh.body.querySelector('#wishCancel').addEventListener('click', () => sh.close());
     sh.body.querySelector('#wishDirect').addEventListener('click', () => { sh.close(); openShopForm(null); });
-    /* v1.8.0-r5 — 사진(캡처) 올리기 → 📸 AI 시트로 일원화 (사진 선택 → 고정확 AI 인식 → 사진 포함 리스트 담기) */
+    /* v1.8.0-r5 — 사진 올리기 → 📸 AI 시트로 일원화 (사진 선택 → 고정확 AI 인식 → 사진 포함 리스트 담기)
+       v1.8.0-r6 — ＋ 위시리스트 하나로 모든 등록을 일원화(직접 입력 / 사진으로 자동 인식 & 담기) · 📸 AI 도구 칩 제거
+       · 시트를 닫기 전에 클릭 핸들러의 동기 구간에서 사진 선택창(pickFiles)을 가장 먼저 띄운다 (모바일 user activation 유지 · 선택창이 씹히지 않음)
+       · 사진을 고르면 위시리스트 시트를 닫고 📸 AI 시트를 열어 곧바로 AI 인식까지 자동 실행 · 키가 없으면 파일 선택창 없이 📸 AI 시트(⚙️ 설정 열기)를 바로 연다 */
     sh.body.querySelector('#wishPhoto').addEventListener('click', () => {
-      sh.close();
-      if (FT.Shop && FT.Shop.openToolSheet) {
-        FT.Shop.openToolSheet('ai');
-        if (FT.AI && FT.AI.hasKey && FT.AI.hasKey() && FT.Shop.pickAiPhoto) FT.Shop.pickAiPhoto();
+      if (FT.Shop && FT.Shop.pickAiPhoto) {
+        FT.Shop.pickAiPhoto({ openSheetOnPick: true, autoRun: true });
       } else {
+        sh.close();
         shoppingCaptureFallback();
       }
     });
