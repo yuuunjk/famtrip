@@ -22,6 +22,12 @@
     if (s.captureId) return FT.Photos.peekCapture(s.captureId) || '';
     return '';
   }
+  /* v1.6.0 — 종이 일기·그림 사진 (예시 여행은 저장소의 예시 이미지, 실제 기록은 IndexedDB 썸네일) */
+  function diaryPhotoSrc(p) {
+    if (!p) return '';
+    if (p.demo && p.src) return p.src;
+    return FT.Photos.peekThumb(p.id) || '';
+  }
   function dateOptions(t, selected) {
     return '<option value="' + S.UNDECIDED + '"' + (selected === S.UNDECIDED ? ' selected' : '') + '>📌 미정 (가고 싶은 곳)</option>' +
       t.days.map((d) => '<option value="' + d + '"' + (d === selected ? ' selected' : '') + '>' + S.dateWithWeek(d) + '</option>').join('');
@@ -150,7 +156,23 @@
   }
 
   /* ========================================================== ① 경로 */
-  function itemCard(t, it) {
+  /* v1.6.0 — 🗺️ 일정 카드 사이: 이전 일정 → 이 일정 이동 메모·예상 시간 + 원터치 길찾기 */
+  function moveStripHTML(t, prev, it) {
+    if (!prev) return '';
+    const link = S.directionsLink(prev, it);
+    const bits = [];
+    if (it.moveMemo) bits.push(esc(it.moveMemo));
+    if (it.moveMin != null) bits.push('예상 ' + it.moveMin + '분');
+    return '<div class="move-strip">' +
+      '<button class="mv-edit" type="button" data-act="edit-move" data-id="' + it.id + '" aria-label="' + esc(prev.place + ' → ' + it.place + ' 이동 메모 고치기') + '">' +
+        '<span class="mv-from"><i>↓</i>' + esc(prev.place) + ' →</span>' +
+        (bits.length ? '<span class="mv-info">' + bits.join(' · ') + '</span>' : '<span class="mv-info empty">이동 메모 · 시간 추가</span>') +
+      '</button>' +
+      '<a class="mv-go" href="' + esc(link) + '" target="_blank" rel="noopener" aria-label="' + esc(prev.place + '에서 ' + it.place + '까지 구글 지도 길찾기') + '">🧭 길찾기</a>' +
+    '</div>';
+  }
+
+  function itemCard(t, it, prev) {
     const photos = (it.photoIds || []).map((id) => t.photos[id]).filter(Boolean);
     const thumbs = photos.slice(0, 3).map((p) => {
       const src = photoSrc(p);
@@ -161,7 +183,7 @@
       ? '<button class="more-th" type="button" data-act="open-photo" data-item="' + it.id + '" data-photo="' + photos[3].id + '">+' + (photos.length - 3) + '</button>' : '';
     const time = it.time ? '<span class="time">' + esc(it.time) + '</span>' : '<span class="time none">시간 미정</span>';
     const link = S.mapLinkFor(it);
-    return '<article class="icard" data-act="edit-item" data-id="' + it.id + '">' +
+    return '<article class="icard' + (prev ? ' has-move' : '') + '" data-act="edit-item" data-id="' + it.id + '">' +
       '<div class="icard-top">' +
         '<div class="icard-ttl">' + time + '<h3>' + esc(it.place) + '</h3></div>' +
         '<a class="mapbtn gm" href="' + esc(link) + '" target="_blank" rel="noopener">' + ICO('i-pin') + '구글맵</a>' +
@@ -172,6 +194,7 @@
         '<button class="add-photo" type="button" data-act="add-photo" data-item="' + it.id + '">' + ICO('i-cam') + '사진</button>' +
         (photos.length ? '<span class="ph-count">사진 ' + photos.length + '장</span>' : '<span class="no-photo">아직 사진이 없어요</span>') +
       '</div>' +
+      moveStripHTML(t, prev, it) +
       '</article>';
   }
 
@@ -217,7 +240,7 @@
     const cards = items.length
       ? (undecided
         ? '<section class="icards" aria-label="📌 미정">' + items.map((it) => undecidedCard(t, it)).join('') + '</section>'
-        : '<section class="icards" aria-label="' + esc(S.dateWithWeek(day)) + ' 일정">' + items.map((it) => itemCard(t, it)).join('') + '</section>')
+        : '<section class="icards" aria-label="' + esc(S.dateWithWeek(day)) + ' 일정">' + items.map((it, i) => itemCard(t, it, i ? items[i - 1] : null)).join('') + '</section>')
       : (undecided
         ? '<div class="empty-day"><div class="ed-ico">📌</div><b>날짜를 아직 정하지 않은 곳이 없어요</b><span>가고 싶은 식당 · 카페 · 장소를<br>＋ 일정 추가에서 날짜를 📌 미정으로 골라 모아 두고, 나중에 날짜로 옮겨요.</span></div>'
         : '<div class="empty-day"><div class="ed-ico">🗺️</div><b>이 날 일정이 아직 없어요</b><span>위의 ＋ 일정 추가로 하나씩 넣거나,<br>붙여 넣기로 한 번에 넣어 보세요.</span></div>');
@@ -248,7 +271,7 @@
   function diaryPhotoStripHTML(t, day, variant) {
     const list = S.diaryPhotosOf(t, day);
     const thumbs = list.map((p) => {
-      const src = FT.Photos.peekThumb(p.id) || '';
+      const src = diaryPhotoSrc(p);
       return '<span class="dp-item">' +
         '<button class="dp-open" type="button" data-act="diary-open-photo" data-day="' + day + '" data-photo="' + esc(p.id) + '" aria-label="종이 일지 사진 크게 보기">' +
           (src ? '<img src="' + esc(src) + '" alt="종이 여행일지 사진">' : '') + '</button>' +
@@ -301,7 +324,7 @@
     const list = S.diaryPhotosOf(t, day);
     const p = list.find((x) => x.id === photoId);
     if (!p) { FT.UI.toast('사진을 찾지 못했어요'); return; }
-    const src = FT.Photos.peekThumb(p.id) || '';
+    const src = diaryPhotoSrc(p);
     const sh = FT.UI.openSheet({
       kicker: '📔 종이 여행일지 · ' + S.dateWithWeek(day),
       title: '종이에 쓰고 그린 일기',
@@ -332,14 +355,52 @@
   }
 
   /* ========================================================== ② 경비 */
+  /* v1.6.0 — 결제 수단별 합계 타일 (현금 · 엄마 카드 · 아빠 카드 · 루카 용돈) */
+  function paySplitHTML(t, list, domestic) {
+    if (!list.length) return '';
+    const tiles = S.PAY_METHODS.map((m) => {
+      const mine = list.filter((e) => S.payKey(e.pay) === m.key);
+      const totals = S.totalsByCur(t, mine);
+      const txt = totals.length ? S.totalsText(totals) : '0';
+      const krw = (!domestic && FT.Rates && mine.length) ? listKrw(t, mine) : 0;
+      return '<div class="pays-tile ' + m.key + (mine.length ? '' : ' zero') + '">' +
+        '<span class="pt-l">' + m.ico + ' ' + esc(m.label) + ' <em>' + mine.length + '건</em></span>' +
+        '<b class="pt-v">' + esc(txt) + '</b>' +
+        (krw ? '<small class="pt-k">' + esc(FT.Rates.krwText(krw)) + '</small>' : '') + '</div>';
+    }).join('');
+    return '<div class="pays"><div class="pays-title">결제 수단별 합계 <i>현금 · 엄마 카드 · 아빠 카드 · 루카 용돈</i></div><div class="pays-grid">' + tiles + '</div></div>';
+  }
+  /* v1.6.0 — 💴 환전 현금 지갑: 환전 + 인출(수입) − 현금 지출 = 남은 현금 */
+  function walletBoxHTML(t) {
+    const wb = S.walletBalances(t);
+    const rows = wb.length ? wb.map((w) => {
+      if (w.added > 0) {
+        const krw = (w.cur !== 'KRW' && FT.Rates && FT.Rates.rateFor(w.cur) > 0) ? FT.Rates.krwText(Math.round(w.balance * FT.Rates.rateFor(w.cur))) : '';
+        return '<div class="wb-row' + (w.balance < 0 ? ' neg' : '') + '">' +
+          '<div class="wb-l"><span class="wb-cur">' + esc(S.curName(w.cur)) + '</span>' +
+            '<small>환전 ' + esc(S.money(w.cur, w.exchange)) + ' + 인출 ' + esc(S.money(w.cur, w.withdraw)) + ' − 현금 지출 ' + esc(S.money(w.cur, w.spent)) + '</small></div>' +
+          '<div class="wb-r"><small>남은 현금</small><b>' + esc(S.money(w.cur, w.balance)) + '</b>' + (krw ? '<small class="wb-k">' + esc(krw) + '</small>' : '') + '</div>' +
+        '</div>';
+      }
+      return '<div class="wb-row"><div class="wb-l"><span class="wb-cur">' + esc(S.curName(w.cur)) + '</span><small>환전·인출 기록이 없어요</small></div>' +
+        '<div class="wb-r"><small>현금 지출</small><b>' + esc(S.money(w.cur, w.spent)) + '</b></div></div>';
+    }).join('') : '<p class="wb-empty">💱 처음 환전한 금액을 넣어 두면 💵 현금 지출이 자동으로 차감돼요.</p>';
+    return '<div class="wallet-box" aria-label="환전 현금 지갑">' +
+      '<div class="wb-head"><b>💴 환전 현금 지갑</b><button class="wb-btn" type="button" data-act="open-wallet">＋ 환전 · 인출</button></div>' +
+      rows +
+      '<small class="wb-note">가족 경비 중 💵 현금으로 낸 것만 차감해요 · 중간 ATM 인출은 + 인출(수입)으로 더해져요</small>' +
+      '</div>';
+  }
+
   function expenseRowHTML(t, e, withDate) {
     const domestic = t.kind === 'domestic';
     const idx = Math.max(0, t.expenseCats.indexOf(e.cat));
     const isKid = S.expBudgetOf(e) === 'kid';
     const lead = withDate ? S.dateWithWeek(e.date) : esc(e.cat);
+    const pk = S.payKey(e.pay);
     const meta = lead +
       '<em class="gb ' + (isKid ? 'kid' : 'family') + '">' + (isKid ? '아이 용돈' : '가족 경비') + '</em>' +
-      '<em class="pay ' + (e.pay === 'card' ? 'card' : 'cash') + '">' + (e.pay === 'card' ? '카드' : '현금') + '</em>' +
+      '<em class="pay ' + pk + '">' + esc(S.payLabel(pk)) + '</em>' +
       (e.memo ? ' · ' + esc(e.memo) : '');
     const krwOfRow = expKrwOf(t, e);
     return '<button class="erow" type="button" data-act="edit-expense" data-id="' + e.id + '">' +
@@ -394,6 +455,9 @@
       sumHTML += '<div class="cur-row">' + cols + '</div>';
     }
     sumHTML += '<div class="sum-split">' + splitBtn('family', famList, famTotals) + splitBtn('kid', kidList, kidTotals) + '</div>';
+    /* v1.6.0 — 결제 수단별 합계 (현금 · 엄마 카드 · 아빠 카드 · 루카 용돈) + 환전 현금 지갑 */
+    sumHTML += paySplitHTML(t, scopedList, domestic);
+    sumHTML += walletBoxHTML(t);
     /* v1.2.0 — 가계부 시트 연결 상태 (연결했을 때만 보여요) */
     const sheetOn = FT.Sheet && FT.Sheet.isConfigured && FT.Sheet.isConfigured() && !S.isDemo();
     if (sheetOn) {
@@ -509,10 +573,11 @@
             '<div class="pmeta">' +
               (s.price != null ? '<span class="price">' + esc(S.money(s.cur, s.price)) + '</span>' : '') +
               '<span class="ptag">' + esc(s.store) + '</span>' +
+              (s.bought && s.paidPrice != null ? '<span class="ppaid">✓ 실제 ' + esc(S.money(s.paidCur || s.cur, s.paidPrice)) + ' · ' + esc(S.payLabel(s.pay)) + '</span>' : '') +
               (s.memo ? '<span class="pmemo">' + esc(s.memo) + '</span>' : '') +
             '</div>' +
           '</div>' +
-          '<button class="buy' + (s.bought ? ' on' : '') + '" type="button" data-act="toggle-bought" data-id="' + s.id + '"><span class="box">✓</span>샀어요</button>' +
+          '<button class="buy' + (s.bought ? ' on' : '') + '" type="button" data-act="toggle-bought" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + (s.bought ? ' 구매 표시 풀기' : ' 구매 완료 처리') + '"><span class="box">✓</span>' + (s.bought ? '샀어요' : '샀어요') + '</button>' +
         '</div>' +
         '<div class="votes">' +
           '<button class="vote like' + (s.vote === 'like' ? ' on' : '') + '" type="button" data-act="vote-shop" data-id="' + s.id + '" data-v="like">👍 좋아요</button>' +
@@ -521,9 +586,10 @@
         '</article>';
     }).join('');
     return '<div class="stores" role="tablist" aria-label="구매처">' + chips + '<button class="store add" type="button" data-act="manage-cats" data-kind="store" aria-label="구매처 편집">＋</button></div>' +
-      '<div class="quickbar">' +
+      '<div class="quickbar three">' +
         '<button class="qbtn main" type="button" data-act="add-shop">' + ICO('i-plus') + '상품 추가</button>' +
         '<button class="qbtn alt" type="button" data-act="shopping-capture">' + ICO('i-cam') + '캡처 올리기</button>' +
+        '<button class="qbtn alt" type="button" data-act="shop-import-jp" aria-label="일본 쇼핑리스트에서 가져오기">🛒 쇼핑 가져오기</button>' +
       '</div>' +
       '<div class="shop-page"><div class="shop-head"><h2>' + esc(store) + ' 살 것</h2>' +
         '<div class="shop-right"><a class="shop-map" href="' + esc(S.mapsSearchLink(store)) + '" target="_blank" rel="noopener">📍 근처 ' + esc(store) + '</a>' +
@@ -763,8 +829,51 @@
       FT.UI.toast('⏰ 시간순으로 정렬했어요' + (res.untimed ? ' · 시간 없는 ' + res.untimed + '곳은 맨 뒤로' : ''));
     },
     'manage-flights': function () { openFlightsManager(); },
-    'add-flight': function () { openFlightForm(null); }
+    'add-flight': function () { openFlightForm(null); },
+    /* v1.6.0 — 🗺️ 일정 사이 이동 메모·예상 시간 */
+    'edit-move': function (el) { openMoveForm(el.getAttribute('data-id')); }
   });
+
+  /* v1.6.0 — 🗺️ 이전 일정 → 이 일정까지 이동 메모·예상 시간 고치기 */
+  function openMoveForm(itemId) {
+    const t = trip(); if (!t) return;
+    const it = t.itinerary.find((x) => x.id === itemId);
+    if (!it) return;
+    const dayList = S.dayItems(t, it.date);
+    const idx = dayList.indexOf(it);
+    const prev = idx > 0 ? dayList[idx - 1] : null;
+    if (!prev) { FT.UI.toast('그날 첫 일정이에요 — 이전 일정이 있을 때 이동 메모를 넣을 수 있어요'); return; }
+    const link = S.directionsLink(prev, it);
+    const sh = FT.UI.openSheet({
+      kicker: '🗺️ 이동 · 길찾기 · ' + S.dateWithWeek(it.date),
+      title: '이전 일정 → 다음 일정 이동',
+      body: '<div class="mv-route"><b>' + esc(prev.place) + '</b><span>→</span><b>' + esc(it.place) + '</b></div>' +
+        '<div class="row2">' +
+          '<label class="field"><span>이동 메모 (선택)</span><input class="input" id="mvMemo" maxlength="60" placeholder="예: 스카이라이너 1시간 15분" value="' + esc(it.moveMemo || '') + '"></label>' +
+          '<label class="field"><span>예상 시간 (분)</span><input class="input" id="mvMin" inputmode="numeric" placeholder="예: 75" value="' + (it.moveMin == null ? '' : esc(String(it.moveMin))) + '"></label>' +
+        '</div>' +
+        '<a class="btn dash sm mv-link" href="' + esc(link) + '" target="_blank" rel="noopener">🧭 구글 지도로 길찾기 (${prev.place} → ${it.place})</a>'.replace('${prev.place}', esc(prev.place)).replace('${it.place}', esc(it.place)) +
+        '<div class="sheet-foot split">' +
+          '<button class="btn soft" type="button" id="mvSave">저장</button>' +
+          '<button class="btn ghost" type="button" id="mvCancel">취소</button>' +
+        '</div>' +
+        (it.moveMemo || it.moveMin != null ? '<button class="btn danger sm mv-clear" type="button" id="mvClear">이동 메모 지우기</button>' : '')
+    });
+    const $ = (s) => sh.body.querySelector(s);
+    $('#mvCancel').addEventListener('click', () => sh.close());
+    $('#mvSave').addEventListener('click', () => {
+      const minRaw = $('#mvMin').value.trim();
+      if (minRaw !== '' && (isNaN(Number(minRaw)) || Number(minRaw) < 0)) { FT.UI.toast('예상 시간은 숫자(분)로 넣어 주세요'); return; }
+      S.setItemMove(t, it.id, $('#mvMemo').value.trim(), minRaw === '' ? null : Number(minRaw));
+      sh.close();
+      FT.UI.toast('이동 메모를 저장했어요');
+    });
+    if ($('#mvClear')) $('#mvClear').addEventListener('click', () => {
+      S.setItemMove(t, it.id, '', null);
+      sh.close();
+      FT.UI.toast('이동 메모를 지웠어요');
+    });
+  }
 
   /* ------------------------------------------------ 일정 추가/수정 */
   function openItemForm(itemId, presetDate) {
@@ -802,6 +911,11 @@
           '</div>' +
         '</div>' +
         '<label class="field"><span>짧은 메모 (선택)</span><input class="input" id="itMemo" maxlength="80" placeholder="예: 제2터미널 · 스카이라이너" value="' + esc(base.memo || '') + '"></label>' +
+        /* v1.6.0 — 🗺️ 이전 일정에서 여기까지 이동 메모·예상 시간 (일정 상세에서도 고칠 수 있어요) */
+        '<div class="row2 move-fields">' +
+          '<label class="field"><span>이전 일정에서 이동 메모 (선택)</span><input class="input" id="itMoveMemo" maxlength="60" placeholder="예: 스카이라이너 1시간 15분" value="' + esc(base.moveMemo || '') + '"></label>' +
+          '<label class="field"><span>예상 시간 (분)</span><input class="input" id="itMoveMin" inputmode="numeric" placeholder="예: 75" value="' + (base.moveMin == null ? '' : esc(String(base.moveMin))) + '"></label>' +
+        '</div>' +
         '<label class="field"><span>구글맵 링크 (선택)</span><input class="input" id="itMap" inputmode="url" placeholder="비워 두면 장소 이름으로 자동 검색해요" value="' + esc(base.mapUrl || '') + '"></label>' +
         (editing ? '<div class="btn-row" style="margin-top:8px">' +
           '<button class="btn ghost sm" type="button" id="itUp">↑ 위로</button>' +
@@ -853,9 +967,13 @@
       const time = normalizeTime(rawTime);
       if (time === null) { FT.UI.toast('시간은 11:05 · 2시 · 14:30 처럼 넣어 주세요'); return; }
       if (picker && picker.hasGeo()) { const g = picker.getGeo(); if (g) geo = g; }
+      const moveMinRaw = $('#itMoveMin') ? $('#itMoveMin').value.trim() : '';
+      if (moveMinRaw !== '' && (isNaN(Number(moveMinRaw)) || Number(moveMinRaw) < 0)) { FT.UI.toast('예상 시간은 숫자(분)로 넣어 주세요'); return; }
       const data = {
         date: $('#itDate').value, time: time, place: place,
-        memo: $('#itMemo').value.trim(), mapUrl: $('#itMap').value.trim()
+        memo: $('#itMemo').value.trim(), mapUrl: $('#itMap').value.trim(),
+        moveMemo: $('#itMoveMemo') ? $('#itMoveMemo').value.trim() : '',
+        moveMin: moveMinRaw === '' ? null : Number(moveMinRaw)
       };
       if (geo) {
         const sameAsBase = editing && hasGeo && Math.abs(geo.lat - Number(base.lat)) < 1e-7 && Math.abs(geo.lng - Number(base.lng)) < 1e-7 && place === base.place;
@@ -869,6 +987,8 @@
       }
       if (more) {
         $('#itPlace').value = ''; $('#itTime').value = ''; $('#itMemo').value = ''; $('#itMap').value = '';
+        if ($('#itMoveMemo')) $('#itMoveMemo').value = '';
+        if ($('#itMoveMin')) $('#itMoveMin').value = '';
         geo = null;
         geoQ.value = '';
         if (picker) picker.clear();
@@ -1055,7 +1175,13 @@
     'toggle-bought': function (el) {
       const t = trip(); const s = t.shopping.find((x) => x.id === el.getAttribute('data-id'));
       if (!s) return;
-      S.updateShopping(t, s.id, { bought: !s.bought });
+      /* v1.6.0 — 🛍️ 구매 완료 처리 전에 실제 가격 · 통화 · 결제 수단을 확인하는 창을 연다 */
+      if (FT.Vault && FT.Vault.openShopBuy) FT.Vault.openShopBuy(t, s.id);
+      else S.updateShopping(t, s.id, { bought: !s.bought });
+    },
+    'shop-import-jp': function () {
+      if (FT.Vault && FT.Vault.openJpShopImport) FT.Vault.openJpShopImport(trip());
+      else FT.UI.toast('지금은 가져올 수 없어요');
     },
     'vote-shop': function (el) {
       const t = trip(); const s = t.shopping.find((x) => x.id === el.getAttribute('data-id'));
@@ -1081,8 +1207,9 @@
     const abroad = t.kind !== 'domestic';
     const ex = expId ? t.expenses.find((x) => x.id === expId) : null;
     const editing = !!ex;
-    const base = ex || { cat: ui().expCat, date: safeDay(t), name: '', amount: (prefill && prefill.amount != null) ? String(prefill.amount) : '', cur: (prefill && prefill.cur) || defaultCur(t), pay: 'cash', budget: ui().expScope === 'kid' ? 'kid' : 'family', memo: '', rateMemo: '' };
+    const base = ex || { cat: ui().expCat, date: safeDay(t), name: '', amount: (prefill && prefill.amount != null) ? String(prefill.amount) : '', cur: (prefill && prefill.cur) || defaultCur(t), pay: (prefill && prefill.pay) || 'cash', budget: (prefill && prefill.budget === 'kid') || ui().expScope === 'kid' ? 'kid' : 'family', memo: '', rateMemo: '' };
     const baseBudget = S.expBudgetOf(base);
+    const basePay = S.payKey(base.pay);
     const catOpts = t.expenseCats.map((c) => '<option value="' + esc(c) + '"' + (c === base.cat ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
     let unsubRates = null;
     const sh = FT.UI.openSheet({
@@ -1097,19 +1224,20 @@
         '</div>' +
         /* v1.5.0 — 외화 금액을 넣으면 옆에 한화 환산을 미리 보여 준다 (금액·통화는 그대로) */
         '<div class="ex-preview" id="exPreview" hidden></div>' +
+        /* v1.6.0 — 결제 수단: 현금 · 엄마 카드 · 아빠 카드 · 루카 용돈 */
+        '<div class="field"><span>결제 수단</span><div class="seg sm four payseg" id="exPay">' +
+          S.PAY_METHODS.map((m) => '<button type="button" data-v="' + m.key + '" class="' + (basePay === m.key ? 'on' : '') + '">' + m.ico + ' ' + esc(m.label) + '</button>').join('') +
+          '</div></div>' +
         '<div class="row2">' +
-          '<div class="field"><span>결제 수단</span><div class="seg sm" id="exPay">' +
-            '<button type="button" data-v="cash" class="' + (base.pay !== 'card' ? 'on' : '') + '">💵 현금</button>' +
-            '<button type="button" data-v="card" class="' + (base.pay === 'card' ? 'on' : '') + '">💳 카드</button></div></div>' +
           '<div class="field"><span>지출 구분</span><div class="seg sm" id="exBudget">' +
             '<button type="button" data-v="family" class="' + (baseBudget !== 'kid' ? 'on' : '') + '">가족 경비</button>' +
             '<button type="button" data-v="kid" class="' + (baseBudget === 'kid' ? 'on' : '') + '">아이 용돈</button></div></div>' +
+          '<label class="field"><span>분류</span><select class="input" id="exCat">' + catOpts + '</select></label>' +
         '</div>' +
         '<div class="row2">' +
-          '<label class="field"><span>분류</span><select class="input" id="exCat">' + catOpts + '</select></label>' +
           '<label class="field"><span>날짜</span><select class="input" id="exDate">' + dateOptions(t, base.date) + '</select></label>' +
+          '<label class="field"><span>짧은 메모 (선택)</span><input class="input" id="exMemo" maxlength="40" placeholder="예: 마이하마" value="' + esc(base.memo) + '"></label>' +
         '</div>' +
-        '<label class="field"><span>짧은 메모 (선택)</span><input class="input" id="exMemo" maxlength="40" placeholder="예: 마이하마" value="' + esc(base.memo) + '"></label>' +
         (abroad ? '<label class="field"><span>환율 메모 (선택)</span><input class="input" id="exRate" maxlength="30" placeholder="' + esc(rateMemoPlaceholder(base.cur)) + '" value="' + esc(base.rateMemo || '') + '"><small class="hint">직접 적는 메모예요 · 비워 두면 오늘(그 날) 환율로 옆에 한화를 함께 보여 줘요 — 금액은 바꾸지 않아요</small></label>' : '') +
         (editing ? '<button class="btn danger sm" type="button" id="exDel" style="margin-top:9px">이 경비 지우기</button>' : '') +
         (editing
@@ -1144,17 +1272,22 @@
     if ($('#exRate')) $('#exRate').addEventListener('input', updateExPreview);
     if (FT.Rates) unsubRates = FT.Rates.subscribe(updateExPreview);
     updateExPreview();
-    let pay = base.pay === 'card' ? 'card' : 'cash';
+    let pay = basePay;
     let budget = baseBudget;
+    function setBudget(v) {
+      budget = v === 'kid' ? 'kid' : 'family';
+      sh.body.querySelectorAll('#exBudget button').forEach((x) => x.classList.toggle('on', x.getAttribute('data-v') === budget));
+    }
     $('#exPay').addEventListener('click', (e) => {
       const b = e.target.closest('[data-v]'); if (!b) return;
-      pay = b.getAttribute('data-v');
+      pay = S.payKey(b.getAttribute('data-v'));
       sh.body.querySelectorAll('#exPay button').forEach((x) => x.classList.toggle('on', x === b));
+      /* 루카 용돈을 고르면 지출 구분도 아이 용돈으로 맞춰 준다 */
+      if (pay === 'kid') setBudget('kid');
     });
     $('#exBudget').addEventListener('click', (e) => {
       const b = e.target.closest('[data-v]'); if (!b) return;
-      budget = b.getAttribute('data-v') === 'kid' ? 'kid' : 'family';
-      sh.body.querySelectorAll('#exBudget button').forEach((x) => x.classList.toggle('on', x === b));
+      setBudget(b.getAttribute('data-v'));
     });
     if (editing) $('#exCancel').addEventListener('click', () => sh.close());
     function saveOne(more) {
@@ -1419,7 +1552,15 @@
     }).filter((x) => x.count > 0);
     const extra = exps.filter((e) => !(t.expenseCats || []).includes(e.cat));
     if (extra.length) cats.push({ cat: '기타', count: extra.length, totals: S.totalsByCur(t, extra), krw: listKrw(t, extra) });
-    return { totalKrw: listKrw(t, exps), count: exps.length, curTotals: curTotals, budgets: budgets, dates: dates, cats: cats };
+    /* v1.6.0 — 결제 수단별 집계 + 환전 현금 지갑 */
+    const pays = S.totalsByPay(t, exps).map((p) => ({
+      key: p.key, label: p.label, ico: p.ico, count: p.count, totals: p.totals, krw: listKrw(t, p.list)
+    }));
+    const wallet = S.walletBalances(t).map((w) => Object.assign({}, w, {
+      krw: (w.cur !== 'KRW' && FT.Rates && FT.Rates.rateFor(w.cur) > 0) ? Math.round(w.balance * FT.Rates.rateFor(w.cur)) : 0,
+      krwAdded: (w.cur !== 'KRW' && FT.Rates && FT.Rates.rateFor(w.cur) > 0 && w.balance > 0) ? Math.round(w.spent * FT.Rates.rateFor(w.cur)) : 0
+    }));
+    return { totalKrw: listKrw(t, exps), count: exps.length, curTotals: curTotals, budgets: budgets, dates: dates, cats: cats, pays: pays, wallet: wallet };
   }
   function summaryRateNote() {
     const inf = FT.Rates ? FT.Rates.info() : { rateDate: '', sourceLabel: '' };
@@ -1436,6 +1577,19 @@
     const subFor = (totals, krw) => (krw && (totals || []).some((t) => t.cur !== 'KRW')) ? FT.Rates.krwText(krw) : '';
     const budRows = d.budgets.map((b) =>
       row(b.label, b.count + '건', b.totals.length ? S.totalsText(b.totals, ' · ') : '0', subFor(b.totals, b.krw), b.key)).join('');
+    /* v1.6.0 — 결제 수단별 (현금 · 엄마 카드 · 아빠 카드 · 루카 용돈) */
+    const payRows = d.pays.map((p) =>
+      row(p.ico + ' ' + p.label, p.count + '건', p.totals.length ? S.totalsText(p.totals, ' · ') : '0', subFor(p.totals, p.krw), p.key)).join('');
+    /* v1.6.0 — 💴 환전 현금 지갑 */
+    const walletRows = d.wallet.length ? d.wallet.map((w) => {
+      if (w.added > 0) {
+        return '<div class="sd-row wallet' + (w.balance < 0 ? ' neg' : '') + '"><span class="sd-l"><b>' + esc(S.curName(w.cur)) + ' 남은 현금</b>' +
+          '<small>환전 ' + esc(S.money(w.cur, w.exchange)) + ' + 인출(수입) ' + esc(S.money(w.cur, w.withdraw)) + ' − 현금 지출 ' + esc(S.money(w.cur, w.spent)) + '</small></span>' +
+          '<span class="sd-r"><b>' + esc(S.money(w.cur, w.balance)) + '</b>' + (w.balance > 0 && w.krw ? '<small>' + esc(FT.Rates.krwText(w.krw)) + '</small>' : '') + '</span></div>';
+      }
+      return '<div class="sd-row wallet"><span class="sd-l"><b>' + esc(S.curName(w.cur)) + ' 현금</b><small>환전·인출 기록 없음 · 현금 지출 ' + esc(S.money(w.cur, w.spent)) + '</small></span>' +
+        '<span class="sd-r"><b>' + esc(S.money(w.cur, -w.spent)) + '</b></span></div>';
+    }).join('') : '<div class="sd-empty">환전·인출 기록이 없어요</div>';
     const dateRows = d.dates.length ? d.dates.map((g) =>
       row(S.dateWithWeek(g.date || '날짜 없음'), g.count + '건', S.totalsText(g.totals, ' · '), subFor(g.totals, g.krw))).join('')
       : '<div class="sd-empty">날짜별 내역이 없어요</div>';
@@ -1450,6 +1604,8 @@
       '<section class="sd-sec"><h3>통화별 지출</h3>' + curRows +
         '<div class="sd-total"><span>원화 환산 합계</span><b>' + esc(FT.Rates.krwText(d.totalKrw)) + '</b></div></section>' +
       '<section class="sd-sec"><h3>가족 경비 · 아이 용돈</h3>' + budRows + '</section>' +
+      '<section class="sd-sec"><h3>결제 수단별 (현금 · 엄마 카드 · 아빠 카드 · 루카 용돈)</h3>' + payRows + '</section>' +
+      '<section class="sd-sec"><h3>💴 환전 현금 지갑</h3>' + walletRows + '</section>' +
       '<section class="sd-sec"><h3>날짜별 소계</h3>' + dateRows + '</section>' +
       '<section class="sd-sec"><h3>분류별 소계</h3>' + catRows + '</section>' +
       '<p class="sd-note">※ 외화는 항목에 적어 둔 환율 메모가 있으면 그 환율, 없으면 그 날(최근) 환율로 원화를 함께 계산했어요. 적어 둔 외화 금액은 그대로예요.' +
@@ -1472,6 +1628,18 @@
     L.push('[가족 경비 · 아이 용돈]');
     d.budgets.forEach((b) => {
       L.push('· ' + b.label + ': ' + (b.totals.length ? S.totalsText(b.totals, ' · ') : '0') + ' (' + b.count + '건)' + ((b.krw && b.totals.some((x) => x.cur !== 'KRW')) ? ' ' + FT.Rates.krwText(b.krw) : ''));
+    });
+    L.push('');
+    L.push('[결제 수단별]');
+    d.pays.forEach((p) => {
+      L.push('· ' + p.ico + ' ' + p.label + ': ' + (p.totals.length ? S.totalsText(p.totals, ' · ') : '0') + ' (' + p.count + '건)' + ((p.krw && p.totals.some((x) => x.cur !== 'KRW')) ? ' ' + FT.Rates.krwText(p.krw) : ''));
+    });
+    L.push('');
+    L.push('[💴 환전 현금 지갑]');
+    if (!d.wallet.length) L.push('· 환전·인출 기록이 없어요');
+    d.wallet.forEach((w) => {
+      if (w.added > 0) L.push('· ' + S.curName(w.cur) + ' 남은 현금: ' + S.money(w.cur, w.balance) + ' (환전 ' + S.money(w.cur, w.exchange) + ' + 인출(수입) ' + S.money(w.cur, w.withdraw) + ' − 현금 지출 ' + S.money(w.cur, w.spent) + ')');
+      else L.push('· ' + S.curName(w.cur) + ' 현금: 환전·인출 기록 없음 · 현금 지출 ' + S.money(w.cur, w.spent));
     });
     L.push('');
     L.push('[날짜별 소계]');
@@ -1510,9 +1678,10 @@
       wide: true,
       onClose: function () { if (unsub) { try { unsub(); } catch (e) { /* ignore */ } unsub = null; } },
       body: '<div id="summaryBody">' + summaryHTML(t, summaryData(t)) + '</div>' +
-        '<div class="sheet-foot split no-print">' +
-          '<button class="btn soft" type="button" id="sumCopy">📋 텍스트 복사</button>' +
-          '<button class="btn primary" type="button" id="sumPrint">🖨️ 인쇄 · PDF 저장</button>' +
+        '<div class="sheet-foot trio no-print">' +
+          '<button class="btn soft" type="button" id="sumBook">📖 추억 한 권</button>' +
+          '<button class="btn soft" type="button" id="sumCopy">📋 복사</button>' +
+          '<button class="btn primary" type="button" id="sumPrint">🖨️ 인쇄 · PDF</button>' +
         '</div>'
     });
     function refreshBody() {
@@ -1520,7 +1689,18 @@
       if (box) box.innerHTML = summaryHTML(t, summaryData(t));
     }
     if (FT.Rates) unsub = FT.Rates.subscribe(refreshBody);
+    document.body.setAttribute('data-print', 'summary');
+    sh.wrap.addEventListener('click', (e) => { if (e.target === sh.wrap) document.body.removeAttribute('data-print'); });
+    sh.sheet.querySelector('.sheet-close').addEventListener('click', () => document.body.removeAttribute('data-print'));
+    const origClose = sh.close;
+    sh.close = function (r) { document.body.removeAttribute('data-print'); origClose(r); };
     sh.body.addEventListener('click', async (e) => {
+      if (e.target.closest('#sumBook')) {
+        sh.close();
+        if (FT.Book && FT.Book.open) FT.Book.open('family');
+        else FT.UI.toast('지금은 열 수 없어요');
+        return;
+      }
       if (e.target.closest('#sumCopy')) {
         const ok = await copyToClipboard(summaryText(t, summaryData(t)));
         FT.UI.toast(ok ? '정산 요약을 텍스트로 복사했어요' : '복사하지 못했어요 — 화면에서 길게 눌러 복사해 주세요');
@@ -2341,6 +2521,8 @@
     diaryPhotoStripHTML: diaryPhotoStripHTML,
     saveDiaryFromDom: saveDiaryFromDom,
     diaryAdd: diaryAdd,
+    /* v1.6.0 — 📖 추억 한 권 PDF 가 경비 계산을 똑같이 쓰도록 공개 */
+    listKrw: listKrw, expKrwOf: expKrwOf, expenseCur: expenseCur, diaryPhotoSrc: diaryPhotoSrc, capSrc: capSrc, photoSrc: photoSrc,
     afterRender: function (t) {
       /* v1.3.0-r1 — 📌 미정 카드의 📅 날짜로 옮기기 (투명 <select> 가 고르면 바로 그 날짜로 이동) */
       if (!bindMoveDateOnce.done) {

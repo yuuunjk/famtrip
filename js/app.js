@@ -144,7 +144,7 @@
     ready: false
   };
   FT.App = App;
-  FT.VERSION = 'v1.5.0';
+  FT.VERSION = 'v1.6.0';
 
   function currentTrip() { return S.currentTrip(); }
 
@@ -322,6 +322,7 @@
         '<div class="money-split"><div class="ms"><span>가족 경비</span><b>' + esc(famMoney) + '</b></div>' +
           '<div class="ms"><span>아이 용돈</span><b>' + esc(kidMoney) + '</b></div></div>' +
         '<button class="sc-link" type="button" data-act="tab" data-tab="expense">경비 탭에서 보기' + icon('i-chev-r') + '</button>' +
+        '<button class="sc-link sc-book" type="button" data-act="open-book">📖 추억 한 권 PDF' + icon('i-chev-r') + '</button>' +
       '</section>' +
       '<section class="scard">' +
         '<div class="sc-kick">PACKING &amp; SHOPPING</div>' +
@@ -359,6 +360,9 @@
         (trip ? tabsHTML('tabs-desk') : '') +
         '<div class="head-tools top-right">' +
           '<button class="mode-chip" type="button" data-act="mode-kid" title="아이 모드로 바꾸기"><i class="dot"></i>어른 모드</button>' +
+          /* v1.6.0 — 🎫 티켓·바우처 보관함 · 📖 추억 한 권 PDF */
+          '<button class="icon-btn tk-btn" type="button" data-act="open-tickets" aria-label="티켓·바우처 보관함" title="티켓·바우처 보관함"><span class="ib-emoji">🎫</span>' + ((trip && trip.tickets && trip.tickets.length) ? '<span class="ibadge">' + trip.tickets.length + '</span>' : '') + '</button>' +
+          '<button class="icon-btn bk-btn" type="button" data-act="open-book" aria-label="추억 한 권 PDF" title="추억 한 권 PDF"><span class="ib-emoji">📖</span></button>' +
           '<button class="icon-btn" type="button" data-act="open-settings" aria-label="설정">' + icon('i-gear') + '</button>' +
         '</div>' +
       '</header>';

@@ -23,8 +23,13 @@
      · 🧮 환율 계산기(나라별 자동 통화 · 무료 공개 환율 API rates.js · 캐시/내장 폴백) · 🧾 정산 한 장 요약(인쇄·PDF·텍스트 복사)
    · v1.5.0-r1: 세로형(폰 412×915 · 태블릿 세로 800×1280) 정렬·간격 칼정렬 — 경로·경비·짐·쇼핑 탭 세로 리듬 통일(블록 12px · 묶음 8px · 머리→목록 10px)
      · 날짜 칩 ↔ 4버튼 8px · 4버튼 동일 4열 그리드 · 항공·교통 추가 바를 숙소 바와 같은 가로 꽉 찬 카드 바(44px)로 통일
-     · DAY 헤더 2줄 구조(날짜·이름 / 일정 N곳 · 시간순 정렬 / 날 바꾸기) · 가로 1368×855 레이아웃 유지 */
-const CACHE = 'famtrip-v1.5.0-r1';
+     · DAY 헤더 2줄 구조(날짜·이름 / 일정 N곳 · 시간순 정렬 / 날 바꾸기) · 가로 1368×855 레이아웃 유지
+   · v1.6.0: 📖 『추억 한 권』 PDF 내보내기 2종 선택형(📖 가족 통합 책자 · 🎒 LUKA 여행 일기장 — 표지 + DAY 1 ~ 마지막 날까지 날짜별 페이지 · 그날 사진 전부 격자 · 추억 지도 번호 핀)
+     · 🎫 티켓 · 바우처 보관함(QR·바코드 캡처 오프라인 크게 보기) · 🗺️ 일정 사이 이동 메모·예상 시간 + 원터치 구글 지도 길찾기
+     · 🛍️ 쇼핑 구매 확정(실제 가격·통화·결제 수단 수정 → 경비 자동 추가) · 🛒 일본 쇼핑리스트(japan-shopping)에서 가져오기
+     · 💳 결제 수단 구분(현금 · 엄마 카드 · 아빠 카드 · 루카 용돈) 집계 · 💴 환전 현금 지갑(초기 환전 + 중간 인출(수입) − 현금 지출 = 남은 현금)
+     · 부산단디고딕 · Gaegu(손글씨 캡션) · v1.5.0 레이아웃 유지 */
+const CACHE = 'famtrip-v1.6.0';
 const CORE = [
   './',
   './index.html',
@@ -44,12 +49,18 @@ const CORE = [
   './vendor/leaflet.js',
   './js/ui-kid.js',
   './js/ui-adult.js',
+  './js/vault.js',
+  './js/book.js',
   './js/app.js',
   './icons/icon-192.png?v=130r3',
   './icons/icon-512.png?v=130r3',
   './icons/apple-touch-icon.png?v=130r3',
   './assets/fonts/busanM.woff2',
   './assets/fonts/busanB.woff2',
+  './assets/fonts/Gaegu-Bold.woff2',
+  './assets/demo-diary_day1.jpg',
+  './assets/demo-diary_day2.jpg',
+  './assets/captures/ticket-demo-qr.svg',
   './assets/geo/world-pacific.svg',
   './assets/geo/korea-shapes.svg',
   './assets/geo/korea-muni.svg',

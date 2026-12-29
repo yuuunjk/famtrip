@@ -1,0 +1,565 @@
+/* ============================================================
+   book.js — v1.6.0 📖 『추억 한 권』 PDF 내보내기 (2종 선택형)
+     · 📖 가족 통합 책자 (FAMILY BOOK) — 표지·총 경비·숙소·항공·결제수단·현금 지갑·여정 + DAY 1 ~ 마지막 날 페이지
+     · 🎒 LUKA 여행 일기장 (KID DIARY) — 표지·대표 사진·추억 지도(번호 핀) + DAY 1 ~ 마지막 날 페이지
+     · 모든 날짜가 날짜별 페이지로 나뉘어 한 권으로 이어지고(page-break),
+       그날 올린 사진은 일부만 자르지 않고 전부 격자로 이어서 인쇄된다.
+     · window.print() → 브라우저 'PDF로 저장' (기존 🧾 정산 요약 인쇄와 @media print 로 구분)
+   ============================================================ */
+(function (FT) {
+  'use strict';
+  const S = FT.Store;
+  const esc = S.esc;
+  const A = FT.Actions = FT.Actions || {};
+  const LOGO = 'icons/icon-192.png?v=130r6';
+
+  /* ---------------------------------------------------------- helpers */
+  function koLong(iso) {
+    const d = S.parseIso(iso);
+    return d ? (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일 ' + S.weekdayOf(iso) + '요일' : '';
+  }
+  function koShort(iso) {
+    const d = S.parseIso(iso);
+    return d ? (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '(' + S.weekdayOf(iso) + ')' : '';
+  }
+  function rangeText(t) {
+    const d = S.parseIso(t.start), e = S.parseIso(t.end);
+    if (!d || !e) return '';
+    const nights = Math.max(0, S.daysBetween(t.start, t.end));
+    const a = d.getUTCFullYear() + '.' + (d.getUTCMonth() + 1) + '.' + d.getUTCDate() + '(' + S.weekdayOf(t.start) + ')';
+    const b = (d.getUTCFullYear() === e.getUTCFullYear() && d.getUTCMonth() === e.getUTCMonth() ? '' : (e.getUTCMonth() + 1) + '.') + e.getUTCDate() + '(' + S.weekdayOf(t.end) + ')';
+    return a + ' — ' + b + ' · ' + (nights ? nights + '박 ' + (nights + 1) + '일' : '당일치기');
+  }
+  function stripEmoji(v) {
+    const raw = String(v == null ? '' : v);
+    return raw.replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\uFE0F\u200D\u20E3]/g, '').replace(/\s+/g, ' ').trim() || raw.trim();
+  }
+  function labelOf(t, day) { return (t.dayLabels && t.dayLabels[day]) || S.dayLabel(t, day) || ''; }
+  function photoImg(p) {
+    if (!p) return '';
+    if (p.demo && p.src) return p.src;
+    return FT.Photos.peekThumb(p.id) || '';
+  }
+  function diaryImg(p) { return FT.Adult && FT.Adult.diaryPhotoSrc ? FT.Adult.diaryPhotoSrc(p) : photoImg(p); }
+  function diaryHTML(text) { return esc(String(text || '')).replace(/\n/g, '<br>'); }
+  function chunk(arr, n) { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; }
+  function daysWord(n) { return n; }
+
+  function dayItemsOf(t, day) { return S.dayItems(t, day); }
+  function dayPhotosOf(t, day) {
+    const out = [];
+    dayItemsOf(t, day).forEach((it) => {
+      (it.photoIds || []).forEach((id) => {
+        const p = t.photos && t.photos[id];
+        if (p) out.push({ photo: p, place: it.place, item: it });
+      });
+    });
+    return out;
+  }
+  function totalPhotoCount(t) { return Object.keys(t.photos || {}).length; }
+  function totalPlaceCount(t) { return (t.itinerary || []).filter((it) => !S.isUndecided(it)).length; }
+
+  function repPhotos(t, max) {
+    const order = [];
+    const seen = new Set();
+    const push = (ph) => { if (ph && !seen.has(ph.photo.id)) { seen.add(ph.photo.id); order.push(ph); } };
+    // 먼저 날짜별 대표 사진 → 그 다음 나머지 사진 순서대로
+    (t.days || []).forEach((day) => {
+      dayItemsOf(t, day).forEach((it) => {
+        const photos = (it.photoIds || []).map((id) => t.photos[id]).filter(Boolean);
+        if (!photos.length) return;
+        const rep = (it.repPhotoId && photos.find((p) => p.id === it.repPhotoId)) || photos[0];
+        push({ photo: rep, place: it.place, item: it });
+      });
+    });
+    (t.days || []).forEach((day) => dayPhotosOf(t, day).forEach(push));
+    return order.slice(0, max);
+  }
+
+  /* ---------------------------------------------------------- money */
+  function krwOf(t, list) { return FT.Adult && FT.Adult.listKrw ? FT.Adult.listKrw(t, list) : 0; }
+  function curOf(t, e) { return (e && e.cur) || (t.kind === 'domestic' ? 'KRW' : 'JPY'); }
+  function primaryText(t, list) {
+    const ts = S.totalsByCur(t, list || []);
+    if (!ts.length) return '0';
+    return S.totalsText(ts, ' · ');
+  }
+  function rateNote() {
+    const inf = FT.Rates && FT.Rates.info ? FT.Rates.info() : null;
+    if (!inf) return '';
+    const when = inf.rateDate ? inf.rateDate.replace(/-/g, '.') + ' 환율' : '';
+    return [when, inf.sourceLabel].filter(Boolean).join(' · ');
+  }
+
+  /* ---------------------------------------------------------- 추억 지도 (번호 핀) */
+  function visitedPlaces(t) {
+    const out = [];
+    const seen = new Set();
+    const regions = S.visitedRegions ? S.visitedRegions(t) : [];
+    regions.forEach((r) => {
+      if (!r || r.lon == null || r.lat == null) return;
+      const k = r.id || r.name;
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ name: r.name, c: r.c || '', lon: Number(r.lon), lat: Number(r.lat) });
+    });
+    if (!out.length) {
+      (S.visitedCountries ? S.visitedCountries(t) : []).forEach((c) => {
+        if (!c || c.lon == null || c.lat == null) return;
+        out.push({ name: c.c === 'KOR' ? '우리나라' : c.n, c: c.c, lon: Number(c.lon), lat: Number(c.lat) });
+      });
+    }
+    if (!out.length) {
+      const uniq = {};
+      (t.itinerary || []).forEach((it) => {
+        if (it.lat == null || it.lng == null) return;
+        const k = it.geoLabel || it.place;
+        if (!uniq[k]) uniq[k] = { name: it.geoLabel || it.place, c: '', lon: Number(it.lng), lat: Number(it.lat) };
+      });
+      Object.values(uniq).forEach((p) => out.push(p));
+    }
+    return out;
+  }
+  function memoryMapHTML(t, places) {
+    if (!places.length) {
+      return '<div class="bk-mapempty">아직 추억 지도에 표시한 곳이 없어요.<br>아이 모드 🗺️ 추억 지도에서 다녀온 곳을 눌러 색칠해 보세요!</div>';
+    }
+    const world = (FT.Kid && FT.Kid.svgs && FT.Kid.svgs.world) || '';
+    const pct = (p) => {
+      if (FT.Kid && FT.Kid.worldPct) { const r = FT.Kid.worldPct(p.lon, p.lat); return { x: r.x, y: r.y }; }
+      return { x: 50, y: 50 };
+    };
+    const pts = places.map((p, i) => { const q = pct(p); return { x: q.x, y: q.y, name: p.name, n: i + 1 }; });
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+    const minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    const minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+    const spreadX = Math.max(maxX - minX, 1.2), spreadY = Math.max(maxY - minY, 1.2);
+    const k = Math.max(1, Math.min(7, Math.min(56 / spreadX, 58 / spreadY)));
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    const tx = 50 - k * cx, ty = 50 - k * cy;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const finalPts = pts.map((p) => ({ n: p.n, name: p.name, x: clamp(tx + k * p.x, 9, 91), y: clamp(ty + k * p.y, 12, 84) }));
+    if (!world) {
+      finalPts.forEach((p, i) => {
+        const a = (i / Math.max(1, finalPts.length)) * Math.PI * 2 - Math.PI / 2;
+        p.x = 50 + Math.cos(a) * 28 * (finalPts.length > 1 ? 1 : 0);
+        p.y = 50 + Math.sin(a) * 26 * (finalPts.length > 1 ? 1 : 0);
+      });
+    }
+    const route = finalPts.length > 1
+      ? '<polyline points="' + finalPts.map((p) => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ') + '" fill="none" stroke="#D96B52" stroke-width="1.6" stroke-dasharray="2 4" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>'
+      : '';
+    const pins = finalPts.map((p) =>
+      '<span class="bkm-pin' + (p.n === 1 ? ' first' : '') + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%"><i>' + p.n + '</i></span>').join('');
+    const legend = finalPts.map((p) => '<span class="bk-lg"><i>' + p.n + '</i>' + esc(p.name) + '</span>').join('');
+    return '<div class="bk-mapcard">' +
+      '<div class="bk-map-left">' +
+        '<div class="bk-map-title">📍 추억 지도 — 우리가 다녀온 곳</div>' +
+        '<div class="bk-map-desc">' + (t.days || []).length + '일 동안 <b>' + finalPts.length + '곳</b>을 다녀왔어요! ①~' + (finalPts.length > 1 ? '⑥' : '①') + '은 지도 핀과 같은 번호예요.</div>' +
+        '<div class="bk-legend">' + legend + '</div>' +
+      '</div>' +
+      '<div class="bk-mapwrap">' +
+        '<div class="bk-map-clip">' +
+          (world ? '<div class="bk-map-world" style="transform:translate(' + tx.toFixed(2) + '%,' + ty.toFixed(2) + '%) scale(' + k.toFixed(2) + ')">' + world + '</div>' : '<div class="bk-map-plain"></div>') +
+          '<svg class="bk-map-route" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + route + '</svg>' +
+          pins +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ---------------------------------------------------------- 공통 조각 */
+  function footerHTML(t, right, page, total) {
+    const r = right || rangeText(t);
+    return '<footer class="bk-foot"><span><b>famtrip</b> · 추억 한 권 — 우리 가족 여행 기록</span><span class="bk-foot-line"></span><span>' + esc(r) + ' · ' + page + ' / ' + total + '</span></footer>';
+  }
+  function photoFig(ph) {
+    const src = photoImg(ph.photo);
+    return '<figure class="bk-ph">' + (src ? '<img src="' + esc(src) + '" alt="' + esc(ph.place) + '">' : '<div class="bk-ph-noimg">🖼</div>') +
+      '<figcaption><b>' + esc(ph.place) + '</b></figcaption></figure>';
+  }
+  function polaroid(ph) {
+    const src = photoImg(ph.photo);
+    return '<figure class="bk-polaroid">' + (src ? '<img src="' + esc(src) + '" alt="' + esc(ph.place) + '">' : '<div class="bk-ph-noimg">🖼</div>') +
+      '<figcaption class="cap gk">' + esc(ph.place) + '</figcaption></figure>';
+  }
+  function photoRows(photos, perRow, mode) {
+    if (!photos.length) return '';
+    const draw = mode === 'polaroid' ? polaroid : photoFig;
+    return chunk(photos, perRow).map((row) => {
+      const cells = row.map(draw).join('') + '<span class="bk-phsp"></span>'.repeat(Math.max(0, perRow - row.length));
+      return '<div class="bk-phrow cnt-' + perRow + '">' + cells + '</div>';
+    }).join('');
+  }
+  function diarySectionHTML(t, day) {
+    const text = (t.diaries && t.diaries[day]) || '';
+    const dps = S.diaryPhotosOf ? S.diaryPhotosOf(t, day) : ((t.diaryPhotos && t.diaryPhotos[day]) || []);
+    const textHTML = text
+      ? '<div class="bk-typed-lite">' + diaryHTML(text) + '</div>'
+      : '<div class="bk-placeholder">이 날의 여행일지는 아직 없어요<br><small>아이 모드 📔 오늘의 생각 · 어른 모드 여행일지에서 써 보세요</small></div>';
+    const paperHTML = dps.length
+      ? chunk(dps, 2).map((row) => '<div class="bk-dprow cnt-2">' + row.map((p) => {
+          const src = diaryImg(p);
+          return '<figure class="bk-dph">' + (src ? '<img src="' + esc(src) + '" alt="종이 일기·그림 사진">' : '<div class="bk-ph-noimg">📔</div>') + '</figure>';
+        }).join('') + '<span class="bk-phsp"></span>'.repeat(Math.max(0, 2 - row.length)) + '</div>').join('')
+      : '<div class="bk-placeholder">종이 일기 · 그림 사진이 아직 없어요<br><small>📷·🖼 로 올린 종이 일기·그림이 여기에 그대로 실려요</small></div>';
+    return '<div class="bk-rec-grid">' +
+      '<article class="bk-memo">' +
+        '<div class="bk-chip-row"><span class="bk-chip mom">✎ 우리 가족 여행일지</span>' +
+          (dps.length ? '<span class="bk-minitag">종이 일기 · 그림 ' + dps.length + '장</span>' : '') + '</div>' +
+        textHTML +
+        (text ? '<div class="bk-memo-sign">— ' + esc(koShort(day)) + '</div>' : '') +
+      '</article>' +
+      '<article class="bk-memo bk-papercol">' +
+        '<div class="bk-chip-row"><span class="bk-chip paper">📔 손으로 쓰고 그린 종이 일기 · 그림</span><span class="bk-minitag">종이 사진</span></div>' +
+        paperHTML +
+      '</article>' +
+    '</div>';
+  }
+
+  /* ========================================================== 📖 가족 통합 책자 */
+  function familyDayPage(t, day, idx, total) {
+    const dayNo = (t.days || []).indexOf(day) + 1;
+    const items = dayItemsOf(t, day);
+    const photos = dayPhotosOf(t, day);
+    const label = stripEmoji(labelOf(t, day));
+    const tl = items.length ? items.map((it) => {
+      const mv = [];
+      if (it.moveMemo) mv.push(it.moveMemo);
+      if (it.moveMin != null) mv.push('예상 ' + it.moveMin + '분');
+      return '<div class="bk-tl">' +
+        '<div class="bk-tl-time">' + esc(it.time || '시간 미정') + '</div>' +
+        '<div class="bk-tl-txt"><b>' + esc(it.place) + '</b>' +
+          (it.memo ? '<p>' + esc(it.memo) + '</p>' : '') +
+          (mv.length ? '<em class="bk-tl-move">↓ ' + esc(mv.join(' · ')) + '</em>' : '') +
+        '</div></div>';
+    }).join('') : '<div class="bk-placeholder">이 날은 적어 둔 일정이 없어요</div>';
+    const photoSection = photos.length
+      ? '<div class="bk-sechead"><h2>그날의 사진</h2><span>사진 ' + photos.length + '장</span></div>' + photoRows(photos, photos.length <= 4 ? 2 : (photos.length <= 9 ? 3 : 5), 'grid')
+      : '<div class="bk-sechead"><h2>그날의 사진</h2><span>0장</span></div><div class="bk-placeholder">이 날 올린 사진이 없어요</div>';
+    return '<section class="bk-page bk-daypage" data-day="' + esc(day) + '" data-dayno="' + dayNo + '">' +
+      '<div class="bk-d1head">' +
+        '<span class="bk-d1badge">DAY ' + dayNo + '</span>' +
+        '<span class="bk-d1date">' + esc(koLong(day)) + '</span>' +
+        (label ? '<span class="bk-d1tag">' + esc(label) + '</span>' : '') +
+        '<span class="bk-d1extra">일정 ' + items.length + '곳 · 사진 ' + photos.length + '장</span>' +
+      '</div>' +
+      '<div class="bk-timeline">' + tl + '</div>' +
+      photoSection +
+      '<section class="bk-record">' +
+        '<div class="bk-rec-head"><span class="bk-heart">♥</span><h2>가족의 기록</h2>' +
+          '<span class="bk-rechint">' + esc(S.longDate(day)) + ' DAY ' + dayNo + ' — 여행일지 · LUKA의 오늘 생각 · 종이 일기</span></div>' +
+        diarySectionHTML(t, day) +
+      '</section>' +
+      footerHTML(t, koShort(day), idx + 2, total) +
+    '</section>';
+  }
+
+  function familyCover(t, total) {
+    const exps = t.expenses || [];
+    const totalKrw = krwOf(t, exps);
+    const curTotals = S.totalsByCur(t, exps);
+    const famList = S.expensesByBudget(t, 'family');
+    const kidList = S.expensesByBudget(t, 'kid');
+    const pays = S.totalsByPay(t, exps);
+    const wallet = S.walletBalances(t);
+    const nights = Math.max(0, S.daysBetween(t.start, t.end));
+    const curLine = curTotals.length
+      ? curTotals.map((x) => S.curName(x.cur) + ' ' + S.money(x.cur, x.total)).join(' + ')
+      : '아직 적은 경비가 없어요';
+    const payChips = pays.map((p) =>
+      '<span class="bk-payc ' + p.key + (p.count ? '' : ' zero') + '"><i>' + p.ico + ' ' + p.label + '</i><b>' + (p.totals.length ? esc(S.totalsText(p.totals)) : '0') + '</b><em>' + p.count + '건</em></span>').join('');
+    const walletLine = wallet.length ? wallet.map((w) => {
+      if (w.added > 0) return '<div class="bk-wbl"><span>' + esc(S.curName(w.cur)) + ' 남은 현금</span><b>' + esc(S.money(w.cur, w.balance)) + '</b><small>환전 ' + esc(S.money(w.cur, w.exchange)) + ' + 인출(수입) ' + esc(S.money(w.cur, w.withdraw)) + ' − 현금 지출 ' + esc(S.money(w.cur, w.spent)) + '</small></div>';
+      return '<div class="bk-wbl"><span>' + esc(S.curName(w.cur)) + ' 현금</span><b>' + esc(S.money(w.cur, -w.spent)) + '</b><small>환전·인출 기록 없음 · 현금 지출 ' + esc(S.money(w.cur, w.spent)) + '</small></div>';
+    }).join('') : '<div class="bk-wbl"><span>💴 현금 지갑</span><b>기록 없음</b><small>여행 중 환전 · ATM 인출을 적어 두면 남은 현금이 보여요</small></div>';
+
+    const stays = S.staysAll(t);
+    const stayHTML = stays.length ? stays.map((s) => {
+      const n = Math.max(0, S.daysBetween(s.checkIn, s.checkOut));
+      return '<div class="bk-info-row"><span class="bk-ii">🏨</span><div><b>' + esc(s.name) + '</b> ' + esc(S.shortDate(s.checkIn)) + '–' + esc(S.shortDate(s.checkOut)) + ' · ' + (n ? n + '박' : '당일') +
+        (s.place || s.memo ? '<br><span class="bk-sub">' + esc([s.place, s.memo].filter(Boolean).join(' · ')) + '</span>' : '') + '</div></div>';
+    }).join('') : '<div class="bk-info-row"><span class="bk-ii">🏨</span><div><span class="bk-sub">아직 적은 숙소가 없어요</span></div></div>';
+    const flights = (t.flights || []);
+    const flightHTML = flights.length ? flights.map((f) => {
+      const times = [f.depTime, f.arrTime].filter(Boolean).join(' → ');
+      return '<div class="bk-info-row"><span class="bk-ii">✈️</span><div><b>' + esc((f.label || '항공·교통') + (f.code ? ' ' + f.code : '')) + '</b><br><span class="bk-sub">' + esc([times, f.terminal].filter(Boolean).join(' · ')) + '</span></div></div>';
+    }).join('') + (flights.some((f) => f.bookingRef) ? '<div class="bk-info-row"><span class="bk-ii">📍</span><div><span class="bk-sub">예약번호 ' + esc(Array.from(new Set(flights.map((f) => f.bookingRef).filter(Boolean))).join(' · ')) + '</span></div></div>' : '')
+      : '<div class="bk-info-row"><span class="bk-ii">✈️</span><div><span class="bk-sub">아직 적은 항공·교통이 없어요</span></div></div>';
+    const tickets = (t.tickets || []);
+    const ticketLine = tickets.length
+      ? '<div class="bk-info-row"><span class="bk-ii">🎫</span><div><b>티켓 · 바우처 ' + tickets.length + '장</b><br><span class="bk-sub">' + esc(tickets.slice(0, 3).map((k) => k.title).join(' · ')) + (tickets.length > 3 ? ' 외 ' + (tickets.length - 3) + '장' : '') + '</span></div></div>'
+      : '';
+    const dayCells = (t.days || []).map((d, i) => {
+      const lab = stripEmoji(labelOf(t, d)) || '—';
+      return '<div class="bk-dcell"><div class="bk-dc-date">' + esc(koShort(d)) + '</div><div class="bk-dc-name">' + esc(lab) + '</div></div>';
+    }).join('');
+    const tocHTML = (t.days || []).map((d, i) => {
+      const lab = stripEmoji(labelOf(t, d)) || '—';
+      return '<div class="bk-toc-row"><span class="bk-toc-day">DAY ' + (i + 1) + '</span><b>' + esc(koShort(d)) + '</b><em>' + esc(lab) + '</em>' +
+        '<small>일정 ' + dayItemsOf(t, d).length + '곳 · 사진 ' + dayPhotosOf(t, d).length + '장</small></div>';
+    }).join('');
+
+    return '<section class="bk-page bk-cover" data-cover="family">' +
+      '<header class="bk-head">' +
+        '<div class="bk-topline">' +
+          '<div class="bk-brand"><img class="bk-logo" src="' + LOGO + '" alt=""><div><div class="bk-eyebrow">FAMTRIP · FAMILY JOURNAL</div><div class="bk-bookname">추억 한 권</div></div></div>' +
+          '<div class="bk-edition"><i></i>가족 통합 책자 <b>FAMILY BOOK</b></div>' +
+        '</div>' +
+        '<div class="bk-title-row"><h1>' + esc(t.title) + '</h1><div class="bk-title-side">' + esc(rangeText(t)) + '</div></div>' +
+        '<div class="bk-meta-row">' +
+          (t.people ? '<span>👥 ' + esc(t.people) + '</span><i></i>' : '') +
+          '<span>📍 일정 <b>' + totalPlaceCount(t) + '곳</b></span><i></i>' +
+          '<span>📷 사진 <b>' + totalPhotoCount(t) + '장</b></span><i></i>' +
+          '<span>🏨 숙소 <b>' + stays.length + '곳</b></span>' +
+          (tickets.length ? '<i></i><span>🎫 티켓 <b>' + tickets.length + '장</b></span>' : '') +
+        '</div>' +
+      '</header>' +
+      '<section class="bk-summary">' +
+        '<div class="bk-card bk-cost">' +
+          '<div class="bk-lab">총 경비 요약 <b>TRIP COST</b><span class="bk-right">' + esc(rateNote() || '') + '</span></div>' +
+          '<div class="bk-cost-big"><span class="bk-approx">약</span><span class="bk-num">' + S.fmtNum(totalKrw) + '</span><span class="bk-unit">원</span></div>' +
+          '<div class="bk-cost-sub">' + esc(curLine) + ' · 가족 경비 <b>' + esc(primaryText(t, famList)) + '</b> · LUKA 용돈 <b>' + esc(primaryText(t, kidList)) + '</b></div>' +
+          '<div class="bk-payline">' + payChips + '</div>' +
+        '</div>' +
+        '<div class="bk-card bk-info">' +
+          '<div class="bk-info-col"><div class="bk-lab">숙소 <b>STAY</b></div>' + stayHTML + ticketLine + '</div>' +
+          '<div class="bk-info-col"><div class="bk-lab">항공 · 교통 <b>FLIGHT</b></div>' + flightHTML + '</div>' +
+        '</div>' +
+      '</section>' +
+      '<section class="bk-walletbar">' +
+        '<div class="bk-wb-title">💴 환전 현금 지갑 <small>환전 + 인출(수입) − 현금 지출 = 남은 현금 · 가족 경비 현금만 차감</small></div>' +
+        '<div class="bk-wb-list">' + walletLine + '</div>' +
+      '</section>' +
+      '<section class="bk-days">' +
+        '<div class="bk-sechead"><h2>' + (t.days || []).length + '일의 여정</h2><span>' + esc(koShort(t.start)) + ' → ' + esc(koShort(t.end)) + ' · 하루 한눈에</span></div>' +
+        '<div class="bk-dayrow">' + dayCells + '</div>' +
+        '<p class="bk-note">※ 다음 장부터 DAY 1 ~ DAY ' + (t.days || []).length + ' 까지 날짜별 페이지로 이어져요. 그날 올린 사진은 모두 실려요.</p>' +      '</section>' +
+      '<section class="bk-toc">' +
+        '<div class="bk-sechead"><h2>차례</h2><span>날짜별 페이지 · DAY 1 ~ DAY ' + (t.days || []).length + '</span></div>' +
+        '<div class="bk-toc-grid">' + tocHTML + '</div>' +
+      '</section>' +
+      footerHTML(t, rangeText(t), 1, total) +
+    '</section>';
+  }
+
+  function familyBookHTML(t) {
+    const days = t.days || [];
+    const total = days.length + 1;
+    return familyCover(t, total) + days.map((d, i) => familyDayPage(t, d, i, total)).join('');
+  }
+
+  /* ========================================================== 🎒 LUKA 여행 일기장 */
+  function destinationOf(t) {
+    let s = String(t.title || '').replace(/^\s*[\d]{4}(\.\d{1,2})?(\.\d{1,2})?\s*/, '').trim();
+    s = s.replace(/가족\s*여행|가족여행|여행/g, '').trim();
+    return s || '';
+  }
+  function kidCover(t, total) {
+    const dest = destinationOf(t);
+    const nights = Math.max(0, S.daysBetween(t.start, t.end));
+    const reps = repPhotos(t, 4);
+    const places = visitedPlaces(t);
+    const polHTML = reps.length
+      ? '<div class="bk-polaroids">' + reps.map(polaroid).join('') + '</div>'
+      : '<div class="bk-placeholder">아직 모은 사진이 없어요 — 📷 사진을 올리면 여기에 폴라로이드처럼 모여요</div>';
+    const dayCells = (t.days || []).map((d) => {
+      const lab = stripEmoji(labelOf(t, d)) || '—';
+      return '<div class="bk-dcell"><div class="bk-dc-date">' + esc(koShort(d)) + '</div><div class="bk-dc-name">' + esc(lab) + '</div></div>';
+    }).join('');
+    const tocHTML = (t.days || []).map((d, i) => {
+      const lab = stripEmoji(labelOf(t, d)) || '—';
+      return '<div class="bk-toc-row"><span class="bk-toc-day">DAY ' + (i + 1) + '</span><b>' + esc(koShort(d)) + '</b><em>' + esc(lab) + '</em>' +
+        '<small>사진 ' + dayPhotosOf(t, d).length + '장</small></div>';
+    }).join('');
+    return '<section class="bk-page bk-kidcover" data-cover="kid">' +
+      '<header class="bk-banner">' +
+        '<img class="bk-klogo" src="' + LOGO + '" alt="">' +
+        '<div class="bk-bn-txt">' +
+          '<div class="bk-eyebrow">MY ' + (dest ? esc(dest.toUpperCase()) + ' ' : '') + 'TRIP DIARY · ' + String(t.start).slice(0, 4) + '</div>' +
+          '<h1>LUKA의 ' + (dest ? esc(dest) + ' ' : '') + '여행 일기장</h1>' +
+          '<div class="bk-bn-sub"><b>' + esc(S.longDate(t.start)) + ' ~ ' + esc(S.longDate(t.end)) + '</b> · ' + (nights ? nights + '박 ' + (nights + 1) + '일' : '당일치기') + (t.people ? ' · ' + esc(t.people) : '') + '</div>' +
+        '</div>' +
+        '<div class="bk-sticker"><span class="bk-st-big">' + (nights ? nights + '박 ' + (nights + 1) + '일' : '당일') + '</span><span class="bk-st-small">★ ' + esc(dest || '여행') + ' ★</span></div>' +
+      '</header>' +
+      '<section class="bk-sec">' +
+        '<div class="bk-sechead"><h2>📷 내가 모은 대표 사진들</h2><span>LUKA가 직접 찍고 고른 사진 ' + reps.length + '장</span></div>' +
+        polHTML +
+      '</section>' +
+      '<section class="bk-sec">' +
+        '<div class="bk-sechead"><h2>🗓️ 우리 여행 날짜</h2><span>' + (t.days || []).length + '일 · 날짜별 페이지로 이어져요</span></div>' +
+        '<div class="bk-dayrow">' + dayCells + '</div>' +
+      '</section>' +
+      '<section class="bk-sec">' +
+        '<div class="bk-sechead"><h2>📖 이 책에 담긴 이야기</h2><span>DAY 1 ~ DAY ' + (t.days || []).length + '</span></div>' +
+        '<div class="bk-toc-grid">' + tocHTML + '</div>' +
+      '</section>' +
+      memoryMapHTML(t, places) +
+      footerHTML(t, rangeText(t) + ' · 나중에 커서 다시 펼쳐 보자!', 1, total) +
+    '</section>';
+  }
+
+  function kidDayPage(t, day, idx, total) {
+    const dayNo = (t.days || []).indexOf(day) + 1;
+    const items = dayItemsOf(t, day);
+    const photos = dayPhotosOf(t, day);
+    const dps = S.diaryPhotosOf ? S.diaryPhotosOf(t, day) : ((t.diaryPhotos && t.diaryPhotos[day]) || []);
+    const text = (t.diaries && t.diaries[day]) || '';
+    const label = stripEmoji(labelOf(t, day));
+    const placesHTML = items.length ? '<div class="bk-places">' + items.map((it, i) => {
+      const first = (it.photoIds || []).map((id) => t.photos[id]).filter(Boolean)[0];
+      const src = first ? photoImg(first) : '';
+      return '<div class="bk-place">' +
+        (src ? '<img src="' + esc(src) + '" alt="' + esc(it.place) + '">' : '<span class="bk-pl-noimg">📌</span>') +
+        '<div class="bk-pl-txt"><div class="bk-pl-top"><span class="bk-pl-num">' + (i + 1) + '</span><b>' + esc(it.place) + '</b></div>' +
+          (it.memo ? '<p>' + esc(it.memo) + '</p>' : '') + '</div></div>';
+    }).join('') + '</div>' : '<div class="bk-placeholder">이 날은 간 곳이 없어요</div>';
+
+    const photoBlock = photos.length
+      ? photoRows(photos, photos.length <= 4 ? 4 : 5, 'polaroid')
+      : '<div class="bk-placeholder">이 날 찍은 사진이 없어요</div>';
+
+    const typed = text
+      ? '<div class="bk-typed"><p>' + diaryHTML(text) + '</p></div>'
+      : '<div class="bk-placeholder">LUKA의 오늘 생각이 아직 없어요<br><small>아이 모드 📔 오늘의 생각에서 직접 써 보세요</small></div>';
+
+    const paper = dps.length
+      ? chunk(dps, 2).map((row) => '<div class="bk-dprow cnt-2">' + row.map((p) => {
+          const src = diaryImg(p);
+          return '<figure class="bk-dph">' + (src ? '<img src="' + esc(src) + '" alt="종이 일기·그림 사진">' : '<div class="bk-ph-noimg">📔</div>') + '</figure>';
+        }).join('') + '<span class="bk-phsp"></span>'.repeat(Math.max(0, 2 - row.length)) + '</div>').join('')
+      : '<div class="bk-placeholder">손으로 쓰고 그린 종이 일기 · 그림이 아직 없어요<br><small>📷·🖼 로 올려 보세요</small></div>';
+
+    return '<section class="bk-page bk-kidday" data-day="' + esc(day) + '" data-dayno="' + dayNo + '">' +
+      '<div class="bk-d1head">' +
+        '<span class="bk-d1badge">DAY ' + dayNo + '</span>' +
+        '<span class="bk-d1date">' + esc(koLong(day)) + '</span>' +
+        (label ? '<span class="bk-d1tag">' + esc(label) + '</span>' : '') +
+        '<span class="bk-d1extra">간 곳 ' + items.length + '곳 · 사진 ' + photos.length + '장</span>' +
+      '</div>' +
+      '<section class="bk-sec">' +
+        '<div class="bk-sechead"><h2>📍 그날 갔던 곳</h2><span>' + esc(koLong(day)) + (label ? ' · ' + esc(label) : '') + '</span></div>' +
+        placesHTML +
+      '</section>' +
+      '<section class="bk-sec">' +
+        '<div class="bk-sechead"><h2>📷 오늘 찍은 사진</h2><span>사진 ' + photos.length + '장</span></div>' +
+        photoBlock +
+      '</section>' +
+      '<section class="bk-khero">' +
+        '<div class="bk-khl">' +
+          '<div class="bk-chip-row"><span class="bk-chip luka">⌨ LUKA의 오늘 생각</span><span class="bk-minitag">키보드로 직접 타이핑</span></div>' +
+          typed +
+          '<div class="bk-typed-foot">⌨ 아이 모드에서 LUKA가 직접 쓴 글이 그대로 담겨요</div>' +
+        '</div>' +
+        '<div class="bk-khr">' +
+          '<div class="bk-chip-row"><span class="bk-chip paper">✎ 손으로 쓰고 그린 종이 일기 · 그림</span><span class="bk-minitag">종이 사진' + (dps.length ? ' ' + dps.length + '장' : '') + '</span></div>' +
+          paper +
+        '</div>' +
+      '</section>' +
+      footerHTML(t, koShort(day) + ' · ' + t.title, idx + 2, total) +
+    '</section>';
+  }
+
+  function kidBookHTML(t) {
+    const days = t.days || [];
+    const total = days.length + 1;
+    return kidCover(t, total) + days.map((d, i) => kidDayPage(t, d, i, total)).join('');
+  }
+
+  /* ========================================================== 모달 · 인쇄 */
+  function ensurePageRule() {
+    let st = document.getElementById('bkPageRule');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'bkPageRule';
+      st.textContent = '@page{size:A4 portrait;margin:0}';
+      document.head.appendChild(st);
+    }
+  }
+  function removePageRule() {
+    const st = document.getElementById('bkPageRule');
+    if (st && st.parentNode) st.parentNode.removeChild(st);
+  }
+
+  function openBook(kind) {
+    const t = S.currentTrip();
+    if (!t) { FT.UI.toast('먼저 여행을 열어 주세요'); return; }
+    if (FT.Rates) FT.Rates.ensure();
+    let curKind = kind === 'kid' ? 'kid' : 'family';
+    let resizeTimer = null;
+    const sh = FT.UI.openSheet({
+      kicker: '📖 추억 한 권 · ' + t.title,
+      title: '추억 한 권 PDF 내보내기',
+      wide: true,
+      body: '<div id="bookBodyWrap">' +
+          '<div class="bk-toolbar no-print">' +
+            '<div class="seg bk-seg" role="tablist" aria-label="책자 종류">' +
+              '<button type="button" data-bk="family" class="on">📖 가족 통합 책자</button>' +
+              '<button type="button" data-bk="kid">🎒 LUKA 여행 일기장</button>' +
+            '</div>' +
+            '<div class="bk-meta" id="bkMeta"></div>' +
+          '</div>' +
+          '<div class="bk-shell"><div id="printBook" class="bk-doc" data-book="family"></div></div>' +
+          '<div class="sheet-foot split no-print">' +
+            '<button class="btn ghost" type="button" id="bkClose">닫기</button>' +
+            '<button class="btn primary" type="button" id="bkPrint">🖨️ 인쇄 · PDF 저장</button>' +
+          '</div>' +
+        '</div>',
+      onClose: function () {
+        document.body.removeAttribute('data-print');
+        removePageRule();
+        window.removeEventListener('resize', onResize);
+      }
+    });
+    sh.sheet.classList.add('bk-sheet');
+    document.body.setAttribute('data-print', 'book');
+    ensurePageRule();
+
+    const bookEl = sh.body.querySelector('#printBook');
+    function applyZoom() {
+      const shell = sh.body.querySelector('.bk-shell');
+      if (!shell || !bookEl) return;
+      const avail = Math.max(240, shell.clientWidth - 20);
+      const z = Math.max(0.28, Math.min(1, avail / 794));
+      bookEl.style.zoom = String(Math.round(z * 1000) / 1000);
+    }
+    function onResize() { if (resizeTimer) clearTimeout(resizeTimer); resizeTimer = setTimeout(applyZoom, 120); }
+    window.addEventListener('resize', onResize);
+
+    function paint() {
+      bookEl.setAttribute('data-book', curKind);
+      bookEl.innerHTML = curKind === 'kid' ? kidBookHTML(t) : familyBookHTML(t);
+      const pages = bookEl.querySelectorAll('.bk-page').length;
+      const totalPhotos = totalPhotoCount(t);
+      sh.body.querySelector('#bkMeta').innerHTML = '<b>' + (curKind === 'kid' ? '🎒 LUKA 여행 일기장' : '📖 가족 통합 책자') + '</b> · A4 세로 · 총 ' + pages + '장 (표지 1 + DAY ' + (t.days || []).length + ')' + ' · 사진 ' + totalPhotos + '장';
+      sh.body.querySelectorAll('.bk-seg button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-bk') === curKind));
+      applyZoom();
+    }
+    sh.body.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-bk]');
+      if (b) {
+        const k = b.getAttribute('data-bk') === 'kid' ? 'kid' : 'family';
+        if (k !== curKind) { curKind = k; paint(); }
+        return;
+      }
+      if (e.target.closest('#bkClose')) { sh.close(); return; }
+      if (e.target.closest('#bkPrint')) {
+        try { window.print(); } catch (err) { FT.UI.toast('인쇄 창을 열지 못했어요'); }
+      }
+    });
+    paint();
+    // 레이아웃이 잡힌 뒤 한 번 더 배율을 맞춘다
+    requestAnimationFrame(() => setTimeout(applyZoom, 60));
+  }
+
+  Object.assign(A, {
+    'open-book': function () { openBook('family'); }
+  });
+
+  FT.Book = {
+    open: openBook,
+    familyHTML: familyBookHTML,
+    kidHTML: kidBookHTML,
+    visitedPlaces: visitedPlaces
+  };
+})(window.FT = window.FT || {});

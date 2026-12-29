@@ -312,6 +312,8 @@
   async function purgeTrip(trip) {
     const ids = new Set(Object.keys((trip && trip.photos) || {}));
     const caps = new Set(((trip && trip.shopping) || []).map((s) => s.captureId).filter(Boolean));
+    /* v1.6.0 — 🎫 티켓·바우처 QR 캡처도 함께 지운다 */
+    ((trip && trip.tickets) || []).forEach((k) => { if (k && k.captureId) caps.add(k.captureId); });
     const allThumbs = await idbAll('thumbs');
     allThumbs.forEach((r) => { if (r.tripId === trip.id || ids.has(r.id)) ids.add(r.id); });
     for (const id of ids) { thumbCache.delete(id); await idbDel('thumbs', id); }

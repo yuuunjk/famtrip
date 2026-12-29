@@ -1926,23 +1926,32 @@ body[data-mode="adult"] .tabs{margin-top:11px}
 .sd-empty{font-size:10.5px;color:var(--muted);padding:3px 0}
 .sd-note{margin-top:10px;font-size:9.5px;color:var(--muted);line-height:1.5;word-break:keep-all}
 
-/* ---------- 🖨️ 인쇄 · PDF 저장 (정산 요약만 깨끗한 흰 종이로) ---------- */
+/* ---------- 🖨️ 인쇄 · PDF 저장 (🧾 정산 요약 / 📖 추억 한 권 책자 — body[data-print] 로 구분) ---------- */
 @media print{
   @page{size:A4;margin:12mm}
   html,body{background:#FFFFFF!important;height:auto!important;overflow:visible!important}
   .app,.toast-root,.sprite{display:none!important}
   body *{visibility:hidden!important}
-  #printSummary, #printSummary *{visibility:visible!important}
-  .modal-backdrop{position:static!important;display:block!important;background:#FFFFFF!important;padding:0!important;overflow:visible!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;z-index:auto!important}
-  .sheet{position:static!important;width:100%!important;max-width:none!important;max-height:none!important;overflow:visible!important;box-shadow:none!important;border:0!important;border-radius:0!important;animation:none!important;padding:0!important;margin:0!important;background:#FFFFFF!important}
+  body[data-print="summary"] #printSummary, body[data-print="summary"] #printSummary *{visibility:visible!important}
+  body[data-print="book"] #printBook, body[data-print="book"] #printBook *{visibility:visible!important}
+  body[data-print="summary"] .modal-backdrop, body[data-print="book"] .modal-backdrop{position:static!important;display:block!important;background:#FFFFFF!important;padding:0!important;overflow:visible!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;z-index:auto!important}
+  body[data-print="summary"] .sheet, body[data-print="book"] .sheet{position:static!important;width:100%!important;max-width:none!important;max-height:none!important;overflow:visible!important;box-shadow:none!important;border:0!important;border-radius:0!important;animation:none!important;padding:0!important;margin:0!important;background:#FFFFFF!important}
   .sheet-head,.sheet-foot,.no-print,.handle{display:none!important}
   .sheet-body{margin:0!important}
-  .sheet-body > *:not(#summaryBody){display:none!important}
-  #summaryBody{display:block!important}
-  #printSummary{position:static!important;width:100%!important;border:0!important;border-radius:0!important;padding:0!important;box-shadow:none!important;visibility:visible!important}
-  .sd-doc{background:#FFFFFF!important}
-  .sd-row,.sd-sec{break-inside:avoid}
-  .sd-total{background:#1D4D54!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body[data-print="summary"] .sheet-body > *:not(#summaryBody){display:none!important}
+  body[data-print="summary"] #summaryBody{display:block!important}
+  body[data-print="summary"] #printSummary{position:static!important;width:100%!important;border:0!important;border-radius:0!important;padding:0!important;box-shadow:none!important;visibility:visible!important}
+  body[data-print="summary"] .sd-doc{background:#FFFFFF!important}
+  body[data-print="summary"] .sd-row, body[data-print="summary"] .sd-sec{break-inside:avoid}
+  body[data-print="summary"] .sd-total{background:#1D4D54!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  /* 📖 추억 한 권 — 날짜별 페이지(page-break)로 한 권이 쭉 이어진다 */
+  body[data-print="book"] #bookBodyWrap{display:block!important}
+  body[data-print="book"] .bk-shell{background:#fff!important;padding:0!important;border-radius:0!important;overflow:visible!important}
+  body[data-print="book"] #printBook{zoom:1!important;width:auto!important;max-width:none!important;margin:0!important;background:#fff!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  body[data-print="book"] .bk-page{width:210mm!important;min-height:296mm!important;margin:0!important;border-radius:0!important;box-shadow:none!important;break-after:page;page-break-after:always;padding:11mm 12mm 8mm!important;overflow:visible!important}
+  body[data-print="book"] .bk-page:last-child{break-after:auto;page-break-after:auto}
+  body[data-print="book"] .bk-page *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body[data-print="book"] .bk-sec, body[data-print="book"] .bk-phrow, body[data-print="book"] .bk-tl, body[data-print="book"] .bk-place, body[data-print="book"] .bk-memo, body[data-print="book"] .bk-dph, body[data-print="book"] .bk-polaroid{break-inside:avoid}
 }
 
 /* ============================================================
@@ -2015,4 +2024,402 @@ body[data-mode="adult"] .tabs{margin-top:11px}
   .tab-content .shop-page{margin-top:12px}
   .tab-content .shop-head{margin-top:0;padding-bottom:8px}
   .tab-content .shop-page .plist{margin-top:0}
+}
+
+/* ============================================================
+   v1.6.0 — 🎫 티켓·바우처 보관함 · 💴 환전 현금 지갑 · 🛍️ 쇼핑 구매 확정 · 🗺️ 이동 메모
+            📖 『추억 한 권』 PDF (가족 통합 책자 · LUKA 여행 일기장)
+   ============================================================ */
+@font-face{font-family:"Gaegu";src:url("../assets/fonts/Gaegu-Bold.woff2") format("woff2");font-weight:400 800;font-style:normal;font-display:swap}
+.gk{font-family:"Gaegu","BusanDandi",sans-serif !important;letter-spacing:0 !important}
+
+/* ---------- 상단 도구: 🎫 티켓 · 📖 추억 한 권 ---------- */
+.topbar .icon-btn{position:relative}
+.topbar .icon-btn .ib-emoji{font-size:15px;line-height:1}
+.topbar .ibadge{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;padding:0 3px;border-radius:999px;background:var(--coral);color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;line-height:1;box-shadow:0 0 0 1.5px var(--bg)}
+@media (max-width:430px){
+  .topbar{gap:5px;padding-left:12px;padding-right:12px}
+  .topbar .brand{gap:6px}
+  .topbar .logo{width:30px;height:30px;border-radius:9px}
+  .brand-t{font-size:13.5px}
+  .topbar .head-tools.top-right{gap:3px}
+  .topbar .mode-chip{height:28px;padding:0 7px;font-size:10.5px;gap:3px}
+  .topbar .icon-btn{width:28px;height:28px}
+  .topbar .icon-btn .ib-emoji{font-size:13.5px}
+  .topbar .icon-btn .ic{width:14px;height:14px}
+}
+.sc-link.sc-book{border-top:1px dashed var(--line2);margin-top:4px;padding-top:6px}
+
+/* ---------- 🗺️ 이동 메모 · 길찾기 ---------- */
+.move-strip{display:flex;align-items:center;gap:6px;margin-top:7px;padding-top:7px;border-top:1px dashed var(--line2);min-width:0}
+.mv-edit{flex:1;min-width:0;display:flex;align-items:center;gap:4px;text-align:left;flex-wrap:wrap;row-gap:1px}
+.mv-from{font-size:9.5px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.mv-from i{font-style:normal;color:var(--coral);margin-right:2px}
+.mv-info{font-size:10px;font-weight:700;color:var(--teal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.mv-info.empty{color:var(--muted);font-weight:500;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px}
+.mv-go{flex:none;display:inline-flex;align-items:center;gap:3px;height:26px;padding:0 8px;border-radius:999px;background:var(--teal-soft);border:1px solid var(--teal-line);font-size:10px;font-weight:700;color:var(--teal);white-space:nowrap}
+.mv-route{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:var(--teal-soft);border:1px solid var(--teal-line);border-radius:12px;padding:8px 10px;font-size:12px;color:var(--teal);margin-bottom:4px}
+.mv-route span{color:var(--coral)}
+.mv-link{display:flex;align-items:center;justify-content:center;margin-top:10px;height:40px;border-radius:12px;font-size:12px !important;font-weight:700;text-decoration:none;white-space:normal !important;line-height:1.3;text-align:center;padding:0 8px}
+.mv-clear{margin-top:8px}
+.move-fields{margin-top:0}
+
+/* ---------- 💳 결제 수단 뱃지 · 페이 타일 ---------- */
+.pay.mom{background:var(--sky-soft);color:var(--sky-deep)}
+.pay.dad{background:#EEF2FA;color:#3D5A8A}
+.pay.kid{background:#FFF1D8;color:#8A6210}
+.pays{margin-top:8px;padding-top:7px;border-top:1px dashed var(--line2)}
+.pays-title{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:10.5px;font-weight:700;color:var(--ink2)}
+.pays-title i{font-style:normal;font-size:8.8px;font-weight:500;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pays-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:5px}
+.pays-tile{background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:5px 8px 5px;min-width:0;display:flex;flex-direction:column;gap:1px}
+.pays-tile.zero{opacity:.55}
+.pays-tile.cash{border-color:var(--coral-line);background:#FFFBF8}
+.pays-tile.mom{border-color:var(--teal-line);background:#F7FBFA}
+.pays-tile.dad{border-color:#C9D6EA;background:#F8FAFE}
+.pays-tile.kid{border-color:#EBD8B4;background:#FFFAEF}
+.pt-l{font-size:10px;font-weight:700;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pt-l em{font-style:normal;font-weight:500;font-size:9px;color:var(--muted);margin-left:2px}
+.pt-v{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:12.5px;line-height:1.3;color:var(--ink);overflow-wrap:anywhere}
+.pt-k{font-size:9px;font-weight:700;color:var(--teal);white-space:nowrap}
+
+/* ---------- 💴 환전 현금 지갑 ---------- */
+.wallet-box{margin-top:8px;padding:8px 9px 8px;border:1.5px solid var(--teal-line);border-radius:12px;background:linear-gradient(150deg,#F4F9F8 0%,#EEF5F4 100%)}
+.wb-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.wb-head b{font-size:11.5px;font-weight:700;color:var(--teal);white-space:nowrap}
+.wb-btn{flex:none;height:26px;padding:0 9px;border-radius:999px;background:var(--card);border:1.5px solid var(--teal-line);font-size:10px;font-weight:700;color:var(--teal);white-space:nowrap}
+.wb-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line2);min-width:0}
+.wb-l{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.wb-cur{font-size:10px;font-weight:700;color:var(--muted)}
+.wb-l small{font-size:9px;color:var(--ink2);line-height:1.35;font-weight:500;word-break:keep-all}
+.wb-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;min-width:0}
+.wb-r small{font-size:8.5px;color:var(--muted);font-weight:700;white-space:nowrap}
+.wb-r b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:14px;color:var(--teal);line-height:1.2;white-space:nowrap}
+.wb-row.neg .wb-r b{color:var(--coral-deep)}
+.wb-k{color:var(--teal) !important;font-weight:700 !important;font-size:8.5px !important}
+.wb-empty{margin-top:5px;font-size:10px;color:var(--muted);line-height:1.4}
+.wb-note{display:block;margin-top:5px;font-size:8.5px;color:var(--muted);line-height:1.35}
+
+/* ---------- 경비 입력: 결제 수단 4선택 ---------- */
+.seg.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+.payseg button{font-size:10.5px !important;padding:0 2px !important;gap:2px}
+.tk-kinds button{font-size:10.5px !important;padding:0 2px !important}
+
+/* ---------- 🧾 정산 요약: 결제 수단 · 현금 지갑 · 하단 3버튼 ---------- */
+.sd-row.wallet .sd-l{flex-direction:column;align-items:flex-start;gap:1px}
+.sd-row.wallet .sd-l small{white-space:normal;font-weight:500;line-height:1.35;color:var(--muted)}
+.sd-row.wallet.neg .sd-r b{color:var(--coral-deep)}
+.sheet-foot.trio{flex-direction:row;gap:6px;margin-top:10px}
+.sheet-foot.trio .btn{flex:1;min-width:0;height:42px;border-radius:12px;font-size:12px;padding:0 4px;white-space:nowrap}
+.sheet-foot.trio .btn.soft{flex:1.1}
+.sheet-foot.trio .btn.primary{flex:1.15}
+
+/* ---------- 🛍️ 쇼핑 구매 확정 · 일본 쇼핑리스트 가져오기 ---------- */
+.ppaid{display:inline-flex;align-items:center;font-size:9.5px;font-weight:700;color:var(--deep);background:var(--soft);border-radius:5px;padding:0 5px;line-height:1.6;white-space:nowrap}
+.sb-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.sb-est{font-size:10.5px;color:var(--muted);font-weight:700}
+.sb-est b{color:var(--ink);font-weight:700}
+.sb-hint{margin-top:5px;font-size:10.5px;color:var(--muted);line-height:1.45}
+.sb-note{margin-top:9px}
+.jpi-hint{font-size:10.5px;color:var(--muted);line-height:1.5}
+.jpi-list{margin-top:8px;display:flex;flex-direction:column;gap:5px;max-height:48vh;overflow-y:auto}
+.jpi-row{display:flex;align-items:flex-start;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:7px 9px;cursor:pointer}
+.jpi-row input{margin-top:2px;accent-color:#1D4D54;width:16px;height:16px;flex:none}
+.jpi-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.jpi-txt b{font-size:12px;font-weight:700;color:var(--ink);line-height:1.3}
+.jpi-txt small{font-size:9.5px;color:var(--muted);line-height:1.35}
+.jpi-txt em{font-style:normal;font-size:9.5px;color:var(--ink2);line-height:1.35}
+.jpi-skip{margin-top:6px;font-size:9.5px;color:var(--muted)}
+.jpi-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:16px 8px;font-size:11px;color:var(--muted);line-height:1.55}
+.jpi-empty b{font-size:13px;color:var(--ink2)}
+.jpie-ico{font-size:34px}
+
+/* ---------- 🎫 티켓 · 바우처 보관함 ---------- */
+.tk-top{display:flex;gap:6px}
+.tk-top .btn{flex:1}
+.tk-note{margin-top:7px;font-size:10.5px;color:var(--teal);line-height:1.45;background:var(--teal-soft);border:1px solid var(--teal-line);border-radius:10px;padding:6px 9px}
+.tk-list{margin-top:9px;display:flex;flex-direction:column;gap:8px}
+.tk-card{display:flex;gap:9px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:var(--shadow);min-width:0}
+.tk-shot{flex:none;width:76px;height:76px;border-radius:10px;overflow:hidden;background:#F4F8F3;border:1.5px solid var(--line);display:grid;place-items:center;font-size:26px}
+.tk-shot img{width:100%;height:100%;object-fit:cover;display:block}
+.tk-shot.empty{background:var(--cream)}
+.tk-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tk-kind{align-self:flex-start;display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:6px;font-size:9px;font-weight:700;white-space:nowrap;background:var(--teal-soft);color:var(--teal)}
+.tk-kind.k-flight{background:#EAF1F0;color:var(--teal)}
+.tk-kind.k-pass{background:var(--coral-soft);color:var(--coral-deep)}
+.tk-kind.k-ticket{background:#FFF1D8;color:#8C6210}
+.tk-kind.k-etc{background:var(--cream);color:var(--ink2)}
+.tk-title{font-size:13px;font-weight:700;color:var(--ink);line-height:1.3;word-break:keep-all}
+.tk-meta{display:flex;flex-wrap:wrap;gap:2px 7px;font-size:10px;color:var(--ink2);line-height:1.4}
+.tk-ref b{color:var(--coral-deep);font-weight:700;letter-spacing:.02em}
+.tk-memo{flex:1 1 100%;color:var(--muted);font-size:9.5px}
+.tk-btns{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
+.tk-btns .btn{height:28px;min-height:0;padding:0 8px;font-size:10.5px;border-radius:9px;width:auto;flex:none}
+.tk-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;padding:22px 10px;color:var(--muted);font-size:11px;line-height:1.5}
+.tke-ico{font-size:34px}
+.tk-empty b{font-size:13px;color:var(--ink2)}
+.tkv-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tkv-ref{display:flex;align-items:baseline;gap:5px}
+.tkv-ref small{font-size:9.5px;color:var(--muted);font-weight:700}
+.tkv-ref b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:18px;color:var(--coral-deep);letter-spacing:.03em}
+.tkv-when{margin-top:5px;font-size:12px;font-weight:700;color:var(--ink2)}
+.tkv-img{margin-top:8px;border-radius:14px;overflow:hidden;background:#F4F8F3;border:1.5px solid var(--line);display:flex;align-items:center;justify-content:center;min-height:120px}
+.tkv-img img{width:100%;max-height:62vh;object-fit:contain;display:block;background:#fff}
+.tkv-img.empty{min-height:170px;padding:14px}
+.tkv-noimg{text-align:center;font-size:12px;color:var(--muted);line-height:1.6}
+.tkv-noimg small{font-size:10px}
+.tkv-memo{margin-top:7px;font-size:11.5px;color:var(--ink2);line-height:1.5}
+.tkv-offline{margin-top:7px;font-size:10px;color:var(--muted)}
+.tk-cap{display:flex;gap:8px;align-items:center;margin-top:2px}
+.tk-cap-img{flex:1;min-width:0;height:92px;border-radius:10px;border:1.5px dashed var(--dash);background:#FBF9F5;display:grid;place-items:center;overflow:hidden;font-size:24px;color:var(--muted)}
+.tk-cap-img img{width:100%;height:100%;object-fit:cover}
+.tk-cap-btns{flex:none;display:flex;flex-direction:column;gap:5px}
+.tk-cap-btns .btn{height:32px;padding:0 9px;font-size:11px;border-radius:10px;width:auto}
+
+/* ---------- 💴 환전 · 인출 기록 모달 ---------- */
+.wl-top{margin-bottom:8px}
+.wl-bal{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;background:linear-gradient(150deg,#F4F9F8,#EEF5F4);border:1.5px solid var(--teal-line);border-radius:12px;padding:8px 10px}
+.wl-bal + .wl-bal{margin-top:5px}
+.wl-bal span{font-size:10.5px;font-weight:700;color:var(--teal)}
+.wl-bal b{font-family:"BusanDandi",sans-serif;font-weight:700;font-size:17px;color:var(--ink);margin-left:auto;white-space:nowrap}
+.wl-bal small{flex:1 1 100%;font-size:9.5px;color:var(--ink2);font-weight:500}
+.wl-bal.neg b{color:var(--coral-deep)}
+.wl-empty{font-size:11px;color:var(--muted);line-height:1.5;background:var(--cream2);border:1px dashed var(--line2);border-radius:10px;padding:8px 10px}
+.wl-add{background:var(--cream2);border:1px solid var(--line);border-radius:13px;padding:8px 10px 10px}
+.wl-sechead{margin-top:12px}
+.wl-list{margin-top:6px;display:flex;flex-direction:column;gap:5px}
+.wl-item{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:6px 8px;min-width:0}
+.wl-k{flex:none;font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:6px;background:var(--teal-soft);color:var(--teal);white-space:nowrap}
+.wl-item.withdraw .wl-k{background:var(--coral-soft);color:var(--coral-deep)}
+.wl-txt{flex:1;min-width:0;display:flex;flex-direction:column}
+.wl-txt b{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap}
+.wl-txt b em{font-style:normal;font-size:9.5px;color:var(--coral-deep);margin-left:3px}
+.wl-txt small{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wl-x{flex:none;width:28px;height:28px;border-radius:50%;background:var(--tab-bg);color:var(--muted);font-size:12px;display:grid;place-items:center}
+
+/* ============================================================
+   📖 『추억 한 권』 PDF — A4 한 장 = .bk-page 한 장 (794px ≈ 210mm)
+   ============================================================ */
+.sheet.bk-sheet{max-width:900px}
+.bk-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.bk-seg{flex:1 1 250px;max-width:420px}
+.bk-seg button{font-size:12px;height:34px}
+.bk-meta{font-size:10px;color:var(--muted);font-weight:700;line-height:1.35;text-align:right}
+.bk-meta b{color:var(--teal)}
+.bk-shell{background:#E9E3D8;border-radius:14px;padding:10px;overflow:hidden}
+#printBook{width:794px;margin:0 auto;color:#1E3238;background:transparent;font-weight:500;letter-spacing:-.01em;line-height:1.4;word-break:keep-all}
+.bk-doc *{box-sizing:border-box}
+.bk-page{width:794px;min-height:1122px;background:#fff;position:relative;display:flex;flex-direction:column;padding:38px 42px 26px;margin:0 auto 14px;border-radius:6px;box-shadow:0 10px 30px -18px rgba(20,40,45,.45);overflow:visible}
+.bk-page:last-child{margin-bottom:0}
+
+/* 가족 통합 책자 — 표지 */
+.bk-head{flex:none;padding-bottom:11px;border-bottom:1.5px solid rgba(30,50,56,.12);position:relative}
+.bk-head::after{content:"";position:absolute;left:0;bottom:-1.5px;width:52px;height:3px;background:#D96B52;border-radius:2px}
+.bk-topline{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bk-brand{display:flex;align-items:center;gap:9px;min-width:0}
+.bk-logo{width:32px;height:32px;border-radius:9px;object-fit:cover;display:block;box-shadow:0 4px 10px -6px rgba(185,83,61,.5),0 0 0 1px rgba(29,77,84,.08)}
+.bk-eyebrow{font-size:8px;font-weight:700;letter-spacing:.2em;color:#D96B52;line-height:1.1;white-space:nowrap}
+.bk-bookname{font-size:13px;font-weight:700;color:#1E3238;line-height:1.25;margin-top:2px;white-space:nowrap}
+.bk-edition{display:inline-flex;align-items:center;gap:6px;height:25px;padding:0 11px;border-radius:999px;background:#F0F6F5;border:1px solid rgba(29,77,84,.18);font-size:10px;font-weight:700;color:#1D4D54;white-space:nowrap}
+.bk-edition b{font-size:8px;letter-spacing:.14em;color:#2E6A70}
+.bk-edition i{width:5px;height:5px;border-radius:50%;background:#D96B52;display:block}
+.bk-title-row{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:10px}
+.bk-title-row h1{font-size:26px;font-weight:700;line-height:1.16;letter-spacing:-.025em;color:#1E3238;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.bk-title-side{font-size:10.5px;font-weight:700;color:#B9533D;white-space:nowrap;padding-bottom:3px;flex:none}
+.bk-meta-row{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:10.5px;color:#526468;white-space:nowrap;flex-wrap:wrap}
+.bk-meta-row span{display:inline-flex;align-items:center;gap:4px}
+.bk-meta-row b{font-weight:700;color:#1E3238}
+.bk-meta-row i{width:2.5px;height:2.5px;border-radius:50%;background:#8B9694;display:block}
+.bk-summary{flex:none;display:grid;grid-template-columns:1fr 1.45fr;gap:10px;margin-top:12px}
+.bk-card{border:1px solid rgba(30,50,56,.12);border-radius:15px;background:#fff}
+.bk-cost{background:linear-gradient(150deg,#FCF9F3 0%,#FAF5EC 100%);border-color:rgba(217,107,82,.2);padding:11px 13px 10px}
+.bk-lab{display:flex;align-items:baseline;gap:5px;font-size:10.5px;font-weight:700;color:#1D4D54;white-space:nowrap}
+.bk-lab b{font-size:7.5px;letter-spacing:.16em;color:#8B9694;font-weight:700}
+.bk-lab .bk-right{margin-left:auto;font-size:8.5px;font-weight:500;color:#8B9694;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
+.bk-cost-big{display:flex;align-items:baseline;gap:4px;margin-top:4px;white-space:nowrap}
+.bk-approx{font-size:11px;font-weight:700;color:#526468}
+.bk-num{font-size:25px;font-weight:700;color:#1D4D54;letter-spacing:-.02em;line-height:1.05}
+.bk-unit{font-size:12px;font-weight:700;color:#2E6A70}
+.bk-cost-sub{margin-top:3px;font-size:9.2px;color:#526468;line-height:1.4}
+.bk-cost-sub b{font-weight:700;color:#B9533D}
+.bk-payline{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.bk-payc{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 6px;border-radius:7px;background:#fff;border:1px solid rgba(30,50,56,.12);font-size:8.6px;color:#526468;font-weight:500;white-space:nowrap}
+.bk-payc i{font-style:normal;font-weight:700;font-size:8.4px;padding:1px 4px;border-radius:4px;line-height:1.2;background:#F0F6F5;color:#1D4D54}
+.bk-payc.cash i{background:#FBF1ED;color:#B9533D}
+.bk-payc.kid i{background:#FFF1D8;color:#8C6210}
+.bk-payc b{font-weight:700;color:#1E3238}
+.bk-payc em{font-style:normal;font-size:8px;color:#8B9694}
+.bk-payc.zero{opacity:.55}
+.bk-info{background:#F7FAF9;border-color:rgba(29,77,84,.18);padding:10px 13px 9px;display:grid;grid-template-columns:1fr 1.08fr;column-gap:12px}
+.bk-info-col{min-width:0}
+.bk-info-col + .bk-info-col{border-left:1px dashed rgba(30,50,56,.2);padding-left:12px}
+.bk-info-row{display:flex;align-items:flex-start;gap:5px;margin-top:5px;font-size:9.4px;line-height:1.42;color:#526468}
+.bk-info-row .bk-ii{flex:none;font-size:10px;line-height:1.3}
+.bk-info-row b{font-weight:700;color:#1E3238;font-size:9.8px}
+.bk-sub{color:#8B9694;font-size:8.4px}
+.bk-walletbar{flex:none;margin-top:9px;background:#F7FAF9;border:1px solid rgba(29,77,84,.18);border-radius:13px;padding:8px 12px 9px}
+.bk-wb-title{font-size:10.5px;font-weight:700;color:#1D4D54;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.bk-wb-title small{font-size:8.4px;font-weight:500;color:#8B9694}
+.bk-wb-list{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
+.bk-wbl{flex:1 1 240px;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.bk-wbl span{font-size:9.5px;font-weight:700;color:#2E6A70;white-space:nowrap}
+.bk-wbl b{font-size:13px;font-weight:700;color:#1E3238;white-space:nowrap;margin-left:auto}
+.bk-wbl small{flex:1 1 100%;font-size:8.4px;color:#8B9694;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-days{flex:none;margin-top:10px}
+.bk-sechead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:10px}
+.bk-sechead h2{font-size:13px;font-weight:700;color:#1E3238;line-height:1.25;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.bk-sechead h2::before{content:"";width:4px;height:12px;border-radius:2px;background:#D96B52;display:block}
+.bk-sechead span{font-size:9px;color:#8B9694;white-space:nowrap}
+.bk-dayrow{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.bk-dcell{flex:1 1 0;min-width:66px;border:1px solid rgba(30,50,56,.12);border-radius:10px;padding:5px 3px 5px;text-align:center;background:#fff}
+.bk-dc-date{font-size:8.8px;font-weight:700;color:#8B9694;line-height:1.2;white-space:nowrap}
+.bk-dc-name{font-size:9.4px;font-weight:700;color:#1E3238;line-height:1.35;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-note{margin-top:6px;font-size:8.6px;color:#8B9694;line-height:1.4}
+
+/* 날짜별 페이지 (가족) */
+.bk-d1head{flex:none;display:flex;align-items:center;gap:8px;padding:8px 13px;background:#F0F6F5;border:1px solid rgba(29,77,84,.18);border-radius:12px}
+.bk-d1badge{display:inline-flex;align-items:center;height:21px;padding:0 9px;border-radius:7px;background:#1D4D54;color:#fff;font-size:10px;font-weight:700;letter-spacing:.08em;white-space:nowrap;flex:none}
+.bk-d1date{font-size:13.5px;font-weight:700;color:#1E3238;white-space:nowrap}
+.bk-d1tag{display:inline-flex;align-items:center;height:19px;padding:0 7px;border-radius:999px;background:#fff;border:1px solid rgba(217,107,82,.26);font-size:9.5px;font-weight:700;color:#B9533D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px}
+.bk-d1extra{margin-left:auto;font-size:9.5px;color:#526468;white-space:nowrap}
+.bk-timeline{margin-top:10px;padding:9px 12px 10px;border:1px solid rgba(30,50,56,.12);border-radius:13px;background:#fff}
+.bk-tl{display:grid;grid-template-columns:56px 1fr;column-gap:9px;align-items:start;position:relative}
+.bk-tl + .bk-tl{margin-top:7px;padding-top:7px;border-top:1px dashed rgba(29,77,84,.16)}
+.bk-tl-time{display:inline-flex;align-items:center;justify-content:center;height:20px;border-radius:7px;background:#FAF6EE;border:1px solid rgba(30,50,56,.09);font-size:9.2px;font-weight:700;color:#1D4D54;white-space:nowrap;padding:0 4px}
+.bk-tl-txt b{display:block;font-size:11.4px;font-weight:700;color:#1E3238;line-height:1.3}
+.bk-tl-txt p{font-size:9.4px;color:#526468;line-height:1.42;margin-top:1px}
+.bk-tl-move{display:block;margin-top:2px;font-style:normal;font-size:8.6px;font-weight:700;color:#2E6A70}
+.bk-phrow{display:flex;gap:7px;margin-top:7px;align-items:stretch}
+.bk-phrow > *{flex:1 1 0;min-width:0}
+.bk-phsp{visibility:hidden;flex:1 1 0}
+.bk-ph{border:1px solid rgba(30,50,56,.12);border-radius:10px;overflow:hidden;background:#fff;margin:0}
+.bk-ph img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.bk-ph figcaption{padding:3.5px 7px 4px;font-size:8.8px;color:#526468;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-ph figcaption b{font-weight:700;color:#1E3238;font-size:9px}
+.bk-ph-noimg{width:100%;aspect-ratio:4/3;display:grid;place-items:center;background:#F4F1E8;font-size:24px;color:#B7AE9D}
+.bk-record{flex:none;margin-top:11px;background:linear-gradient(160deg,#FCF8F1 0%,#FAF5EC 100%);border:1px solid rgba(217,107,82,.22);border-radius:14px;padding:10px 12px 12px}
+.bk-rec-head{display:flex;align-items:center;gap:6px;margin-bottom:7px}
+.bk-heart{color:#D96B52;font-size:13px}
+.bk-rec-head h2{font-size:12.5px;font-weight:700;color:#1E3238;white-space:nowrap}
+.bk-rechint{margin-left:auto;font-size:8.6px;color:#8B9694;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.bk-rec-grid{display:grid;grid-template-columns:1.02fr .98fr;gap:8px;align-items:start}
+.bk-memo{background:#fff;border:1px solid rgba(30,50,56,.12);border-radius:11px;padding:8px 9px 8px;display:flex;flex-direction:column;min-width:0}
+.bk-chip-row{display:flex;align-items:center;gap:5px;margin-bottom:5px;flex-wrap:wrap}
+.bk-chip{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 7px;border-radius:6px;font-size:9px;font-weight:700;white-space:nowrap}
+.bk-chip.mom{background:#FBF1ED;color:#B9533D}
+.bk-chip.luka{background:#EEF5F4;color:#1D4D54}
+.bk-chip.paper{background:#F6EFE3;color:#8A6A45}
+.bk-minitag{font-size:7.8px;font-weight:700;color:#8B9694;border:1px solid rgba(30,50,56,.12);border-radius:5px;padding:1px 4px;line-height:1.25;white-space:nowrap}
+.bk-typed-lite{font-size:10.4px;line-height:1.72;color:#2E4044;word-break:keep-all}
+.bk-memo-sign{margin-top:auto;padding-top:6px;font-size:8.4px;color:#8B9694;text-align:right}
+.bk-placeholder{border:1px dashed rgba(30,50,56,.18);border-radius:10px;padding:10px 8px;text-align:center;font-size:9.4px;color:#8B9694;line-height:1.55}
+.bk-placeholder small{font-size:8.4px}
+.bk-dprow{display:flex;gap:7px;margin-top:6px}
+.bk-dprow > *{flex:1 1 0;min-width:0}
+.bk-dph{margin:0;border:1px solid rgba(30,50,56,.12);border-radius:9px;overflow:hidden;background:#fff}
+.bk-dph img{display:block;width:100%;max-height:230px;object-fit:contain;background:#FBF8F2}
+.bk-dph .bk-ph-noimg{aspect-ratio:4/3;font-size:20px}
+
+/* LUKA 여행 일기장 — 표지 */
+.bk-banner{flex:none;position:relative;border-radius:20px;background:linear-gradient(135deg,#FDF4E6 0%,#FBEBDD 58%,#FBF1EA 100%);border:1.5px solid rgba(217,107,82,.22);padding:12px 16px;display:flex;align-items:center;gap:12px;overflow:hidden}
+.bk-klogo{width:44px;height:44px;border-radius:13px;object-fit:cover;display:block;flex:none;box-shadow:0 7px 14px -8px rgba(185,83,61,.55),0 0 0 1.5px rgba(255,255,255,.9)}
+.bk-bn-txt{min-width:0;flex:1}
+.bk-banner h1{margin-top:5px;font-size:26px;font-weight:700;line-height:1.16;letter-spacing:-.025em;color:#1D4D54;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-bn-sub{margin-top:4px;font-size:10.5px;color:#526468;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-bn-sub b{font-weight:700;color:#1E3238}
+.bk-sticker{flex:none;width:74px;height:74px;border-radius:50%;background:#fff;border:2px dashed #D96B52;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(6deg);box-shadow:0 6px 12px -8px rgba(185,83,61,.4)}
+.bk-st-big{font-size:15px;font-weight:700;color:#B9533D;line-height:1.3;white-space:nowrap}
+.bk-st-small{font-size:9px;font-weight:700;color:#E9A43A;line-height:1.4;margin-top:2px;white-space:nowrap}
+.bk-sec{flex:none;margin-top:10px}
+.bk-polaroids{display:flex;gap:10px;margin-top:6px;padding-top:5px}
+.bk-polaroids > *{flex:1 1 0;min-width:0}
+.bk-polaroid{position:relative;background:#fff;border:1px solid rgba(30,50,56,.12);border-radius:11px;padding:5px 5px 4px;box-shadow:0 5px 12px -9px rgba(30,50,56,.35);margin:0}
+.bk-polaroid::before{content:"";position:absolute;left:50%;top:-5px;width:40px;height:11px;margin-left:-20px;background:rgba(244,200,126,.72);border-radius:2px;transform:rotate(-2deg)}
+.bk-polaroid:nth-child(odd){transform:rotate(-1deg)}
+.bk-polaroid:nth-child(even){transform:rotate(.8deg)}
+.bk-polaroid img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px}
+.bk-polaroid .bk-ph-noimg{aspect-ratio:4/3;border-radius:6px}
+.bk-polaroid .cap{font-size:16px !important;font-weight:700;color:#3A4A50;text-align:center;line-height:1.25;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* LUKA 여행 일기장 — 날짜별 페이지 */
+.bk-places{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.bk-place{display:flex;align-items:center;gap:9px;border:1px solid rgba(30,50,56,.12);border-radius:12px;padding:6px 9px 6px 6px;background:#FBF5EA;min-width:0}
+.bk-place:nth-child(4n+2){background:#EEF5F4;border-color:rgba(29,77,84,.18)}
+.bk-place:nth-child(4n+3){background:#FCF0EB;border-color:rgba(217,107,82,.26)}
+.bk-place img{width:74px;height:56px;object-fit:cover;border-radius:9px;display:block;flex:none;border:2px solid #fff;box-shadow:0 3px 7px -4px rgba(30,50,56,.35)}
+.bk-pl-noimg{width:74px;height:56px;border-radius:9px;background:#fff;display:grid;place-items:center;font-size:22px;flex:none;border:2px solid #fff}
+.bk-pl-txt{min-width:0;flex:1}
+.bk-pl-top{display:flex;align-items:center;gap:5px;min-width:0}
+.bk-pl-num{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;background:#2E6A70;color:#fff;font-size:9.5px;font-weight:700;flex:none}
+.bk-pl-top b{font-size:12.5px;font-weight:700;color:#1E3238;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-pl-txt p{margin-top:2px;font-size:10.4px;line-height:1.45;color:#526468;font-weight:500;word-break:keep-all}
+.bk-khero{flex:none;margin-top:10px;display:grid;grid-template-columns:.95fr 1.05fr;gap:12px;align-items:start}
+.bk-khl,.bk-khr{min-width:0}
+.bk-typed{margin-top:6px;background:#EFF6F5;border:1.5px solid rgba(29,77,84,.14);border-radius:14px;padding:10px 13px 10px}
+.bk-typed p{font-size:14.5px;line-height:1.8;font-weight:700;color:#22383E;letter-spacing:-.015em;word-break:keep-all}
+.bk-typed-foot{display:flex;align-items:center;gap:4px;margin-top:6px;padding-left:2px;font-size:8.8px;color:#8B9694}
+.bk-khr .bk-placeholder{margin-top:6px}
+
+/* 추억 지도 */
+.bk-mapcard{flex:none;margin-top:10px;background:linear-gradient(150deg,#F1F7F6 0%,#ECF4F2 100%);border:1.5px solid rgba(29,77,84,.18);border-radius:15px;padding:9px 12px;display:flex;align-items:center;gap:12px}
+.bk-map-left{flex:1;min-width:0}
+.bk-map-title{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:700;color:#1E3238;white-space:nowrap}
+.bk-map-desc{font-size:10px;color:#526468;margin-top:2px;line-height:1.4}
+.bk-map-desc b{font-weight:700;color:#B9533D}
+.bk-legend{display:flex;flex-wrap:wrap;gap:4px 5px;margin-top:5px}
+.bk-lg{display:inline-flex;align-items:center;gap:4px;height:21px;padding:0 7px 0 3px;border-radius:8px;background:#fff;border:1px solid rgba(30,50,56,.12);font-size:9.2px;font-weight:700;color:#1E3238;white-space:nowrap}
+.bk-lg i{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;background:#2E6A70;color:#fff;font-size:8px;font-style:normal;font-weight:700}
+.bk-lg:first-child i{background:#D96B52}
+.bk-mapwrap{flex:none;width:290px}
+.bk-map-clip{position:relative;width:100%;height:104px;border-radius:12px;overflow:hidden;background:#D8E6EC;border:1px solid rgba(29,77,84,.16)}
+.bk-map-world{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0}
+.bk-map-world svg{display:block;width:100%;height:100%}
+.bk-map-world .ocean{fill:#DCEEF2}
+.bk-map-world path[data-c]{fill:#F3F1E6}
+.bk-map-plain{position:absolute;inset:0;background:radial-gradient(circle at 30% 40%,#F4EFE0 0 35%,transparent 36%),radial-gradient(circle at 75% 65%,#F4EFE0 0 40%,transparent 41%),#D8E6EC}
+.bk-map-route{position:absolute;inset:0;width:100%;height:100%}
+.bkm-pin{position:absolute;width:18px;height:18px;transform:translate(-50%,-50%)}
+.bkm-pin i{display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#2E6A70;color:#fff;font-size:9.5px;font-weight:700;font-style:normal;border:1.6px solid #fff;box-shadow:0 2px 4px rgba(20,40,45,.35)}
+.bkm-pin.first i{background:#D96B52}
+.bk-mapempty{border:1px dashed rgba(29,77,84,.25);border-radius:12px;padding:12px;margin-top:10px;text-align:center;font-size:10px;color:#8B9694;line-height:1.5}
+.bk-foot{flex:none;margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:8.4px;color:#8B9694;white-space:nowrap}
+.bk-foot b{color:#2E6A70;font-weight:700}
+.bk-foot-line{flex:1;height:1px;background:rgba(30,50,56,.12);max-width:170px}
+
+/* 표지 차례 · LUKA 일기장 표지는 추억 지도를 페이지 아래쪽에 */
+.bk-toc{flex:none;margin-top:10px}
+.bk-toc-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 9px;margin-top:6px}
+.bk-toc-row{display:flex;align-items:center;gap:6px;background:#FCFAF5;border:1px solid rgba(30,50,56,.1);border-radius:9px;padding:5px 8px;min-width:0}
+.bk-toc-day{flex:none;font-size:8px;font-weight:700;letter-spacing:.06em;color:#fff;background:#1D4D54;border-radius:5px;padding:2px 5px;line-height:1.2;white-space:nowrap}
+.bk-toc-row b{flex:none;font-size:9.6px;font-weight:700;color:#1E3238;white-space:nowrap}
+.bk-toc-row em{flex:1;min-width:0;font-style:normal;font-size:9.2px;color:#526468;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-toc-row small{flex:none;font-size:8.4px;color:#8B9694;white-space:nowrap}
+.bk-kidcover .bk-mapcard{margin-top:10px}
+
+/* 인쇄 페이지 나눔: 푸터만 다음 장으로 혼자 넘어가지 않게 · 기록 박스는 통째로 */
+@media print{
+  body[data-print="book"] .bk-foot{break-before:avoid;page-break-before:avoid}
+  body[data-print="book"] .bk-record, body[data-print="book"] .bk-khero, body[data-print="book"] .bk-mapcard, body[data-print="book"] .bk-timeline{break-inside:avoid}
+  body[data-print="book"] .bk-d1head{break-after:avoid;page-break-after:avoid}
+  body[data-print="book"] .bk-sechead{break-after:avoid;page-break-after:avoid}
+}
+
+/* 정산 요약 인쇄 — 결제 수단별 · 현금 지갑이 더해져도 A4 한 장에 담기게 압축 */
+@media print{
+  body[data-print="summary"] .sd-doc{padding:8px 10px 8px}
+  body[data-print="summary"] .sd-title{font-size:17px}
+  body[data-print="summary"] .sd-sec{margin-top:7px;padding-top:6px}
+  body[data-print="summary"] .sd-sec h3{font-size:10px;margin-bottom:2px}
+  body[data-print="summary"] .sd-row{padding:2px 0}
+  body[data-print="summary"] .sd-l b{font-size:11px}
+  body[data-print="summary"] .sd-r b{font-size:11.5px}
+  body[data-print="summary"] .sd-total{margin-top:4px;padding:5px 9px}
+  body[data-print="summary"] .sd-note{margin-top:6px}
+}
+@media (max-width:340px){
+  .topbar{padding-left:9px;padding-right:9px}
+  .brand-t{font-size:11.5px}
+  .topbar .logo{width:27px;height:27px;border-radius:8px}
+  .topbar .icon-btn{width:26px;height:26px}
+  .topbar .mode-chip{padding:0 6px;font-size:10px}
 }

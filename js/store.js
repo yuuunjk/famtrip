@@ -38,6 +38,25 @@
 
   const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
   const pad2 = (n) => String(n).padStart(2, '0');
+
+  /* v1.6.0 — 결제 수단: 현금 · 엄마 카드 · 아빠 카드 · 루카 용돈 (예전 'card' 는 엄마 카드로 본다) */
+  const PAY_METHODS = [
+    { key: 'cash', label: '현금', ico: '💵' },
+    { key: 'mom', label: '엄마 카드', ico: '💳' },
+    { key: 'dad', label: '아빠 카드', ico: '💳' },
+    { key: 'kid', label: '루카 용돈', ico: '🧒' }
+  ];
+  function payKey(v) {
+    if (v === 'mom' || v === 'dad' || v === 'kid' || v === 'cash') return v;
+    if (v === 'card') return 'mom';
+    return 'cash';
+  }
+  function payMethod(v) {
+    const k = payKey(v);
+    return PAY_METHODS.find((m) => m.key === k) || PAY_METHODS[0];
+  }
+  function payLabel(v) { return payMethod(v).label; }
+  function payIcon(v) { return payMethod(v).ico; }
   function numOrNull(v) {
     if (v == null || v === '') return null;
     const n = Number(v);
@@ -268,6 +287,10 @@
       it.lat = numOrNull(it.lat);
       it.lng = numOrNull(it.lng);
       it.geoLabel = String(it.geoLabel || '').trim();
+      // v1.6.0 — 🗺️ 이전 일정 → 이 일정까지 이동 메모 · 예상 시간(분)
+      it.moveMemo = String(it.moveMemo || '').trim();
+      const mm = it.moveMin;
+      it.moveMin = (mm === '' || mm == null || !Number.isFinite(Number(mm))) ? null : Math.max(0, Math.round(Number(mm)));
     });
     t.photos = t.photos || {};
     t.expenses = Array.isArray(t.expenses) ? t.expenses : [];
@@ -276,9 +299,34 @@
     t.expenses.forEach((e) => {
       if (!e || typeof e !== 'object') return;
       e.budget = e.budget === 'kid' ? 'kid' : 'family';
+      /* v1.6.0 — 결제 수단: cash · mom · dad · kid (예전 card → mom) */
+      e.pay = payKey(e.pay);
       if (e.sheet !== true) e.sheet = false;
       e.sheetDirty = e.sheetDirty === true;
     });
+    /* v1.6.0 — 🎫 티켓 · 바우처 보관함 */
+    t.tickets = Array.isArray(t.tickets) ? t.tickets.filter((k) => k && typeof k === 'object').map((k) => ({
+      id: k.id || uid('tk'),
+      kind: (k.kind === 'flight' || k.kind === 'pass' || k.kind === 'ticket') ? k.kind : 'etc',
+      title: String(k.title || '').trim() || '티켓',
+      bookingRef: String(k.bookingRef || '').trim(),
+      date: parseIso(k.date) ? k.date : '',
+      time: String(k.time || '').trim(),
+      captureId: k.captureId || null,
+      captureSrc: k.captureSrc || null,
+      memo: String(k.memo || '').trim(),
+      createdAt: Number(k.createdAt) || Date.now()
+    })) : [];
+    /* v1.6.0 — 💴 환전 현금 지갑: 초기 환전(exchange) · 중간 인출(withdraw, 수입) 기록 */
+    t.wallet = Array.isArray(t.wallet) ? t.wallet.filter((w) => w && typeof w === 'object').map((w) => ({
+      id: w.id || uid('wl'),
+      date: parseIso(w.date) ? w.date : (t.start || todayIso()),
+      kind: w.kind === 'withdraw' ? 'withdraw' : 'exchange',
+      cur: String(w.cur || (t.kind === 'domestic' ? 'KRW' : 'JPY')).toUpperCase(),
+      amount: Math.max(0, Number(w.amount) || 0),
+      memo: String(w.memo || '').trim(),
+      createdAt: Number(w.createdAt) || Date.now()
+    })) : [];
     t.expenseCats = (Array.isArray(t.expenseCats) && t.expenseCats.length) ? t.expenseCats : ['식비', '교통', '숙소', '입장료'];
     t.rates = Array.isArray(t.rates) ? t.rates : [];
     /* v1.5.0 — ✈️ 항공·교통 핵심 정보 (여행 전체에 한 번 적어 두는 비행기·기차·버스 편)
@@ -300,6 +348,14 @@
     t.packing = Array.isArray(t.packing) ? t.packing : [];
     t.packingCats = (Array.isArray(t.packingCats) && t.packingCats.length) ? t.packingCats : ['아이 옷', '어른', '세면/약'];
     t.shopping = Array.isArray(t.shopping) ? t.shopping : [];
+    /* v1.6.0 — 쇼핑 구매 확정(실제 가격 · 결제 수단 · 연결 경비) */
+    t.shopping.forEach((s) => {
+      if (!s || typeof s !== 'object') return;
+      if (s.pay != null) s.pay = payKey(s.pay);
+      s.paidPrice = (s.paidPrice === '' || s.paidPrice == null || !Number.isFinite(Number(s.paidPrice))) ? null : Math.max(0, Number(s.paidPrice));
+      s.expenseId = s.expenseId || null;
+      s.boughtDate = s.boughtDate || '';
+    });
     t.stores = (Array.isArray(t.stores) && t.stores.length) ? t.stores : (t.kind === 'domestic' ? ['편의점', '기념품가게', '마트'] : ['돈키호테', '포켓몬센터', '디즈니스토어']);
     // v1.3.0 — 기간별 숙소: [{ id, name, checkIn, checkOut, place, mapUrl, memo }]
     t.stays = Array.isArray(t.stays) ? t.stays.filter((s) => s && typeof s === 'object').map((s) => {
@@ -421,6 +477,7 @@
       days: days, dayLabels: {}, diaries: {}, diaryPhotos: {}, itinerary: [], photos: {},
       expenses: [], expenseCats: cats.expenseCats.slice(), rates: [],
       flights: [], currency: '',
+      tickets: [], wallet: [],
       packing: [], packingCats: cats.packingCats.slice(),
       shopping: [], stores: cats.stores.slice(),
       visits: { countries: [], regions: [] }, customRegions: [],
@@ -538,13 +595,34 @@
     res.moved = changed;
     return res;
   }
+  /** v1.6.0 — 이동 메모만 조용히 저장 (시간·다른 값은 그대로) */
+  function setItemMove(trip, itemId, memo, min) {
+    const it = trip && trip.itinerary ? trip.itinerary.find((x) => x.id === itemId) : null;
+    if (!it) return null;
+    it.moveMemo = String(memo || '').trim();
+    it.moveMin = (min === '' || min == null || !Number.isFinite(Number(min))) ? null : Math.max(0, Math.round(Number(min)));
+    trip.updatedAt = Date.now();
+    save('itinerary');
+    return it;
+  }
+  /** v1.6.0 — 🧭 이전 일정 → 이 일정 구글 지도 길찾기 URL (좌표가 있으면 좌표로, 없으면 장소 이름으로) */
+  function directionsLink(from, to) {
+    const pt = (x) => {
+      if (!x) return '';
+      if (x.lat != null && x.lng != null) return encodeURIComponent(Number(x.lat) + ',' + Number(x.lng));
+      return encodeURIComponent(x.place || '');
+    };
+    return 'https://www.google.com/maps/dir/?api=1&origin=' + pt(from) + '&destination=' + pt(to) + '&travelmode=transit';
+  }
   function addItinerary(trip, rows) {
     const added = [];
     rows.forEach((r) => {
       const it = {
         id: uid('it'), date: r.date, time: r.time || '', place: String(r.place || '').trim(),
         memo: String(r.memo || '').trim(), mapUrl: String(r.mapUrl || '').trim(), photoIds: [], repPhotoId: null,
-        lat: numOrNull(r.lat), lng: numOrNull(r.lng), geoLabel: String(r.geoLabel || '').trim()
+        lat: numOrNull(r.lat), lng: numOrNull(r.lng), geoLabel: String(r.geoLabel || '').trim(),
+        moveMemo: String(r.moveMemo || '').trim(),
+        moveMin: (r.moveMin === '' || r.moveMin == null || !Number.isFinite(Number(r.moveMin))) ? null : Math.max(0, Math.round(Number(r.moveMin)))
       };
       if (!it.place) return;
       trip.itinerary.push(it);
@@ -562,7 +640,13 @@
     Object.assign(it, patch || {});
     if (patch && patch.place != null) it.place = String(patch.place).trim();
     if (patch && patch.memo != null) it.memo = String(patch.memo).trim();
-    if (patch && !patch.time) it.time = '';
+    if (patch && 'time' in patch && !patch.time) it.time = '';
+    /* v1.6.0 — 🗺️ 이전 일정 → 이 일정까지 이동 메모 · 예상 시간(분) */
+    if (patch && 'moveMemo' in patch) it.moveMemo = String(patch.moveMemo || '').trim();
+    if (patch && 'moveMin' in patch) {
+      const mm = patch.moveMin;
+      it.moveMin = (mm === '' || mm == null || !Number.isFinite(Number(mm))) ? null : Math.max(0, Math.round(Number(mm)));
+    }
     // v1.3.0-r1 — 장소 이름이 바뀌면 예전 좌표는 더 이상 이 일정의 위치가 아니다 (지도에서 새로 찾도록 비움)
     if (it.place !== oldPlace && !(patch && ('lat' in patch || 'lng' in patch))) {
       it.lat = null; it.lng = null; it.geoLabel = '';
@@ -813,8 +897,9 @@
     const item = {
       id: uid('ex'), cat: e.cat || trip.expenseCats[0], date: e.date || trip.days[0],
       name: String(e.name || '').trim() || '경비', amount: Number(e.amount) || 0,
-      cur: e.cur || (trip.kind === 'domestic' ? 'KRW' : 'JPY'), pay: e.pay === 'card' ? 'card' : 'cash',
+      cur: e.cur || (trip.kind === 'domestic' ? 'KRW' : 'JPY'), pay: payKey(e.pay),
       budget: e.budget === 'kid' ? 'kid' : 'family',
+      shopId: e.shopId || null,
       memo: String(e.memo || '').trim(), rateMemo: String(e.rateMemo || '').trim(),
       sheet: false, sheetDirty: true
     };
@@ -832,6 +917,7 @@
     if (patch && patch.name != null) it.name = String(it.name || '').trim() || it.name;
     if (patch && patch.rateMemo != null) it.rateMemo = String(patch.rateMemo || '').trim();
     if (patch && patch.budget != null) it.budget = patch.budget === 'kid' ? 'kid' : 'family';
+    if (patch && patch.pay != null) it.pay = payKey(patch.pay);
     it.sheetDirty = true;
     trip.updatedAt = Date.now();
     save('expense');
@@ -1034,6 +1120,152 @@
     save('shopping');
     return removed;
   }
+  /** v1.6.0 — 🛍️ 구매 확정: 실제 가격 · 통화 · 결제 수단 · 구분을 받아 경비에 자동 추가하고 쇼핑 항목을 샀어요로 */
+  function purchaseShopping(trip, id, data) {
+    const s = trip.shopping.find((x) => x.id === id);
+    if (!s) return null;
+    if (s.expenseId && trip.expenses.some((e) => e.id === s.expenseId)) {
+      // 이미 연결된 경비가 있으면(예전 기록) 그 경비를 고친다
+      return updateExpense(trip, s.expenseId, {
+        amount: Number(data.amount) || 0, cur: data.cur || s.cur || 'JPY', pay: payKey(data.pay),
+        budget: data.budget === 'kid' ? 'kid' : 'family', date: data.date || trip.days[0]
+      });
+    }
+    if (!trip.expenseCats.includes('쇼핑')) { trip.expenseCats.push('쇼핑'); }
+    const ex = addExpense(trip, {
+      cat: '쇼핑', date: data.date || trip.days[0],
+      name: (data.name || s.nameKo || '쇼핑').trim(),
+      amount: Number(data.amount) || 0, cur: data.cur || s.cur || (trip.kind === 'domestic' ? 'KRW' : 'JPY'),
+      pay: payKey(data.pay), budget: data.budget === 'kid' ? 'kid' : 'family',
+      memo: String(data.memo == null ? ([s.store, s.memo].filter(Boolean).join(' · ')) : data.memo).trim(),
+      shopId: s.id
+    });
+    s.bought = true;
+    s.paidPrice = Number(data.amount) || 0;
+    s.paidCur = ex.cur;
+    s.pay = ex.pay;
+    s.boughtDate = ex.date;
+    s.expenseId = ex.id;
+    trip.updatedAt = Date.now();
+    save('shopping');
+    return ex;
+  }
+  /** v1.6.0 — 🛍️ 구매 표시 풀기: 샀어요를 끄고 자동으로 넣은 경비도 함께 지운다 */
+  function unpurchaseShopping(trip, id) {
+    const s = trip.shopping.find((x) => x.id === id);
+    if (!s) return null;
+    let removed = null;
+    if (s.expenseId) {
+      const ex = trip.expenses.find((e) => e.id === s.expenseId);
+      if (ex) { removed = ex; deleteExpense(trip, ex.id); }
+    }
+    s.bought = false;
+    s.expenseId = null;
+    s.paidPrice = null;
+    s.paidCur = '';
+    s.pay = null;
+    s.boughtDate = '';
+    trip.updatedAt = Date.now();
+    save('shopping');
+    return removed;
+  }
+
+  /* ---------------------------------------------------------- v1.6.0 🎫 티켓 · 바우처 */
+  function addTicket(trip, k) {
+    const item = {
+      id: uid('tk'), kind: (k.kind === 'flight' || k.kind === 'pass' || k.kind === 'ticket') ? k.kind : 'etc',
+      title: String(k.title || '').trim() || '티켓', bookingRef: String(k.bookingRef || '').trim(),
+      date: parseIso(k.date) ? k.date : '', time: String(k.time || '').trim(),
+      captureId: k.captureId || null, captureSrc: k.captureSrc || null,
+      memo: String(k.memo || '').trim(), createdAt: Date.now()
+    };
+    trip.tickets = Array.isArray(trip.tickets) ? trip.tickets : [];
+    trip.tickets.push(item);
+    trip.updatedAt = Date.now();
+    save('ticket');
+    return item;
+  }
+  function updateTicket(trip, id, patch) {
+    const it = (trip.tickets || []).find((x) => x.id === id);
+    if (!it) return null;
+    Object.assign(it, patch || {});
+    if (patch && patch.title != null) it.title = String(it.title || '').trim() || it.title;
+    if (patch && patch.bookingRef != null) it.bookingRef = String(it.bookingRef || '').trim();
+    if (patch && patch.time != null) it.time = String(it.time || '').trim();
+    if (patch && patch.memo != null) it.memo = String(patch.memo || '').trim();
+    if (patch && 'date' in patch) it.date = parseIso(patch.date) ? patch.date : '';
+    if (patch && 'captureId' in patch) it.captureId = patch.captureId || null;
+    if (patch && 'captureSrc' in patch) it.captureSrc = patch.captureSrc || null;
+    trip.updatedAt = Date.now();
+    save('ticket');
+    return it;
+  }
+  function deleteTicket(trip, id) {
+    const i = (trip.tickets || []).findIndex((x) => x.id === id);
+    if (i < 0) return null;
+    const [removed] = trip.tickets.splice(i, 1);
+    trip.updatedAt = Date.now();
+    save('ticket');
+    return removed;
+  }
+
+  /* ---------------------------------------------------------- v1.6.0 💴 환전 현금 지갑 */
+  function addWalletEntry(trip, e) {
+    const item = {
+      id: uid('wl'), date: parseIso(e.date) ? e.date : (trip.days[0] || todayIso()),
+      kind: e.kind === 'withdraw' ? 'withdraw' : 'exchange',
+      cur: String(e.cur || (trip.kind === 'domestic' ? 'KRW' : 'JPY')).toUpperCase(),
+      amount: Math.max(0, Number(e.amount) || 0), memo: String(e.memo || '').trim(), createdAt: Date.now()
+    };
+    if (!(item.amount > 0)) return null;
+    trip.wallet = Array.isArray(trip.wallet) ? trip.wallet : [];
+    trip.wallet.push(item);
+    trip.updatedAt = Date.now();
+    save('wallet');
+    return item;
+  }
+  function deleteWalletEntry(trip, id) {
+    const i = (trip.wallet || []).findIndex((x) => x.id === id);
+    if (i < 0) return null;
+    const [removed] = trip.wallet.splice(i, 1);
+    trip.updatedAt = Date.now();
+    save('wallet');
+    return removed;
+  }
+  /** 통화별 현금 지갑: 환전(exchange) + 인출(withdraw, 수입) − 가족 경비 현금 지출 = 남은 현금 */
+  function walletBalances(trip, list) {
+    const exps = list || (trip && trip.expenses) || [];
+    const map = {};
+    const slot = (cur) => (map[cur] = map[cur] || { cur: cur, exchange: 0, withdraw: 0, added: 0, spent: 0, balance: 0, count: 0 });
+    (trip.wallet || []).forEach((w) => {
+      const s = slot(w.cur);
+      const amt = Number(w.amount) || 0;
+      if (w.kind === 'withdraw') s.withdraw += amt; else s.exchange += amt;
+      s.added += amt;
+      s.count += 1;
+    });
+    exps.forEach((e) => {
+      if (payKey(e.pay) !== 'cash') return;
+      if (expBudgetOf(e) !== 'family') return;
+      const cur = e.cur || (trip.kind === 'domestic' ? 'KRW' : 'JPY');
+      const s = slot(cur);
+      s.spent += Number(e.amount) || 0;
+    });
+    return Object.values(map).map((s) => { s.balance = s.added - s.spent; return s; })
+      .sort((a, b) => (a.cur === 'KRW' ? -1 : b.cur === 'KRW' ? 1 : a.cur.localeCompare(b.cur)));
+  }
+  function expensesByPay(trip, key, list) {
+    const k = payKey(key);
+    return (list || (trip && trip.expenses) || []).filter((e) => payKey(e.pay) === k);
+  }
+  /** v1.6.0 — 결제 수단별 집계: [{ key, label, ico, count, totals, list }] */
+  function totalsByPay(trip, list) {
+    const src = list || (trip && trip.expenses) || [];
+    return PAY_METHODS.map((m) => {
+      const mine = src.filter((e) => payKey(e.pay) === m.key);
+      return { key: m.key, label: m.label, ico: m.ico, count: mine.length, totals: totalsByCur(trip, mine), list: mine };
+    });
+  }
 
   /* ---------------------------------------------------------- photos (meta only) */
   function addPhotoMeta(trip, itemId, meta) {
@@ -1182,6 +1414,7 @@
 
   FT.Store = {
     CURRENCIES: CURRENCIES, WEEK: WEEK, EXPENSE_BUDGETS: EXPENSE_BUDGETS,
+    PAY_METHODS: PAY_METHODS, payKey: payKey, payLabel: payLabel, payIcon: payIcon,
     expBudgetOf: expBudgetOf, expBudgetLabel: expBudgetLabel, expensesByBudget: expensesByBudget,
     esc: esc, uid: uid, curSym: curSym, curName: curName, fmtNum: fmtNum, money: money, rateMemoText: rateMemoText,
     parseIso: parseIso, isoAdd: isoAdd, daysBetween: daysBetween, genDays: genDays,
@@ -1195,7 +1428,8 @@
     getTrip: getTrip, currentTrip: currentTrip, setCurrentTrip: setCurrentTrip,
     createTrip: createTrip, updateTrip: updateTrip, deleteTrip: deleteTrip,
     sortDay: sortDay, dayItems: dayItems, parseTimeMinutes: parseTimeMinutes, sortDayByTime: sortDayByTime,
-    addItinerary: addItinerary, updateItineraryItem: updateItineraryItem,
+    addItinerary: addItinerary, updateItineraryItem: updateItineraryItem, setItemMove: setItemMove,
+    directionsLink: directionsLink,
     deleteItineraryItem: deleteItineraryItem, moveItineraryItem: moveItineraryItem,
     mapLinkFor: mapLinkFor, mapsSearchLink: mapsSearchLink, setItemGeo: setItemGeo, setStayGeo: setStayGeo,
     dayLabel: dayLabel, setDayLabel: setDayLabel, swapDays: swapDays,
@@ -1205,11 +1439,15 @@
     addFlight: addFlight, updateFlight: updateFlight, deleteFlight: deleteFlight,
     addExpense: addExpense, updateExpense: updateExpense, deleteExpense: deleteExpense,
     totalsByCur: totalsByCur, catTotals: catTotals, totalsText: totalsText, totalsByDate: totalsByDate,
+    expensesByPay: expensesByPay, totalsByPay: totalsByPay,
     addRate: addRate, updateRate: updateRate, deleteRate: deleteRate,
     addCategory: addCategory, renameCategory: renameCategory, deleteCategory: deleteCategory,
     addPacking: addPacking, updatePacking: updatePacking, togglePacking: togglePacking,
     deletePacking: deletePacking, copyPackingFrom: copyPackingFrom,
     addShopping: addShopping, updateShopping: updateShopping, deleteShopping: deleteShopping,
+    purchaseShopping: purchaseShopping, unpurchaseShopping: unpurchaseShopping,
+    addTicket: addTicket, updateTicket: updateTicket, deleteTicket: deleteTicket,
+    addWalletEntry: addWalletEntry, deleteWalletEntry: deleteWalletEntry, walletBalances: walletBalances,
     addPhotoMeta: addPhotoMeta, updatePhotoMeta: updatePhotoMeta, removePhotoMeta: removePhotoMeta,
     diaryPhotosOf: diaryPhotosOf, addDiaryPhotoMeta: addDiaryPhotoMeta,
     updateDiaryPhotoMeta: updateDiaryPhotoMeta, removeDiaryPhotoMeta: removeDiaryPhotoMeta,
