@@ -1832,13 +1832,17 @@ body[data-mode="adult"] .tabs{margin-top:11px}
 .geo-check-top{display:flex;align-items:center;gap:7px;min-width:0}
 .geo-toggle{flex:none;width:auto;padding:0 12px;height:34px;font-size:12px}
 .geo-saved{flex:1;min-width:0;font-size:10px;font-weight:700;color:var(--teal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* v1.8.0-r4 — 숙소 위치 미니 지도 · 구글맵 링크 안내 */
+/* v1.8.0-r4 — 구글맵 링크 안내 */
 .geo-title{flex:none;font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap}
 .map-url-msg{margin-top:6px;font-size:10.5px;line-height:1.4;font-weight:700;color:var(--teal);word-break:break-word}
 .map-url-msg[hidden]{display:none}
 .map-url-msg.ok{color:var(--teal)}
+.map-url-msg.info{color:var(--muted)}
 .map-url-msg.warn{color:var(--danger)}
-.stay-geo .mini-map-wrap{margin-top:6px}
+/* v1.8.0-r7 — 숙소 모달: 구글지도 앱 주소 입력칸 아래 🗺️ 구글지도에서 열기 버튼 (1줄) */
+.stay-map-tools{display:flex;align-items:center;gap:7px;margin-top:6px;min-width:0;max-width:100%}
+.stay-map-open{flex:none;width:auto;height:34px;padding:0 11px;border-radius:11px;font-size:11.5px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.stay-map-tip{flex:1;min-width:0;font-size:10px;line-height:1.3;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mini-map-wrap{margin-top:8px;border:1px solid var(--line);border-radius:14px;background:var(--cream2);padding:8px;display:flex;flex-direction:column;gap:6px}
 .mini-map-wrap[hidden]{display:none}
 .mini-map-search{display:flex;gap:5px}
@@ -2870,6 +2874,11 @@ body[data-mode="adult"] .shell{max-width:760px;margin:0 auto;padding:8px 12px 26
 .stay-foot .stay-dates{flex:1}
 .stay-att{flex:none;display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:8px;background:var(--coral-soft);border:1px solid var(--coral-line);color:var(--coral-deep);font-size:10.5px;font-weight:700;white-space:nowrap;line-height:1}
 .si-att{align-self:flex-start;display:inline-flex;align-items:center;height:24px;margin-top:4px;padding:0 8px;border-radius:8px;background:var(--coral-soft);border:1px solid var(--coral-line);color:var(--coral-deep);font-size:10px;font-weight:700;white-space:nowrap;line-height:1}
+/* v1.8.0-r7 — 숙소 관리 줄: 📍 지도 링크 + 📄 예약서 배지 한 줄 */
+.si-links{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:4px}
+.si-links:empty{display:none}
+.si-links .si-att{margin-top:0}
+.si-map{display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:8px;background:var(--teal-soft);border:1px solid var(--teal-line);color:var(--teal);font-size:10px;font-weight:700;white-space:nowrap;line-height:1;text-decoration:none}
 .v18-tb-paper{flex:none;display:inline-flex;align-items:center;height:16px;padding:0 4px;border-radius:5px;background:rgba(255,255,255,.16);color:#fff;font-size:8.5px;font-weight:700;line-height:1;letter-spacing:0}
 
 /* ---------- 🎫 티켓 · 바우처: 숙소 카테고리 · 예약서 첨부 ---------- */

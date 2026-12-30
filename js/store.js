@@ -396,7 +396,7 @@
       return {
         id: s.id || uid('st'), name: String(s.name || '').trim() || '숙소',
         checkIn: checkIn, checkOut: checkOut,
-        place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim(),
+        place: String(s.place || '').trim(), mapUrl: normalizeStayMapInput(s.mapUrl), memo: String(s.memo || '').trim(),
         // v1.3.0-r1 — 🗺️ 일정 지도에서 저장한 좌표·표시 이름
         lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim(),
         // v1.8.0-r1 — 📄 숙소 예약서 파일(PDF · 이미지) 첨부
@@ -413,7 +413,7 @@
         if (daysBetween(hIn, hOut) < 0) hOut = hIn;
         t.stays.push({
           id: h.id || uid('st'), name: hName, checkIn: hIn, checkOut: hOut,
-          place: String(h.place || h.address || '').trim(), mapUrl: String(h.mapUrl || h.url || '').trim(),
+          place: String(h.place || h.address || '').trim(), mapUrl: normalizeStayMapInput(h.mapUrl || h.url || ''),
           memo: String(h.memo || '').trim(), lat: numOrNull(h.lat), lng: numOrNull(h.lng), geoLabel: String(h.geoLabel || '').trim()
         });
         delete t.hotel;
@@ -780,10 +780,49 @@
   }
 
   /* ---------------------------------------------------------- v1.3.0 기간별 숙소 */
+  /* v1.8.0-r7 — 구글지도 앱 공유 문구 정리
+     · "하카타 호텔\nhttps://maps.app.goo.gl/abc" 처럼 문구가 섞여 들어와도 https?:// URL 만 깔끔하게 뽑는다
+     · 스킴 없이 붙여넣은 maps.app.goo.gl/… · goo.gl/maps/… · google.com/maps/… 도 https:// 를 붙여 살린다 */
+  function trimMapUrlTail(u) {
+    let s = String(u || '').trim();
+    while (s.length && /[).,;:'"\]}>」』】]/.test(s.slice(-1))) s = s.slice(0, -1);
+    return s;
+  }
+  function extractMapUrl(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    let m = s.match(/https?:\/\/[^\s<>"']+/i);
+    if (m) return trimMapUrlTail(m[0]);
+    m = s.match(/(?:^|\s)((?:maps\.app\.goo\.gl|goo\.gl|g\.co|maps\.google\.[a-z.]+|(?:www\.)?google\.[a-z.]+\/maps)[^\s<>"']*)/i);
+    if (m) return 'https://' + trimMapUrlTail(m[1]);
+    return '';
+  }
+  /* 순수 좌표 "35.6, 139.7" → 구글지도 검색 주소 (범위 밖이면 '') */
+  function coordsMapUrl(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    const m = s.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+    if (!m) return '';
+    const lat = Number(m[1]), lng = Number(m[2]);
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return '';
+    return 'https://www.google.com/maps/search/?api=1&query=' + lat + ',' + lng;
+  }
+  /* v1.8.0-r7 — 숙소 구글지도 주소 입력 정리: URL 추출 · 순수 좌표는 검색 주소로 · 나머지 글자는 검색어로 그대로 */
+  function normalizeStayMapInput(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    const url = extractMapUrl(s);
+    if (url) return url;
+    const c = coordsMapUrl(s);
+    if (c) return c;
+    return s.replace(/\s+/g, ' ');
+  }
   function stayMapLink(stay) {
-    const u = String((stay && stay.mapUrl) || '').trim();
+    const u = normalizeStayMapInput(stay && stay.mapUrl);
     if (/^https?:\/\//i.test(u)) return u;
-    return mapsSearchLink([(stay && stay.name) || '', (stay && stay.place) || '', u && !/^https?:/i.test(u) ? u : ''].filter(Boolean).join(' '));
+    if (stay && stay.lat != null && stay.lng != null && isFinite(Number(stay.lat)) && isFinite(Number(stay.lng))) {
+      return 'https://www.google.com/maps/search/?api=1&query=' + Number(stay.lat).toFixed(6) + ',' + Number(stay.lng).toFixed(6);
+    }
+    return mapsSearchLink([(stay && stay.name) || '', (stay && stay.place) || '', u].filter(Boolean).join(' '));
   }
   /** 이 날(date)에 묵는 숙소 — 체크인일 ~ 체크아웃일까지 보여 준다 */
   function staysForDay(trip, date) {
@@ -824,7 +863,7 @@
     if (daysBetween(checkIn, checkOut) < 0) { const x = checkIn; checkIn = checkOut; checkOut = x; }
     const item = {
       id: uid('st'), name: name, checkIn: checkIn, checkOut: checkOut,
-      place: String(s.place || '').trim(), mapUrl: String(s.mapUrl || '').trim(), memo: String(s.memo || '').trim(),
+      place: String(s.place || '').trim(), mapUrl: normalizeStayMapInput(s.mapUrl), memo: String(s.memo || '').trim(),
       lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim(),
       attachments: normAttachments(s.attachments)
     };
@@ -841,7 +880,7 @@
     Object.assign(it, patch || {});
     if (patch && patch.name != null) it.name = String(it.name || '').trim() || it.name;
     if (patch && patch.place != null) it.place = String(it.place || '').trim();
-    if (patch && patch.mapUrl != null) it.mapUrl = String(it.mapUrl || '').trim();
+    if (patch && patch.mapUrl != null) it.mapUrl = normalizeStayMapInput(it.mapUrl);
     if (patch && patch.memo != null) it.memo = String(it.memo || '').trim();
     // v1.3.0-r1 — 숙소 이름·위치가 바뀌면 예전 좌표는 비운다 (지도에서 새로 찾도록)
     if ((it.name !== oldName || it.place !== oldPlace) && !(patch && ('lat' in patch || 'lng' in patch))) {
@@ -1592,6 +1631,7 @@
     directionsLink: directionsLink,
     deleteItineraryItem: deleteItineraryItem, moveItineraryItem: moveItineraryItem,
     mapLinkFor: mapLinkFor, mapsSearchLink: mapsSearchLink, setItemGeo: setItemGeo, setStayGeo: setStayGeo,
+    extractMapUrl: extractMapUrl, normalizeStayMapInput: normalizeStayMapInput,
     dayLabel: dayLabel, setDayLabel: setDayLabel, swapDays: swapDays,
     stayMapLink: stayMapLink, staysForDay: staysForDay, staysAll: staysAll, stayForDate: stayForDate,
     stayPeriodLabel: stayPeriodLabel, stayRangeText: stayRangeText,
