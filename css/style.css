@@ -2947,3 +2947,155 @@ input[type="time"].input::-webkit-calendar-picker-indicator{margin-left:0;opacit
   .fl-checkin{padding:0 6px;font-size:10px}
   .fb-checkin{padding:0 5px;font-size:9.5px}
 }
+
+/* ============================================================
+   v1.9.0 — 📱 태블릿 반응형(S10+ · S9 세로 720+ · 가로 1000+) & 📸 항공권·티켓 이미지 자동 등록
+     · 폰(≤719px): v1.8.0-r7 컴팩트 1열 그대로
+     · 태블릿 세로(≥720px): 셸 760px · 시트 580px · 경비/쇼핑/짐 2열 카드
+     · 태블릿 가로(≥1000px): 셸 1180px · 경로(지도+항공·숙소 | 타임라인+일기) 2열 · 경비 2열 · 짐 3열 · 쇼핑 2~3열
+     · kids 모드 스타일은 건드리지 않는다 (모든 규칙은 body[data-mode="adult"] 아래)
+   ============================================================ */
+/* ---------- 📸 항공권 · 티켓 자동 인식 미리보기 시트 ---------- */
+.tp-ai-btn{margin-top:0;margin-bottom:9px;height:40px;border-radius:12px;font-size:12.5px;gap:5px}
+.tp-lead{margin:0 0 4px;font-size:11.5px;line-height:1.5;color:var(--muted)}
+.tp-lead b{color:var(--teal);font-weight:800}
+.tp-sec{margin-top:11px}
+.tp-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:0 2px 5px}
+.tp-sec-head b{font-family:"BusanDandi",sans-serif;font-size:12px;font-weight:700;color:var(--deep);letter-spacing:-.01em}
+.tp-sec-head span{font-size:10.5px;font-weight:700;color:var(--muted)}
+.tp-card{border:1.5px solid var(--line);border-radius:14px;background:var(--card);padding:9px 10px 10px;box-shadow:0 1px 2px rgba(30,50,56,.03)}
+.tp-card + .tp-card{margin-top:7px}
+.tp-card.off{opacity:.55;background:#FBFAF7}
+.tp-chk{display:flex;align-items:flex-start;gap:7px;min-width:0;cursor:pointer}
+.tp-chk input{flex:none;width:18px;height:18px;margin:1px 0 0;accent-color:var(--teal)}
+.tp-ttl{flex:1;min-width:0;font-family:"BusanDandi",sans-serif;font-size:13px;font-weight:700;line-height:1.4;color:var(--ink);word-break:keep-all}
+.tp-meta{margin-top:4px;padding-left:25px;font-size:10px;font-weight:500;line-height:1.45;color:var(--muted);word-break:break-word}
+.tp-grid3{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:5px;margin-top:7px}
+.tp-grid2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:5px;margin-top:7px}
+.tp-f{display:block;min-width:0}
+.tp-f > span{display:block;font-size:9.5px;font-weight:700;color:var(--muted);margin-bottom:2px;line-height:1.2}
+.tp-f .input{height:36px;padding:0 8px;font-size:12px;border-radius:10px}
+.tp-lbl{margin-top:6px}
+.tp-imgopt{display:flex;align-items:flex-start;gap:8px;margin-top:11px;padding:9px 10px;border:1.5px solid var(--teal-line);border-radius:13px;background:var(--teal-soft);cursor:pointer}
+.tp-imgopt input{flex:none;width:18px;height:18px;margin:1px 0 0;accent-color:var(--teal)}
+.tp-imgtx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tp-imgtx b{font-size:11.5px;font-weight:700;color:var(--deep);line-height:1.35;word-break:keep-all}
+.tp-imgtx small{font-size:9.5px;font-weight:500;color:var(--ink2);line-height:1.4}
+.tp-note{margin-top:8px;font-size:9.5px;line-height:1.45;color:var(--muted)}
+
+/* ---------- 태블릿 전용 블록 (폰에서는 숨김 · 기존 레이아웃 변화 0) ---------- */
+.v18-route-left{min-width:0}
+.v18-side-info{display:none}
+.pack-cats-wide{display:none}
+.pack-cat-card{display:flex;flex-direction:column;gap:5px;min-width:0;padding:9px 11px 8px;border-radius:13px;background:var(--card);border:1.5px solid var(--line);text-align:left;box-shadow:0 1px 2px rgba(30,50,56,.03)}
+.pack-cat-card.on{border-color:var(--teal);background:linear-gradient(135deg,#F1F6F5 0%,#EAF1F0 100%);box-shadow:inset 0 0 0 1px rgba(29,77,84,.10)}
+.pack-cat-card .pcc-top{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0}
+.pcc-top b{font-family:"BusanDandi",sans-serif;font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcc-top span{flex:none;font-size:10.5px;font-weight:700;color:var(--teal);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pcc-bar{display:block;height:5px;border-radius:99px;background:var(--cream);overflow:hidden}
+.pcc-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--teal-mid),var(--teal))}
+.pcc-sub{font-size:9.5px;font-weight:700;color:var(--muted);white-space:nowrap}
+.pack-cat-card.add{align-items:center;justify-content:center;border-style:dashed;background:transparent;gap:2px}
+.pack-cat-card.add .pcc-add{font-size:18px;font-weight:700;color:var(--teal);line-height:1}
+
+/* ============================================================
+   태블릿 세로 (≥720px · 800×1280 등)
+   ============================================================ */
+@media (min-width:720px){
+  body[data-mode="adult"] .shell{max-width:760px;padding:10px 20px 28px}
+  .sheet{max-width:580px}
+  .sheet.wide{max-width:680px}
+
+  /* 상단 바 — 넓은 폭에서 높이·글자 여유 */
+  body[data-mode="adult"] .v18-topbar{height:40px}
+  body[data-mode="adult"] .v18-brand-t{font-size:16px}
+  body[data-mode="adult"] .v18-logo{width:29px;height:29px;border-radius:10px}
+  body[data-mode="adult"] .v18-icon-btn{width:31px;height:31px;font-size:14px}
+  body[data-mode="adult"] .v18-mode-chip{height:29px;padding:0 10px;font-size:11px}
+  body[data-mode="adult"] .v18-tripbar{height:40px;padding:0 13px 0 15px;border-radius:13px}
+  body[data-mode="adult"] .v18-tb-title{font-size:14.5px}
+  body[data-mode="adult"] .v18-tabs{height:44px;border-radius:15px}
+  body[data-mode="adult"] .v18-tab{font-size:13.5px;gap:6px}
+  body[data-mode="adult"] .v18-tab .ic{width:16px;height:16px}
+  body[data-mode="adult"] .v18-main{margin-top:11px}
+  body[data-mode="adult"] .v18-map-card{height:240px;border-radius:18px}
+
+  /* 경로 탭 — 카드 여유 */
+  body[data-mode="adult"] .v18-day-line{margin-top:13px}
+  body[data-mode="adult"] .v18-tl-card{padding:10px 12px 11px 13px}
+
+  /* 경비 탭 — 왼쪽(요약·버튼) | 오른쪽(지출 내역) 2열 */
+  body[data-mode="adult"] .v18-expense{display:grid;grid-template-columns:280px minmax(0,1fr);column-gap:16px;align-items:start}
+  body[data-mode="adult"] .v18-exp-side{display:flex;flex-direction:column;min-width:0}
+  body[data-mode="adult"] .v18-exp-list{min-width:0}
+  body[data-mode="adult"] .v18-exp-list .v18-list-head{margin-top:0}
+  body[data-mode="adult"] .v18-exp-groups{grid-template-columns:1fr}
+  body[data-mode="adult"] .v18-sum-total{font-size:28px}
+  body[data-mode="adult"] .v18-exp-side .v18-aux-chip{font-size:10.5px}
+
+  /* 짐 탭 — 분류 카드 2열 + 항목 카드 2열 */
+  body[data-mode="adult"] .cats.pack-cats-chips{display:none}
+  body[data-mode="adult"] .pack-cats-wide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:10px}
+  body[data-mode="adult"] .pack-page{display:grid;grid-template-columns:280px minmax(0,1fr);gap:14px;align-items:start;margin-top:10px}
+  body[data-mode="adult"] .pack-page .pack-sum{margin-top:0;position:sticky;top:10px}
+  body[data-mode="adult"] .pack-page .packlist,body[data-mode="adult"] .pack-page .empty-line{margin-top:0}
+  body[data-mode="adult"] .pack-page .packlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;background:none;border:0;box-shadow:none;overflow:visible}
+  body[data-mode="adult"] .pack-page .packlist .prow{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px 9px;min-height:44px}
+  body[data-mode="adult"] .pack-page .packlist .prow + .prow{border-top:1px solid var(--line)}
+
+  /* 쇼핑 탭 — 카드 2열 */
+  body[data-mode="adult"] .v18-shop-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  body[data-mode="adult"] .v18-shop-list .v18-scard{min-width:0}
+}
+
+/* ============================================================
+   태블릿 가로 (≥1000px · 1368×855 등)
+   ============================================================ */
+@media (min-width:1000px){
+  body[data-mode="adult"] .shell{max-width:min(1180px, calc(100vw - 36px));padding:12px 22px 34px}
+  body[data-mode="adult"] .v18-main{margin-top:12px}
+
+  /* 경로 탭 2열: 왼쪽(지도 + 항공·숙소 정보) | 오른쪽(타임라인 + 여행일지) */
+  body[data-mode="adult"] .v18-main[data-tab="route"]{display:grid;grid-template-columns:minmax(0,0.92fr) minmax(0,1.08fr);column-gap:20px;row-gap:10px;align-items:start}
+  body[data-mode="adult"] .v18-main[data-tab="route"] > .v18-chips-row{grid-column:1 / -1}
+  body[data-mode="adult"] .v18-route-left{grid-column:1;position:sticky;top:10px;display:flex;flex-direction:column;gap:12px;min-width:0}
+  body[data-mode="adult"] .v18-route-body{grid-column:2;min-width:0}
+  body[data-mode="adult"] .v18-main[data-tab="route"] .v18-map-card{height:340px;margin-top:0}
+  body[data-mode="adult"] .v18-route-body > .v18-day-line,
+  body[data-mode="adult"] .v18-route-body > .v18-route-all > .v18-day-line:first-child,
+  body[data-mode="adult"] .v18-route-body > .empty-day{margin-top:0}
+
+  /* 항공 · 숙소 정보 카드 (왼쪽 컬럼) */
+  body[data-mode="adult"] .v18-side-info{display:flex;flex-direction:column;gap:9px}
+  body[data-mode="adult"] .v18-si-card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:10px 12px 11px;box-shadow:var(--shadow)}
+  body[data-mode="adult"] .v18-si-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+  body[data-mode="adult"] .v18-si-kick{font-family:"BusanDandi",sans-serif;font-size:11.5px;font-weight:700;color:var(--deep);letter-spacing:-.01em}
+  body[data-mode="adult"] .v18-si-more{font-size:10.5px;font-weight:700;color:var(--coral-deep);white-space:nowrap;padding:2px 2px}
+  body[data-mode="adult"] .v18-si-row{display:flex;align-items:flex-start;gap:7px;padding:5px 0;min-width:0}
+  body[data-mode="adult"] .v18-si-row + .v18-si-row{border-top:1px dashed var(--line-soft)}
+  body[data-mode="adult"] .v18-si-ico{flex:none;width:26px;height:26px;border-radius:8px;background:var(--teal-soft);display:grid;place-items:center;font-size:13px;line-height:1}
+  body[data-mode="adult"] .v18-si-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  body[data-mode="adult"] .v18-si-tx b{font-size:12px;font-weight:700;color:var(--ink);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body[data-mode="adult"] .v18-si-tx small{font-size:10px;font-weight:500;color:var(--muted);line-height:1.35;word-break:break-word}
+  body[data-mode="adult"] .v18-si-empty{font-size:11px;color:var(--muted);padding:3px 0 2px}
+  body[data-mode="adult"] .v18-si-ai{width:100%;height:34px;margin-top:8px;border-radius:10px;background:var(--teal-soft);border:1px solid var(--teal-line);color:var(--teal);font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:4px}
+
+  /* 경비 탭 — 왼쪽 요약(고정) + 오른쪽 내역(카드 2열) */
+  body[data-mode="adult"] .v18-expense{grid-template-columns:320px minmax(0,1fr);column-gap:20px}
+  body[data-mode="adult"] .v18-exp-side{position:sticky;top:10px}
+  body[data-mode="adult"] .v18-exp-groups{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+
+  /* 짐 탭 — 분류 카드 3열 + 항목 카드 2~3열 */
+  body[data-mode="adult"] .pack-cats-wide{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  body[data-mode="adult"] .pack-page{grid-template-columns:300px minmax(0,1fr);gap:18px;margin-top:12px}
+  body[data-mode="adult"] .pack-page .packlist{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+
+  /* 쇼핑 탭 — 카드 2~3열 */
+  body[data-mode="adult"] .v18-shop-list{grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:9px}
+  /* 넓은 폭에서 상단 세그먼트가 지나치게 늘어나지 않게 */
+  body[data-mode="adult"] .v18-shop-top{gap:10px}
+  body[data-mode="adult"] .v18-seg{flex:0 1 420px}
+  body[data-mode="adult"] .v18-tool-chips{margin-left:auto}
+  body[data-mode="adult"] .pack-cat-card.add{align-self:start}
+}
+

@@ -4,6 +4,8 @@
      ① 📷 쇼핑 캡쳐 올리기 (Gemini 분석)
      ② 📷 영수증 인식 (Gemini)
      ③ ✨ 추천 일정 찾아보기 (Gemini · v1.3.0)
+     ④ 📸 제품 · 매대 사진 인식 (v1.7.0)
+     ⑤ 📸 항공권 · 티켓 · 패스 이미지 자동 인식 (v1.9.0 — 왕복이면 가는편·오는편 모두)
 
    · 가족 여행 사진은 이 파일을 절대 거치지 않는다 (호출 경로 없음)
    · 사용자가 그 자리에서 고른 이미지 1장만, 버튼을 누른 그 순간에 보낸다
@@ -589,6 +591,202 @@
     };
   }
 
+  /* ---------------------------------------------------------- ⑤ 📸 항공권 · 티켓 · 패스 이미지 자동 인식 (v1.9.0)
+     항공권(왕복은 가는편·오는편 2개 이상) · 기차/버스표 · 교통패스 · 입장권/바우처 사진을
+     한 번에 읽어 { passType, legs, tickets } 로 돌려준다. 사진은 버튼을 누른 그 순간에만 보낸다. */
+  function aiPad2(n) { return String(n).padStart(2, '0'); }
+  function aiValidYmd(y, m, d) {
+    if (!(y >= 2000 && y <= 2100) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return '';
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return '';
+    return y + '-' + aiPad2(m) + '-' + aiPad2(d);
+  }
+  function aiDayDiff(a, b) {
+    const pa = /^(\d{4})-(\d{2})-(\d{2})$/.exec(a || ''), pb = /^(\d{4})-(\d{2})-(\d{2})$/.exec(b || '');
+    if (!pa || !pb) return NaN;
+    return (Date.UTC(+pb[1], +pb[2] - 1, +pb[3]) - Date.UTC(+pa[1], +pa[2] - 1, +pa[3])) / 86400000;
+  }
+  /* 연도 없이 읽힌 날짜(mm, dd)에 여행 기간에 가장 맞는 연도를 붙인다 (연말·연초 여행 대비) */
+  function aiPickYear(mm, dd, ctx) {
+    const c = ctx || {};
+    const years = [];
+    if (c.tripStart) years.push(+String(c.tripStart).slice(0, 4));
+    if (c.tripEnd) years.push(+String(c.tripEnd).slice(0, 4));
+    const curY = c.today ? +String(c.today).slice(0, 4) : new Date().getFullYear();
+    years.push(curY, curY + 1);
+    const uniq = years.filter((y, i) => y && years.indexOf(y) === i);
+    if (c.tripStart) {
+      const lo = c.tripStart, hi = c.tripEnd || c.tripStart;
+      for (let i = 0; i < uniq.length; i++) {
+        const iso = aiValidYmd(uniq[i], mm, dd);
+        if (!iso) continue;
+        const d1 = aiDayDiff(lo, iso), d2 = aiDayDiff(iso, hi);
+        if (!isNaN(d1) && !isNaN(d2) && d1 >= -21 && d2 >= -21) return uniq[i];
+      }
+      return +String(lo).slice(0, 4);
+    }
+    return curY;
+  }
+  function aiNormDate(v, ctx) {
+    const s = String(v || '').trim();
+    if (!s) return '';
+    let m = /(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})/.exec(s);
+    if (m) return aiValidYmd(+m[1], +m[2], +m[3]);
+    m = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+    if (m) return aiValidYmd(+m[1], +m[2], +m[3]);
+    m = /(?:^|[^\d])(\d{1,2})\s*[-./월]\s*(\d{1,2})(?:일)?(?!\d)/.exec(s);
+    if (m) {
+      const mm = +m[1], dd = +m[2];
+      return aiValidYmd(aiPickYear(mm, dd, ctx), mm, dd);
+    }
+    return '';
+  }
+  function aiNormTime(v) {
+    const s = String(v || '').trim();
+    if (!s) return '';
+    const lower = s.toLowerCase();
+    const isPm = /(pm|p\.m|오후|저녁)/.test(lower);
+    const isAm = /(am|a\.m|오전|아침)/.test(lower);
+    let h = null, mi = 0;
+    let m = /(\d{1,2})\s*[:.시]\s*(\d{1,2})?/.exec(lower);
+    if (m) { h = +m[1]; mi = m[2] ? +m[2] : 0; }
+    else {
+      m = /^(\d{3,4})$/.exec(lower);
+      if (m) { const d = m[1].padStart(4, '0'); h = +d.slice(0, 2); mi = +d.slice(2); }
+    }
+    if (h == null) return '';
+    if (isPm && h < 12) h += 12;
+    if (isAm && h === 12) h = 0;
+    if (h < 0 || h > 23) return '';
+    if (mi < 0 || mi > 59) mi = 0;
+    return aiPad2(h) + ':' + aiPad2(mi);
+  }
+  function flattenPassImages(src) {
+    const out = [];
+    const arr = Array.isArray(src) ? src : (src ? [src] : []);
+    arr.forEach((x) => {
+      if (Array.isArray(x)) x.forEach((y) => { if (y) out.push(y); });
+      else if (x) out.push(x);
+    });
+    return out;
+  }
+  async function analyzeTravelPass(opts) {
+    const o = opts || {};
+    const srcImgs = o.images || o.dataUrls || o.dataUrl || [];
+    const urls = flattenPassImages(srcImgs);
+    const imgParts = imageParts(urls);
+    const photoCount = Math.max(1, Array.isArray(srcImgs) ? srcImgs.filter(Boolean).length : 1);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const ctx = {
+      tripStart: /^\d{4}-\d{2}-\d{2}$/.test(String(o.tripStart || '')) ? o.tripStart : '',
+      tripEnd: /^\d{4}-\d{2}-\d{2}$/.test(String(o.tripEnd || '')) ? o.tripEnd : '',
+      today: todayIso
+    };
+    const tripSpan = ctx.tripStart ? (ctx.tripStart + (ctx.tripEnd && ctx.tripEnd !== ctx.tripStart ? ' ~ ' + ctx.tripEnd : '')) : '';
+    const curY = todayIso.slice(0, 4);
+    const prompt = [
+      '너는 여행 항공권 · 탑승권 · 기차/버스 표 · 교통패스 · 입장권 · 바우처 · 예약 확인서 사진을 읽는 도우미야.',
+      photoCount > 1 ? '지금 사진 ' + photoCount + '장은 같은 예약의 여러 장이거나 왕복 항공권의 가는편·오는편 사진이야. 사진마다 있는 탑승권·티켓을 빠짐없이 모두 읽어.' : '',
+      '사진 속 글자(공항·역 이름, 날짜, 시각, 편명, 예약번호, 좌석, 티켓 이름)를 최대한 그대로 읽어. 글자가 작거나 흐려도 보이는 부분까지 읽으려고 해.',
+      '아래 JSON 객체 하나만 답해.',
+      '- passType: "flight" | "ticket" | "mixed" — 이동 구간이 있으면 flight(티켓도 함께 있으면 mixed), 이동 구간 없이 입장권·패스만 있으면 ticket.',
+      '- legs: 항공 · 기차 · 버스 · 배 이동 구간 배열. 왕복권이면 가는편 · 오는편을 각각 하나씩 넣어 반드시 2개 이상이야. 한 장에 왕복이 함께 적혀 있으면 날짜·시간·편명이 다른 구간을 따로따로 뽑아.',
+      '  각 원소: { kind: "flight"|"train"|"bus"|"ferry", label: "인천 → 도쿄(나리타)" 처럼 출발 → 도착 한국어 이름, depAirport: "인천", arrAirport: "나리타", date: "YYYY-MM-DD", depTime: "HH:MM", arrTime: "HH:MM", carrier: "대한항공", flightNo: "KE703", pnr: "예약번호", seat: "32A", memo: "터미널·게이트·수하물 등 짧은 메모", checkinUrl: "사진에 체크인 주소가 보이면 그 주소" }',
+      '  · date: 연도가 없으면 ' + (tripSpan ? '여행 기간(' + tripSpan + ')' : '오늘(' + todayIso + ')') + '에 맞는 연도로. 그래도 모르면 ' + curY + '년.',
+      '  · depTime / arrTime: 24시간제 HH:MM. 사진에 없으면 빈 문자열.',
+      '  · pnr · seat · checkinUrl: 없으면 빈 문자열. flightNo 는 공백 없이 (예: KE703, 7C1102).',
+      '- tickets: 항공권이 아닌 입장권 · 교통패스 · 바우처 · 숙소 확인서 · 기차패스 등. 각 원소: { title: "디즈니랜드 1일권", category: "ticket"|"pass"|"stay"|"etc", useDate: "YYYY-MM-DD", place: "장소·업체", code: "예약번호·바코드·주문번호", memo: "수량·이용 조건 등 짧은 메모" }',
+      '  · useDate 연도 없으면 위와 같은 규칙. 패스처럼 날짜가 없으면 빈 문자열.',
+      '- 항공권·탑승권은 tickets 에 넣지 말고 legs 에만 넣어. 교통패스(스카이라이너 왕복권 등)나 입장권은 tickets 에 넣어.',
+      '- 확실하지 않은 값은 지어내지 말고 빈 문자열로 둬. legs 나 tickets 가 없으면 []. 응답은 JSON 하나만.'
+    ].filter(Boolean).join('\n');
+    const schema = {
+      type: 'OBJECT',
+      properties: {
+        passType: { type: 'STRING' },
+        legs: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              kind: { type: 'STRING' }, label: { type: 'STRING' },
+              depAirport: { type: 'STRING' }, arrAirport: { type: 'STRING' },
+              date: { type: 'STRING' }, depTime: { type: 'STRING' }, arrTime: { type: 'STRING' },
+              carrier: { type: 'STRING' }, flightNo: { type: 'STRING' },
+              pnr: { type: 'STRING' }, seat: { type: 'STRING' }, memo: { type: 'STRING' }, checkinUrl: { type: 'STRING' }
+            },
+            required: ['kind', 'label', 'depAirport', 'arrAirport', 'date', 'depTime', 'arrTime', 'carrier', 'flightNo', 'pnr', 'seat', 'memo']
+          }
+        },
+        tickets: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              title: { type: 'STRING' }, category: { type: 'STRING' }, useDate: { type: 'STRING' },
+              place: { type: 'STRING' }, code: { type: 'STRING' }, memo: { type: 'STRING' }
+            },
+            required: ['title', 'category', 'useDate', 'place', 'code', 'memo']
+          }
+        }
+      },
+      required: ['passType', 'legs', 'tickets']
+    };
+    const out = await callGemini(imgParts.concat([{ text: prompt }]), schema);
+    const rawLegs = Array.isArray(out.legs) ? out.legs : [];
+    const rawTickets = Array.isArray(out.tickets) ? out.tickets : [];
+    const legKinds = ['flight', 'train', 'bus', 'ferry'];
+    const legs = [];
+    rawLegs.forEach((l) => {
+      if (!l || typeof l !== 'object') return;
+      const kindRaw = String(l.kind || '').toLowerCase().trim();
+      const kind = legKinds.indexOf(kindRaw) >= 0 ? kindRaw : 'flight';
+      const dep = String(l.depAirport || '').trim().slice(0, 30);
+      const arr = String(l.arrAirport || '').trim().slice(0, 30);
+      let label = String(l.label || '').trim().slice(0, 60);
+      if (!label && (dep || arr)) label = [dep, arr].filter(Boolean).join(' → ');
+      let ck = String(l.checkinUrl || '').trim();
+      ck = /^https?:\/\//i.test(ck) ? ck.slice(0, 300) : '';
+      const item = {
+        kind: kind, label: label, depAirport: dep, arrAirport: arr,
+        date: aiNormDate(l.date, ctx), depTime: aiNormTime(l.depTime), arrTime: aiNormTime(l.arrTime),
+        carrier: String(l.carrier || '').trim().slice(0, 30),
+        flightNo: String(l.flightNo || '').replace(/\s+/g, '').toUpperCase().slice(0, 16),
+        pnr: String(l.pnr || '').trim().toUpperCase().slice(0, 20),
+        seat: String(l.seat || '').trim().toUpperCase().slice(0, 12),
+        memo: String(l.memo || '').trim().slice(0, 80),
+        checkinUrl: ck
+      };
+      if (!item.label && !item.flightNo && !item.date && !item.depTime && !item.arrTime && !item.pnr) return;
+      legs.push(item);
+    });
+    const catSet = ['ticket', 'pass', 'stay', 'etc'];
+    const tickets = [];
+    rawTickets.forEach((k) => {
+      if (!k || typeof k !== 'object') return;
+      const title = String(k.title || '').trim().slice(0, 60);
+      const code = String(k.code || '').trim().slice(0, 40);
+      const place = String(k.place || '').trim().slice(0, 40);
+      const memo = String(k.memo || '').trim().slice(0, 80);
+      const useDate = aiNormDate(k.useDate, ctx);
+      let cat = String(k.category || '').toLowerCase().trim();
+      if (catSet.indexOf(cat) < 0) cat = 'ticket';
+      if (!title && !code && !place) return;
+      tickets.push({ title: title || code || place || '티켓', category: cat, useDate: useDate, place: place, code: code, memo: memo });
+    });
+    let passType = String(out.passType || '').toLowerCase().trim();
+    if (passType !== 'flight' && passType !== 'ticket' && passType !== 'mixed') passType = (legs.length && tickets.length) ? 'mixed' : (legs.length ? 'flight' : 'ticket');
+    if (legs.length && tickets.length && passType === 'flight') passType = 'mixed';
+    if (legs.length && !tickets.length) passType = 'flight';
+    if (!legs.length && tickets.length) passType = 'ticket';
+    if (!legs.length && !tickets.length) {
+      const e = new Error('empty');
+      e.code = 'empty';
+      throw finalize(e);
+    }
+    return { passType: passType, legs: legs, tickets: tickets };
+  }
+
   /* ---------------------------------------------------------- ③ 추천 일정 (v1.3.0)
      여행 조건·기존 일정·숙소 글자만 Gemini에 보내 추천 장소 JSON을 받아온다 (사진 없음) */
   function normTime(v, slot) {
@@ -726,6 +924,7 @@
     analyzeProductPhoto: analyzeProductPhoto,
     searchProductPriceJpy: searchProductPriceJpy,
     recognizeReceipt: recognizeReceipt,
+    analyzeTravelPass: analyzeTravelPass,
     recommendItinerary: recommendItinerary,
     aiErrText: aiErrText,
     extractJsonText: extractJsonText

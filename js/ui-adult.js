@@ -311,7 +311,39 @@
     } else {
       body = routeDayBlock(t, day, { menu: true }) + (undecided ? '' : routeDiaryCard(t, day));
     }
-    return chipsRow + mapCard + '<div class="v18-route-body">' + body + '</div>';
+    /* v1.9.0 — 태블릿 가로(≥1000px) 2열: 왼쪽 컬럼 = 컴팩트 지도 + 항공·숙소 정보 (폰·세로에서는 그대로 1열) */
+    const left = '<div class="v18-route-left">' + mapCard + routeSideInfoHTML(t) + '</div>';
+    return chipsRow + left + '<div class="v18-route-body">' + body + '</div>';
+  }
+
+  /* v1.9.0 — 태블릿 가로 왼쪽 컬럼용 ✈️ 항공 · 🏨 숙소 정보 카드 (CSS 로 ≥1000px 에서만 보임) */
+  function routeSideInfoHTML(t) {
+    if (!t) return '';
+    const stays = S.staysAll(t);
+    const flights = Array.isArray(t.flights) ? t.flights : [];
+    const stayHtml = stays.length
+      ? stays.map((s) => '<div class="v18-si-row">' +
+          '<span class="v18-si-ico" aria-hidden="true">🏨</span>' +
+          '<span class="v18-si-tx"><b>' + esc(s.name) + '</b><small>' + esc([S.shortDate(s.checkIn) + '–' + S.shortDate(s.checkOut), s.place].filter(Boolean).join(' · ')) + '</small></span>' +
+        '</div>').join('')
+      : '<div class="v18-si-empty">아직 숙소가 없어요</div>';
+    const flHtml = flights.length
+      ? flights.map((f) => '<div class="v18-si-row">' +
+          '<span class="v18-si-ico" aria-hidden="true">✈️</span>' +
+          '<span class="v18-si-tx"><b>' + esc([f.label, f.code].filter(Boolean).join(' ')) + '</b><small>' + esc([f.depTime && f.arrTime ? f.depTime + ' → ' + f.arrTime : (f.depTime || f.arrTime || ''), f.terminal, f.bookingRef ? '예약 ' + f.bookingRef : '', f.memo].filter(Boolean).join(' · ')) + '</small></span>' +
+        '</div>').join('')
+      : '<div class="v18-si-empty">아직 항공·교통이 없어요</div>';
+    return '<section class="v18-side-info" aria-label="항공 · 숙소 정보">' +
+      '<div class="v18-si-card">' +
+        '<div class="v18-si-head"><span class="v18-si-kick">🏨 숙소</span><button class="v18-si-more" type="button" data-act="manage-stays">관리 ›</button></div>' +
+        stayHtml +
+      '</div>' +
+      '<div class="v18-si-card">' +
+        '<div class="v18-si-head"><span class="v18-si-kick">✈️ 항공 · 교통</span><button class="v18-si-more" type="button" data-act="manage-flights">관리 ›</button></div>' +
+        flHtml +
+        '<button class="v18-si-ai" type="button" data-act="ai-travel-pass">📸 이미지로 자동 등록</button>' +
+      '</div>' +
+    '</section>';
   }
 
   /* ========================================================== v1.2.0 종이 여행일지 사진 */
@@ -512,13 +544,27 @@
       listBody = catsRow + '<section class="v18-egroup">' + head + rows + '</section>';
     }
 
-    return '<div class="v18-expense">' + sumCard + actions + sheetLine + listHead + listBody + '</div>';
+    return '<div class="v18-expense"><div class="v18-exp-side">' + sumCard + actions + sheetLine + '</div><div class="v18-exp-list">' + listHead + listBody + '</div></div>';
   }
 
   /* ========================================================== ③ 짐목록 */
   function tabPacking(t) {
     const cat = ui().packCat;
     const cats = t.packingCats.map((c) => '<button class="cat' + (c === cat ? ' on' : '') + '" type="button" data-act="pick-packcat" data-cat="' + esc(c) + '">' + esc(c) + '</button>').join('');
+    /* v1.9.0 — 태블릿(≥720px)에서는 분류를 카드 그리드로 펼쳐 보여 준다 (폰에서는 기존 칩 줄 그대로) */
+    const wideCats = '<div class="pack-cats-wide" role="tablist" aria-label="짐 분류 (전체)">' +
+      t.packingCats.map((c) => {
+        const list = t.packing.filter((p) => p.cat === c);
+        const dn = list.filter((p) => p.done).length;
+        const pc = list.length ? Math.round(dn / list.length * 100) : 0;
+        return '<button class="pack-cat-card' + (c === cat ? ' on' : '') + '" type="button" role="tab" aria-selected="' + (c === cat) + '" data-act="pick-packcat" data-cat="' + esc(c) + '">' +
+          '<span class="pcc-top"><b>' + esc(c) + '</b><span>' + dn + ' / ' + list.length + '</span></span>' +
+          '<span class="pcc-bar"><i style="width:' + pc + '%"></i></span>' +
+          '<span class="pcc-sub">' + (list.length ? (dn === list.length ? '다 챙겼어요 ✓' : (list.length - dn) + '개 남았어요') : '항목 없음') + '</span>' +
+        '</button>';
+      }).join('') +
+      '<button class="pack-cat-card add" type="button" data-act="manage-cats" data-kind="packing" aria-label="분류 편집"><span class="pcc-add">＋</span><span class="pcc-sub">분류 편집</span></button>' +
+    '</div>';
     const mine = t.packing.filter((p) => p.cat === cat);
     const done = mine.filter((p) => p.done).length;
     const pct = mine.length ? Math.round(done / mine.length * 100) : 0;
@@ -531,7 +577,8 @@
         '<button class="pedit" type="button" data-act="edit-pack" data-id="' + p.id + '" aria-label="수정">✎</button>' +
       '</li>').join('');
     const listHTML = mine.length ? '<ul class="packlist">' + rows + '</ul>' : '<div class="empty-line">' + esc(cat) + ' 항목이 아직 없어요. 위의 ＋ 항목 추가로 넣어 보세요.</div>';
-    return '<div class="cats" role="tablist" aria-label="짐 분류">' + cats + '<button class="cat add" type="button" data-act="manage-cats" data-kind="packing" aria-label="분류 편집">＋</button></div>' +
+    return '<div class="cats pack-cats-chips" role="tablist" aria-label="짐 분류">' + cats + '<button class="cat add" type="button" data-act="manage-cats" data-kind="packing" aria-label="분류 편집">＋</button></div>' +
+      wideCats +
       '<div class="quickbar">' +
         '<button class="qbtn main" type="button" data-act="add-pack">' + ICO('i-plus') + '항목 추가</button>' +
         '<button class="qbtn alt" type="button" data-act="load-prev-pack">' + ICO('i-suitcase') + '이전 여행</button>' +
@@ -1076,6 +1123,8 @@
     },
     'manage-flights': function () { openFlightsManager(); },
     'add-flight': function () { openFlightForm(null); },
+    /* v1.9.0 — 📸 항공권·티켓 이미지 자동 등록 */
+    'ai-travel-pass': function () { pickTravelPassImages({ source: 'side' }); },
     /* v1.6.0 — 🗺️ 일정 사이 이동 메모·예상 시간 */
     'edit-move': function (el) { openMoveForm(el.getAttribute('data-id')); }
   });
@@ -1591,7 +1640,8 @@
     const t = trip(); if (!t) return;
     const sh = FT.UI.openSheet({
       kicker: '✈️ 항공·교통', title: '항공·교통 관리',
-      body: '<div class="fl-mgr" id="flMgr"></div>' +
+      body: '<button class="btn soft tp-ai-btn" type="button" id="flAi">📸 이미지로 자동 등록</button>' +
+        '<div class="fl-mgr" id="flMgr"></div>' +
         '<div class="sheet-foot">' +
           '<button class="btn primary" type="button" id="flAdd">＋ 항공·교통 추가</button>' +
           '<button class="btn ghost" type="button" id="flClose">닫기</button>' +
@@ -1620,6 +1670,11 @@
     sh.body.addEventListener('click', async (e) => {
       if (e.target.closest('#flClose')) { sh.close(); return; }
       if (e.target.closest('#flAdd')) { sh.close(); openFlightForm(null); return; }
+      /* v1.9.0 — 📸 항공권·티켓 이미지(왕복 가능)로 자동 등록 */
+      if (e.target.closest('#flAi')) {
+        pickTravelPassImages({ source: 'flights', onDone: function () { openFlightsManager(); } });
+        return;
+      }
       /* 📲 모바일 체크인 링크는 새 탭으로 열기만 하고 수정/삭제 클릭과 겹치지 않게 한다 */
       if (e.target.closest('[data-fl-checkin]')) { e.stopPropagation(); return; }
       const ed = e.target.closest('[data-fl-edit]');
@@ -1670,6 +1725,7 @@
       kicker: editing ? '✏️ 항공·교통 수정' : '✈️ 항공·교통 추가',
       title: editing ? '항공·교통 수정' : '항공·교통 추가',
       body: '' +
+        (!editing ? '<button class="btn soft tp-ai-btn" type="button" id="flAiPick">📸 이미지로 자동 등록 (항공권 · 티켓)</button>' : '') +
         '<div class="fl-label-chips" role="group" aria-label="구분 빠른 선택">' +
           FL_QUICK_LABELS.map((v) => '<button class="fl-label-chip' + (curLabel === v ? ' on' : '') + '" type="button" data-fl-label="' + esc(v) + '" aria-pressed="' + (curLabel === v) + '">' + esc(v) + '</button>').join('') +
         '</div>' +
@@ -1704,6 +1760,11 @@
     });
     const $ = (s) => sh.body.querySelector(s);
     if (editing) $('#flCancel').addEventListener('click', () => sh.close());
+    /* v1.9.0 — 📸 항공권·티켓 이미지로 자동 등록 (추가 모달에서 바로) */
+    const flAiPick = $('#flAiPick');
+    if (flAiPick) flAiPick.addEventListener('click', () => {
+      pickTravelPassImages({ source: 'flightForm', onDone: function () { FT.UI.closeAllSheets(); openFlightsManager(); } });
+    });
     /* 구분 빠른 선택 칩 — 한 번 탭으로 채우고 직접 수정도 가능 */
     const labelInput = $('#flLabel');
     function syncLabelChips() {
@@ -1803,6 +1864,244 @@
         S.deleteFlight(t, flight.id); sh.close(); FT.UI.toast('항공·교통을 지웠어요');
       });
     }
+  }
+
+  /* ========================================================== v1.9.0 📸 항공권 · 티켓 이미지 자동 등록
+     사진(1장 또는 여러 장) → Gemini(FT.AI.analyzeTravelPass) → 왕복이면 가는편·오는편 legs 2개를 한 번에 →
+     미리보기 시트에서 체크·날짜·시각 확인 → 모두 등록하기 → t.flights / t.tickets (+ 업로드 사진은 티켓 보관함에 첨부) */
+  const PASS_KIND_ICON = { flight: '✈️', train: '🚆', bus: '🚌', ferry: '⛴️' };
+  const PASS_TICKET_CATS = ['flight', 'pass', 'ticket', 'stay', 'etc'];
+  const PASS_TICKET_LABEL = { flight: '항공권', pass: '교통패스', ticket: '입장권', stay: '숙소', etc: '기타' };
+  const PASS_TICKET_ICON = { flight: '✈️', pass: '🚃', ticket: '🎟️', stay: '🏨', etc: '🎫' };
+
+  function passLegTag(leg, idx, total) {
+    if (total >= 2) return idx === 0 ? { tag: '가는편', flightLabel: '가는 편' } : (idx === total - 1 ? { tag: '오는편', flightLabel: '오는 편' } : { tag: '경유', flightLabel: '경유·이동' });
+    const k = leg && leg.kind;
+    if (k === 'train') return { tag: '기차', flightLabel: '기차' };
+    if (k === 'bus') return { tag: '버스', flightLabel: '버스' };
+    if (k === 'ferry') return { tag: '배', flightLabel: '배' };
+    return { tag: '항공편', flightLabel: '항공편' };
+  }
+  function passLegRoute(leg) {
+    const lab = String((leg && leg.label) || '').trim();
+    if (lab) return lab;
+    return [leg && leg.depAirport, leg && leg.arrAirport].filter(Boolean).join(' → ');
+  }
+  function passLegRouteShort(leg) {
+    const a = String((leg && leg.depAirport) || '').trim();
+    const b = String((leg && leg.arrAirport) || '').trim();
+    if (a && b) return a + ' → ' + b;
+    return passLegRoute(leg);
+  }
+  function passLegPreviewTitle(leg, idx, total) {
+    const tag = passLegTag(leg, idx, total);
+    const tagTxt = String((leg && leg.flightLabel) || '').replace(/\s+/g, '') || tag.tag;
+    const bits = [PASS_KIND_ICON[leg && leg.kind] || '✈️', tagTxt, leg && leg.date ? S.shortDate(leg.date) : '날짜 미정'];
+    if (leg && leg.depTime) bits.push(leg.depTime);
+    const route = passLegRouteShort(leg);
+    if (route) bits.push(route);
+    if (leg && leg.flightNo) bits.push('(' + leg.flightNo + ')');
+    return bits.join(' ');
+  }
+
+  async function pickTravelPassImages(opts) {
+    const o = opts || {};
+    const t = trip();
+    if (!t) return;
+    if (!FT.AI || !FT.AI.hasKey || !FT.AI.hasKey()) {
+      FT.UI.toast('먼저 설정(⚙️)에서 Gemini API 키를 넣어 주세요');
+      openSettingsHint();
+      return;
+    }
+    const files = await FT.UI.pickFiles({ accept: 'image/*', multiple: true });
+    if (!files.length) return;
+    FT.UI.toast('📸 항공권 · 티켓을 읽는 중… (' + files.length + '장 · 잠시만요)', { ms: 3800 });
+    try {
+      const forApi = [];
+      for (let i = 0; i < files.length; i++) {
+        const parts = await FT.Photos.fileToAiParts(files[i]);
+        const urls = (parts && parts.dataUrls) || [];
+        forApi.push(urls.length > 1 ? urls : (urls[0] || ''));
+      }
+      const r = await FT.AI.analyzeTravelPass({ images: forApi, tripStart: t.start, tripEnd: t.end });
+      let atts = [];
+      try {
+        const made = await FT.Attach.addFiles(files, []);
+        atts = (made && made.items) || [];
+        if (made && made.errors && made.errors.length) FT.UI.toast(made.errors[0], { ms: 4200 });
+      } catch (e) { atts = []; }
+      openTravelPassPreview(t, r, { attachments: atts, photoCount: files.length, onDone: o.onDone });
+    } catch (e) {
+      FT.UI.toast((e && e.message) || '항공권 · 티켓을 읽지 못했어요', { ms: 5600, cls: 'err' });
+    }
+  }
+
+  function openTravelPassPreview(t, r, ctx) {
+    const c = ctx || {};
+    const rawLegs = Array.isArray(r.legs) ? r.legs : [];
+    const legs = rawLegs.map((l, i) => Object.assign({}, l, { checked: true, flightLabel: passLegTag(l, i, rawLegs.length).flightLabel }));
+    const tickets = (Array.isArray(r.tickets) ? r.tickets : []).map((k) => Object.assign({}, k, { checked: true, category: PASS_TICKET_CATS.indexOf(k.category) >= 0 ? k.category : 'ticket' }));
+    const atts = Array.isArray(c.attachments) ? c.attachments : [];
+
+    function legsHTML() {
+      if (!legs.length) return '';
+      return '<div class="tp-sec"><div class="tp-sec-head"><b>✈️ 항공 · 교통</b><span>' + legs.length + '개</span></div>' +
+        legs.map((l, i) => {
+          const meta = [l.carrier, l.pnr ? '예약번호 ' + l.pnr : '', l.seat ? '좌석 ' + l.seat : '', l.memo].filter(Boolean).join(' · ');
+          return '<article class="tp-card" data-tp-leg="' + i + '">' +
+            '<label class="tp-chk"><input type="checkbox" data-tp-legchk="' + i + '"' + (l.checked ? ' checked' : '') + '>' +
+              '<span class="tp-ttl">' + esc(passLegPreviewTitle(l, i, legs.length)) + '</span></label>' +
+            (meta ? '<div class="tp-meta">' + esc(meta) + '</div>' : '') +
+            '<div class="tp-grid3">' +
+              '<label class="tp-f"><span>날짜</span><input class="input" type="date" data-tp-legdate="' + i + '" value="' + esc(l.date || '') + '"></label>' +
+              '<label class="tp-f"><span>출발</span><input class="input" type="text" inputmode="numeric" maxlength="5" autocomplete="off" data-tp-legdep="' + i + '" value="' + esc(l.depTime || '') + '" placeholder="09:00"></label>' +
+              '<label class="tp-f"><span>도착</span><input class="input" type="text" inputmode="numeric" maxlength="5" autocomplete="off" data-tp-legarr="' + i + '" value="' + esc(l.arrTime || '') + '" placeholder="11:20"></label>' +
+            '</div>' +
+            '<label class="tp-f tp-lbl"><span>구분</span><input class="input" type="text" maxlength="20" data-tp-legtag="' + i + '" value="' + esc(l.flightLabel || '') + '"></label>' +
+          '</article>';
+        }).join('') + '</div>';
+    }
+    function ticketsHTML() {
+      if (!tickets.length) return '';
+      return '<div class="tp-sec"><div class="tp-sec-head"><b>🎫 티켓 · 패스</b><span>' + tickets.length + '개</span></div>' +
+        tickets.map((k, i) => {
+          const cat = PASS_TICKET_ICON[k.category] ? k.category : 'ticket';
+          const meta = [PASS_TICKET_LABEL[cat], k.place, k.code || '', k.memo].filter(Boolean).join(' · ');
+          return '<article class="tp-card" data-tp-tk="' + i + '">' +
+            '<label class="tp-chk"><input type="checkbox" data-tp-tkchk="' + i + '"' + (k.checked ? ' checked' : '') + '>' +
+              '<span class="tp-ttl">' + PASS_TICKET_ICON[cat] + ' ' + esc(k.title || '티켓') + '</span></label>' +
+            (meta ? '<div class="tp-meta">' + esc(meta) + '</div>' : '') +
+            '<div class="tp-grid2">' +
+              '<label class="tp-f"><span>티켓 이름</span><input class="input" type="text" maxlength="40" data-tp-tktitle="' + i + '" value="' + esc(k.title || '') + '"></label>' +
+              '<label class="tp-f"><span>사용일</span><input class="input" type="date" data-tp-tkdate="' + i + '" value="' + esc(k.useDate || '') + '"></label>' +
+            '</div>' +
+          '</article>';
+        }).join('') + '</div>';
+    }
+
+    const sh = FT.UI.openSheet({
+      kicker: '📸 항공권 · 티켓 자동 인식',
+      title: '이대로 등록할까요?',
+      body: '<p class="tp-lead">사진 ' + (c.photoCount || 1) + '장에서 <b>이동 구간 ' + legs.length + '개</b> · <b>티켓 ' + tickets.length + '개</b>를 찾았어요.<br>넣을 것만 체크하고 날짜 · 시각을 확인해 주세요.</p>' +
+        legsHTML() + ticketsHTML() +
+        (atts.length ? '<label class="tp-imgopt"><input type="checkbox" id="tpSaveImg" checked>' +
+          '<span class="tp-imgtx"><b>업로드한 사진도 🎫 티켓 보관함에 함께 저장</b><small>사진 ' + atts.length + '장 · 나중에 보관함에서 바로 꺼내 크게 볼 수 있어요</small></span></label>' : '') +
+        '<p class="tp-note">AI가 읽은 값이에요 — 편명 · 시각 · 이름을 한 번 더 확인해 주세요.</p>' +
+        '<div class="sheet-foot split">' +
+          '<button class="btn ghost" type="button" id="tpCancel">취소</button>' +
+          '<button class="btn primary" type="button" id="tpRegister">✓ 모두 등록하기</button>' +
+        '</div>'
+    });
+    const $ = (q) => sh.body.querySelector(q);
+
+    function refreshLegTitle(i) {
+      const card = sh.body.querySelector('.tp-card[data-tp-leg="' + i + '"]');
+      const ttl = card && card.querySelector('.tp-ttl');
+      if (ttl && legs[i]) ttl.textContent = passLegPreviewTitle(legs[i], i, legs.length);
+    }
+    function refreshTkTitle(i) {
+      const card = sh.body.querySelector('.tp-card[data-tp-tk="' + i + '"]');
+      const ttl = card && card.querySelector('.tp-ttl');
+      if (ttl && tickets[i]) ttl.textContent = PASS_TICKET_ICON[tickets[i].category] + ' ' + (tickets[i].title || '티켓');
+    }
+
+    sh.body.addEventListener('change', (e) => {
+      const el = e.target;
+      if (!el || !el.getAttribute) return;
+      if (el.hasAttribute('data-tp-legchk')) {
+        const i = +el.getAttribute('data-tp-legchk');
+        if (legs[i]) { legs[i].checked = !!el.checked; const card = el.closest('.tp-card'); if (card) card.classList.toggle('off', !el.checked); }
+      } else if (el.hasAttribute('data-tp-tkchk')) {
+        const i = +el.getAttribute('data-tp-tkchk');
+        if (tickets[i]) { tickets[i].checked = !!el.checked; const card = el.closest('.tp-card'); if (card) card.classList.toggle('off', !el.checked); }
+      } else if (el.hasAttribute('data-tp-legdate')) {
+        const i = +el.getAttribute('data-tp-legdate'); if (legs[i]) { legs[i].date = el.value || ''; refreshLegTitle(i); }
+      } else if (el.hasAttribute('data-tp-tkdate')) {
+        const i = +el.getAttribute('data-tp-tkdate'); if (tickets[i]) { tickets[i].useDate = el.value || ''; }
+      }
+    });
+    sh.body.addEventListener('input', (e) => {
+      const el = e.target;
+      if (!el || !el.getAttribute) return;
+      if (el.hasAttribute('data-tp-legdep')) {
+        const i = +el.getAttribute('data-tp-legdep'); if (legs[i]) { legs[i].depTime = el.value.trim(); refreshLegTitle(i); }
+      } else if (el.hasAttribute('data-tp-legarr')) {
+        const i = +el.getAttribute('data-tp-legarr'); if (legs[i]) { legs[i].arrTime = el.value.trim(); refreshLegTitle(i); }
+      } else if (el.hasAttribute('data-tp-legtag')) {
+        const i = +el.getAttribute('data-tp-legtag'); if (legs[i]) { legs[i].flightLabel = el.value.trim(); refreshLegTitle(i); }
+      } else if (el.hasAttribute('data-tp-tktitle')) {
+        const i = +el.getAttribute('data-tp-tktitle'); if (tickets[i]) { tickets[i].title = el.value; refreshTkTitle(i); }
+      }
+    });
+    $('#tpCancel').addEventListener('click', () => sh.close());
+    $('#tpRegister').addEventListener('click', () => {
+      const saveImgEl = $('#tpSaveImg');
+      const wantImg = !!(saveImgEl && saveImgEl.checked);
+      const selLegs = legs.filter((l) => l.checked);
+      const selTks = tickets.filter((k) => k.checked);
+      if (!selLegs.length && !selTks.length && !(wantImg && atts.length)) {
+        FT.UI.toast('등록할 항목을 하나 이상 체크해 주세요'); return;
+      }
+      for (let i = 0; i < selLegs.length; i++) {
+        const l = selLegs[i];
+        const dn = l.depTime ? normalizeTime(l.depTime) : '';
+        const an = l.arrTime ? normalizeTime(l.arrTime) : '';
+        if (dn === null || an === null) { FT.UI.toast('시각은 00:00~23:59 사이로 적어 주세요 (예: 0900)'); return; }
+        l.depTime = dn; l.arrTime = an;
+      }
+      let nFl = 0, nTk = 0, imgSaved = 0;
+      legs.forEach((l, origIdx) => {
+        if (!l.checked) return;
+        const tagInfo = passLegTag(l, origIdx, legs.length);
+        const flLabel = String(l.flightLabel || '').trim() || tagInfo.flightLabel;
+        const memo = [l.date ? S.shortDate(l.date) : '', l.carrier, l.seat ? '좌석 ' + l.seat : '', l.memo].filter(Boolean).join(' · ').slice(0, 120);
+        const added = S.addFlight(t, {
+          label: flLabel, code: l.flightNo || '',
+          depTime: l.depTime || '', arrTime: l.arrTime || '',
+          terminal: passLegRoute(l), bookingRef: l.pnr || '',
+          checkinUrl: l.checkinUrl || '', memo: memo
+        });
+        if (added) nFl++;
+      });
+      const imgAtts = (wantImg && atts.length) ? atts.slice() : [];
+      tickets.forEach((k, i) => {
+        if (!k.checked) return;
+        const cat = PASS_TICKET_CATS.indexOf(k.category) >= 0 ? k.category : 'ticket';
+        const added = S.addTicket(t, {
+          kind: cat, title: String(k.title || '').trim() || '티켓', bookingRef: k.code || '',
+          date: k.useDate || '', time: '', memo: [k.place, k.memo].filter(Boolean).join(' · ').slice(0, 100),
+          attachments: imgAtts.length && nTk === 0 ? imgAtts : []
+        });
+        if (added) {
+          nTk++;
+          if (imgAtts.length && nTk === 1) imgSaved = imgAtts.length;
+        }
+      });
+      if (imgAtts.length && !imgSaved) {
+        /* 티켓이 없고 항공권(또는 이미지)만 있으면 티켓 보관함에 사진 카드로 저장 */
+        const kind = selLegs.length ? 'flight' : ((r.tickets && r.tickets[0] && r.tickets[0].category) || 'ticket');
+        const firstNo = selLegs[0] && selLegs[0].flightNo ? selLegs[0].flightNo : '';
+        const lastNo = selLegs.length > 1 && selLegs[selLegs.length - 1].flightNo ? selLegs[selLegs.length - 1].flightNo : '';
+        const title = selLegs.length
+          ? (selLegs.length > 1 ? (firstNo ? '왕복 항공권 (' + firstNo + (lastNo ? ' · ' + lastNo : '') + ')' : '왕복 항공권') : (firstNo ? firstNo + ' 항공권' : '항공권 사진'))
+          : '업로드한 티켓 사진';
+        const memoTxt = selLegs.map((l) => passLegPreviewTitle(l, legs.indexOf(l), legs.length)).join(' / ').slice(0, 100);
+        const addedTk = S.addTicket(t, {
+          kind: kind, title: title, bookingRef: (selLegs[0] && selLegs[0].pnr) || '',
+          date: (selLegs[0] && selLegs[0].date) || '', time: (selLegs[0] && selLegs[0].depTime) || '',
+          memo: memoTxt, attachments: imgAtts
+        });
+        if (addedTk) { nTk++; imgSaved = imgAtts.length; }
+      }
+      FT.UI.closeAllSheets();
+      if (FT.App && FT.App.render) FT.App.render();
+      const parts = [];
+      if (nFl) parts.push('항공·교통 ' + nFl + '개');
+      if (nTk) parts.push('티켓 ' + nTk + '개');
+      if (imgSaved) parts.push('사진 ' + imgSaved + '장도 티켓 보관함에 저장');
+      FT.UI.toast(parts.length ? parts.join(' · ') + ' 등록했어요' : '등록할 항목이 없었어요', { ms: 3600 });
+      if (typeof c.onDone === 'function') { try { c.onDone(); } catch (e) { /* ignore */ } }
+    });
   }
 
   /* ------------------------------------------------ v1.5.0 🧮 환율 계산기 (그 날 환율 · 나라별 자동 통화) */
@@ -2946,6 +3245,7 @@
     tabExpense: tabExpense,
     tabPacking: tabPacking,
     tabShopping: tabShopping,
+    pickTravelPassImages: pickTravelPassImages,
     addPhotos: handleAddPhotos,
     diaryPhotoStripHTML: diaryPhotoStripHTML,
     saveDiaryFromDom: saveDiaryFromDom,

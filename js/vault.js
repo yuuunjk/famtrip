@@ -60,6 +60,7 @@
       title: '티켓 · 바우처 보관함',
       body: '<div class="tk-top">' +
           '<button class="btn primary" type="button" id="tkAdd">＋ 티켓 · 바우처 추가</button>' +
+          '<button class="btn soft" type="button" id="tkAi">📸 이미지로 자동 등록</button>' +
         '</div>' +
         '<p class="tk-note">📴 인터넷이 없어도 앱에 저장된 QR · 바코드 캡처를 <b>한 번에 크게</b> 띄워 볼 수 있어요.</p>' +
         '<div id="tkList" class="tk-list"></div>'
@@ -112,6 +113,11 @@
     draw();
     sh.body.addEventListener('click', async (e) => {
       if (e.target.closest('#tkAdd')) { sh.close(); openTicketForm(null); return; }
+      /* v1.9.0 — 📸 항공권 · 티켓 이미지로 자동 등록 (왕복이면 가는편·오는편 한 번에) */
+      if (e.target.closest('#tkAi')) {
+        if (FT.Adult && FT.Adult.pickTravelPassImages) FT.Adult.pickTravelPassImages({ source: 'tickets', onDone: function () { openTickets(); } });
+        return;
+      }
       const b = e.target.closest('[data-tk]');
       if (!b) return;
       const act = b.getAttribute('data-tk');

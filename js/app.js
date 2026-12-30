@@ -148,7 +148,7 @@
     ready: false
   };
   FT.App = App;
-  FT.VERSION = 'v1.8.0';
+  FT.VERSION = 'v1.9.0';
 
   function currentTrip() { return S.currentTrip(); }
 
