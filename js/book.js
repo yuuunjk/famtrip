@@ -1,5 +1,5 @@
 /* ============================================================
-   book.js — v1.10.0 📖 『추억 한 권』 PDF 내보내기 (3종 선택형)
+   book.js — v1.11.0 📖 『추억 한 권』 PDF 내보내기 (3종 선택형)
      · 📖 가족 통합 책자 (FAMILY BOOK) — 표지·총 경비·숙소·항공·결제수단·현금 지갑·여정 + DAY 1 ~ 마지막 날 페이지
      · 🎒 LUKA 여행 일기장 (KID DIARY) — 표지·대표 사진·추억 지도(번호 핀) + DAY 1 ~ 마지막 날 페이지
      · 📄 1장 요약본 (SUMMARY) — 여행 내용만 담은 A4 딱 1장(제목 · 기간/장소/작성 메타 · 날짜별 주요 활동 · 체험 사진 2×2 · 느낀 점)
@@ -12,6 +12,10 @@
      · v1.10.0: 📄 1장 요약본 — 탭 3종화(가족 · 여행 일기장 · 1장 요약본) · 느낀 점 입력칸(비우면 여행 기록으로 자동 요약)
        · 체험 사진 4장은 여행 전체 사진 고르기(공유 cover 슬롯) 그대로 → 2×2 사진 칸 · A4 딱 1장(초과하지 않게 컴팩트 · 느낀 점 줄 수 제한)
      · v1.10.0-r1: 📄 1장 요약본 간소화 — 학교·학년/반/번호·보호자·서명 등 행정 양식 칸 모두 제거, 여행 제목·기간·장소·작성(아이 이름)과 주요 활동·체험 사진·느낀 점만 담백하게. 예전 저장값(school/grade/guardian)은 읽지 않고 조용히 무시한다
+     · v1.11.0: 📔 1장 요약본에 아이의 실제 종이 일기장 사진 첨부(최대 2장) — 고른 장수 0 / 1 / 2 에 따라 A4 1장 레이아웃이 자동으로 바뀐다
+       · 2장(2안 주인공형) — 활동 요약 슬림 · 체험 사진 4열 한 줄 · {이름}의 여행 일기장 두 장 나란히 크게 · 하단 작성일 한 줄(느낀 점 칸 숨김)
+       · 1장(1안 균형형) — 체험 사진 2×2 · {이름}의 느낀 점 · 일기장 좌우 2단(왼쪽 느낀 점 상자 / 오른쪽 손글씨 일기 1장 크게)
+       · 0장 — v1.10.0-r1 깔끔 레이아웃 그대로(느낀 점 전체 폭) · 고른 일기장 ID 는 localStorage(famtrip.book.v1) trips[].summary.diary 에 여행별로 기억
    ============================================================ */
 (function (FT) {
   'use strict';
@@ -89,12 +93,17 @@
      · 저장값이 없거나 고른 사진이 지워졌으면 예전 자동 선택(그 날 첫 4장 · repPhotos)으로 돌아간다 */
   const BOOK_PREF_KEY = 'famtrip.book.v1';
   const MAX_PICK = 4;
-  const BK = { name: 'LUKA', days: {}, cover: null, tripId: '', summary: { thought: '' } };
-  function blankSummary() { return { thought: '' }; }
-  /** 예전 저장값의 school·grade·guardian 키는 더 이상 쓰지 않는다(오류 없이 무시) */
+  const MAX_DIARY_PICK = 2;
+  const BK = { name: 'LUKA', days: {}, cover: null, tripId: '', summary: { thought: '', diary: null } };
+  function blankSummary() { return { thought: '', diary: null }; }
+  /** 예전 저장값의 school·grade·guardian 키는 더 이상 쓰지 않는다(오류 없이 무시)
+      diary: null = 아직 안 고름(날짜 순서로 최대 2장 자동) · [] = 0장을 골랐음 · ['id', …] = 1~2장 고른 순서 */
   function normSummary(o) {
     const out = blankSummary();
-    if (o && typeof o === 'object' && o.thought != null) out.thought = typeof o.thought === 'string' ? o.thought : String(o.thought);
+    if (o && typeof o === 'object') {
+      if (o.thought != null) out.thought = typeof o.thought === 'string' ? o.thought : String(o.thought);
+      if (Array.isArray(o.diary)) out.diary = o.diary.filter((x) => typeof x === 'string').slice(0, MAX_DIARY_PICK);
+    }
     return out;
   }
 
@@ -198,6 +207,58 @@
     }
     setPickIds(scope, cur.filter((id) => valid[id]));
     return swapped;
+  }
+
+  /* ---------------------------------------------------------- 📔 일기장 사진 고르기 (v1.11.0 · 최대 2장)
+     · 여행의 날짜별 종이 일기장 사진(t.diaryPhotos[day])을 날짜 순서로 모아 고른다
+     · 고른 장수 0 / 1 / 2 에 따라 1장 요약본 A4 레이아웃이 자동으로 바뀐다
+     · 저장값이 없으면(null) 날짜 순서대로 최대 2장을 자동으로 고른다 · [] 는 0장을 직접 고른 상태 */
+  function allDiaryPhotos(t) {
+    const out = [], seen = {};
+    const pushDay = (day) => {
+      const list = S.diaryPhotosOf ? S.diaryPhotosOf(t, day) : ((t.diaryPhotos && t.diaryPhotos[day]) || []);
+      list.forEach((p) => {
+        if (!p || !p.id || seen[p.id]) return;
+        seen[p.id] = 1;
+        out.push({ photo: p, day: day || '' });
+      });
+    };
+    (t.days || []).forEach(pushDay);
+    Object.keys(t.diaryPhotos || {}).forEach((day) => { if ((t.days || []).indexOf(day) < 0) pushDay(day); });
+    return out;
+  }
+  function diaryPickIds(t) {
+    const valid = {};
+    allDiaryPhotos(t).forEach((d) => { valid[d.photo.id] = 1; });
+    const saved = BK.summary && Array.isArray(BK.summary.diary) ? BK.summary.diary : null;
+    if (saved) {
+      const ids = saved.filter((id) => valid[id]).slice(0, MAX_DIARY_PICK);
+      if (ids.length || saved.length === 0) return ids;
+    }
+    return allDiaryPhotos(t).slice(0, MAX_DIARY_PICK).map((d) => d.photo.id);
+  }
+  function diaryPicks(t) {
+    const byId = {};
+    allDiaryPhotos(t).forEach((d) => { byId[d.photo.id] = d; });
+    return diaryPickIds(t).map((id) => byId[id]).filter(Boolean);
+  }
+  function toggleDiaryPick(t, photoId) {
+    const valid = {};
+    allDiaryPhotos(t).forEach((d) => { valid[d.photo.id] = 1; });
+    if (!valid[photoId]) return { ok: false, swapped: false };
+    const cur = diaryPickIds(t).slice();
+    const at = cur.indexOf(photoId);
+    let swapped = false;
+    if (at >= 0) cur.splice(at, 1);
+    else {
+      if (cur.length >= MAX_DIARY_PICK) { cur.shift(); swapped = true; }
+      cur.push(photoId);
+    }
+    const clean = cur.filter((id) => valid[id]).slice(0, MAX_DIARY_PICK);
+    BK.summary = normSummary(BK.summary);
+    BK.summary.diary = clean;
+    saveBookPrefs();
+    return { ok: true, swapped: swapped };
   }
 
   /* ---------------------------------------------------------- money */
@@ -638,7 +699,7 @@
     if (!places.length) return '';
     return places.length > 4 ? places.slice(0, 4).join(' · ') + ' 외 ' + (places.length - 4) + '곳' : places.join(' · ');
   }
-  function sumDaysHTML(t) {
+  function sumDaysHTML(t, twoOver) {
     const days = t.days || [];
     if (!days.length) return '<div class="bk-sum-nophoto">등록된 여행 일정이 없습니다.</div>';
     const rows = days.map((d, i) => {
@@ -651,7 +712,7 @@
         '<span class="bk-sum-dact">' + esc(act || (lab ? '' : '일정 없음')) + '</span>' +
       '</div>';
     }).join('');
-    const two = days.length > 12;
+    const two = days.length > (twoOver == null ? 12 : twoOver);
     const style = two ? ' style="grid-template-rows:repeat(' + Math.ceil(days.length / 2) + ',auto)"' : '';
     return '<div class="bk-sum-days' + (two ? ' two' : '') + '"' + style + '>' + rows + '</div>';
   }
@@ -703,6 +764,25 @@
     const n = new Date();
     return n.getFullYear() + '년 ' + (n.getMonth() + 1) + '월 ' + n.getDate() + '일';
   }
+  /* 📔 일기장 사진 (v1.11.0) — 고른 장수 0 / 1 / 2 에 따라 A4 1장 레이아웃 자동 전환 */
+  function sumDiaryImg(p, boxCls) {
+    const src = diaryImg(p);
+    return '<div class="' + (boxCls || 'o2-diary-pic') + '">' + (src ? '<img src="' + esc(src) + '" alt="종이 일기장 사진">' : '<div class="bk-sum-noimg">📔</div>') + '</div>';
+  }
+  function sumDiaryCaption(t, entry, idx, mode) {
+    const day = entry.day || '';
+    const date = day ? koShort(day) : '';
+    let name;
+    if (mode === 'one') name = '손글씨 일기';
+    else {
+      const di = (t.days || []).indexOf(day);
+      const lab = stripEmoji(labelOf(t, day));
+      if (di === 0) name = '첫날 일기';
+      else if (lab) name = lab + ' 일기';
+      else name = idx === 0 ? '첫 일기' : '여행 일기';
+    }
+    return '<figcaption>' + (date ? '<i>' + esc(date) + '</i>' : '') + '<span>' + esc(name) + '</span></figcaption>';
+  }
   function summaryBookHTML(t) {
     const name = kidName();
     const place = sumPlace(t);
@@ -710,7 +790,41 @@
     const rangeShort = sumRangeShort(t);
     const thought = sumThoughtText(t);
     const picks = coverPicks(t);
-    return '<section class="bk-page bk-sumpage" data-book="summary">' +
+    const dpicks = diaryPicks(t).slice(0, MAX_DIARY_PICK);
+    const dc = dpicks.length;
+    const layout = dc === 2 ? 'l2' : (dc === 1 ? 'l1' : 'l0');
+    const many = (t.days || []).length > 8;
+    let sec3 = '';
+    if (dc === 2) {
+      /* 2장 — 2안 주인공형: 일기장 두 장을 나란히 크게 (느낀 점 칸은 숨김) */
+      sec3 = '<section class="bk-sum-sec">' +
+        '<div class="bk-sum-h"><span class="bk-sum-num">3</span><h2>' + esc(name) + '의 여행 일기장</h2><span class="bk-sum-hr">손글씨 일기 ' + dc + '장</span></div>' +
+        '<div class="o2-gallery">' + dpicks.map(function (d, i) {
+          return '<figure class="o2-diary">' + sumDiaryImg(d.photo, 'o2-diary-pic') + sumDiaryCaption(t, d, i, 'two') + '</figure>';
+        }).join('') + '</div>' +
+      '</section>';
+    } else if (dc === 1) {
+      /* 1장 — 1안 균형형: 왼쪽 느낀 점 상자 · 오른쪽 손글씨 일기 1장 나란히 */
+      const d0 = dpicks[0];
+      sec3 = '<section class="bk-sum-sec">' +
+        '<div class="bk-sum-h"><span class="bk-sum-num">3</span><h2>' + esc(name) + '의 느낀 점 · 일기장</h2><span class="bk-sum-hr">손글씨 일기 1장</span></div>' +
+        '<div class="o1-wrap">' +
+          '<div class="o1-thought">' +
+            '<span class="o1-tag">느낀 점 · 배운 점</span>' +
+            '<div class="o1-body"><p>' + esc(thought) + '</p></div>' +
+            '<div class="o1-note">여행일지에 쓴 생각을 모아 정리했어요</div>' +
+          '</div>' +
+          '<figure class="o1-diary">' + sumDiaryImg(d0.photo, 'o1-diary-pic') + sumDiaryCaption(t, d0, 0, 'one') + '</figure>' +
+        '</div>' +
+      '</section>';
+    } else {
+      /* 0장 — v1.10.0-r1 깔끔 레이아웃 그대로 */
+      sec3 = '<section class="bk-sum-sec">' +
+        '<div class="bk-sum-h"><span class="bk-sum-num">3</span><h2>' + esc(name) + '의 느낀 점 · 배운 점</h2></div>' +
+        '<div class="bk-sum-thought"><p>' + esc(thought) + '</p></div>' +
+      '</section>';
+    }
+    return '<section class="bk-page bk-sumpage ' + layout + (dc && many ? ' many' : '') + '" data-book="summary" data-diary="' + dc + '">' +
       '<header class="bk-sum-head">' +
         '<div class="bk-sum-kick">교외체험학습 · 여행일지 요약본</div>' +
         '<h1>' + esc(t.title || '우리 가족 여행') + '</h1>' +
@@ -729,10 +843,7 @@
         '<div class="bk-sum-h"><span class="bk-sum-num">2</span><h2>체험 사진</h2><span class="bk-sum-hr">' + picks.length + '장</span></div>' +
         sumPhotosHTML(t) +
       '</section>' +
-      '<section class="bk-sum-sec">' +
-        '<div class="bk-sum-h"><span class="bk-sum-num">3</span><h2>' + esc(name) + '의 느낀 점 · 배운 점</h2></div>' +
-        '<div class="bk-sum-thought"><p>' + esc(thought) + '</p></div>' +
-      '</section>' +
+      sec3 +
       '<footer class="bk-sum-foot"><span>작성일 ' + esc(todayKo()) + '</span></footer>' +
     '</section>';
   }
@@ -792,6 +903,30 @@
         ? '여행 전체 중 4장 · 고른 순서대로 2×2 사진 칸에 들어가요'
         : '날짜마다 최대 4장 · 고른 순서대로 책에 들어가요';
   }
+  /* ---------------------------------------------------------- 📔 일기장 사진 고르기 UI (v1.11.0 · 모달 안 · 인쇄에 안 나옴) */
+  function diaryThumbHTML(entry, ids) {
+    const p = entry.photo;
+    const id = p.id;
+    const idx = ids.indexOf(id);
+    const on = idx >= 0;
+    const src = diaryImg(p);
+    const lab = entry.day ? koShort(entry.day) : '';
+    return '<button type="button" class="bk-dthumb' + (on ? ' on' : '') + '" data-bkdiary="' + esc(id) + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc((lab ? lab + ' ' : '') + '일기장 사진') + '">' +
+      '<span class="bk-dthumb-pic">' + (src ? '<img src="' + esc(src) + '" alt="">' : '<span class="bk-thumb-no">📔</span>') + '</span>' +
+      '<span class="bk-dthumb-cap">' + esc(lab || '일기장') + '</span>' +
+      '<i class="bk-num"' + (on ? '' : ' hidden') + '>' + (on ? idx + 1 : '') + '</i></button>';
+  }
+  function diaryPickerHTML(t) {
+    const all = allDiaryPhotos(t);
+    if (!all.length) return '<div class="bk-pickempty">아직 올린 종이 일기가 없어요 — 어른 모드 여행일지에서 📷·🖼로 올려 보세요</div>';
+    const ids = diaryPickIds(t);
+    return all.map((e) => diaryThumbHTML(e, ids)).join('');
+  }
+  function diaryCountHint(n) {
+    return n === 2 ? '2장 — 일기장을 크게 나란히 (느낀 점 칸 숨김)'
+      : n === 1 ? '1장 — 느낀 점과 일기장을 나란히'
+      : '0장 — 깔끔한 요약 (느낀 점 전체 폭)';
+  }
   function syncPickers(t, body) {
     const box = body && body.querySelector('#bkPickers');
     if (!box) return;
@@ -839,11 +974,16 @@
               '<span class="bk-namehint">비우면 LUKA 그대로</span>' +
             '</div>' +
             '<div class="bk-sumfields" id="bkSumFields" hidden>' +
-              '<div class="bk-sumf"><label class="bk-sumfl" for="bkThought">느낀 점·배운 점</label>' +
+              '<div class="bk-sumf" id="bkThoughtRow"><label class="bk-sumfl" for="bkThought">느낀 점·배운 점</label>' +
                 '<textarea class="bk-sumfin" id="bkThought" rows="2" maxlength="600" placeholder="비워 두면 여행 기록으로 자동 요약해 채워요 · 직접 쓰면 그대로 들어가요">' + esc(BK.summary.thought || '') + '</textarea></div>' +
+              '<div class="bk-sum-note2" id="bkSumDiaryNote" hidden>📔 일기장 2장 선택 시 일기장만 크게 들어갑니다 — 0장·1장을 고르면 느낀 점 칸이 나와요</div>' +
             '</div>' +
             '<div class="bk-pickhead2"><b>📸 사진 4장 고르기</b><span id="bkPickHint">' + esc(pickHintText(curKind)) + '</span></div>' +
             '<div class="bk-pickers" id="bkPickers"></div>' +
+            '<div class="bk-diarypick" id="bkDiaryPickWrap" hidden>' +
+              '<div class="bk-pickhead2 bk-dpickhead"><b>📔 일기장 사진 고르기 (최대 2장)</b><span id="bkDiaryHint"></span><em class="bk-pickcount" id="bkDiaryCount">0 / 2</em></div>' +
+              '<div class="bk-dthumbs" id="bkDiaryThumbs"></div>' +
+            '</div>' +
           '</div>' +
           '<div class="bk-shell"><div id="printBook" class="bk-doc" data-book="family"></div></div>' +
           '<div class="sheet-foot split no-print">' +
@@ -877,19 +1017,37 @@
       if (pickBox) pickBox.innerHTML = pickersHTML(t, curKind);
       const hint = sh.body.querySelector('#bkPickHint');
       if (hint) hint.textContent = pickHintText(curKind);
+      paintDiaryPicker();
+    }
+    function paintDiaryPicker() {
+      const dBox = sh.body.querySelector('#bkDiaryThumbs');
+      if (dBox) dBox.innerHTML = diaryPickerHTML(t);
     }
     function paint() {
       bookEl.setAttribute('data-book', curKind);
       bookEl.innerHTML = curKind === 'kid' ? kidBookHTML(t) : (curKind === 'summary' ? summaryBookHTML(t) : familyBookHTML(t));
+      const dp = diaryPicks(t).length;
       const sumBox = sh.body.querySelector('#bkSumFields');
-      if (sumBox) sumBox.hidden = curKind !== 'summary';
+      if (sumBox) {
+        sumBox.hidden = curKind !== 'summary';
+        const row = sh.body.querySelector('#bkThoughtRow');
+        const note = sh.body.querySelector('#bkSumDiaryNote');
+        if (row) row.hidden = (curKind === 'summary' && dp === 2);
+        if (note) note.hidden = !(curKind === 'summary' && dp === 2);
+      }
+      const dWrap = sh.body.querySelector('#bkDiaryPickWrap');
+      if (dWrap) dWrap.hidden = curKind !== 'summary';
+      const dCnt = sh.body.querySelector('#bkDiaryCount');
+      if (dCnt) dCnt.textContent = dp + ' / ' + MAX_DIARY_PICK;
+      const dHint = sh.body.querySelector('#bkDiaryHint');
+      if (dHint) dHint.textContent = diaryCountHint(dp);
       const pages = bookEl.querySelectorAll('.bk-page').length;
       const totalPhotos = totalPhotoCount(t);
       const included = (t.days || []).reduce((n, d) => n + dayPicks(t, d).length, 0);
       const photoMeta = included === totalPhotos ? ('사진 ' + totalPhotos + '장') : ('사진 ' + included + '장 / 전체 ' + totalPhotos + '장');
       const kidLabel = '🎒 ' + kidName() + ' 여행 일기장';
       const metaHTML = curKind === 'summary'
-        ? '<b>📄 1장 요약본</b> · A4 세로 · 딱 1장 · 체험 사진 ' + coverPicks(t).length + '장 / 전체 ' + totalPhotos + '장'
+        ? '<b>📄 1장 요약본</b> · A4 세로 · 딱 1장 · 체험 사진 ' + coverPicks(t).length + '장 / 전체 ' + totalPhotos + '장 · 일기장 ' + dp + '장'
         : '<b>' + (curKind === 'kid' ? esc(kidLabel) : '📖 가족 통합 책자') + '</b> · A4 세로 · 총 ' + pages + '장 (표지 1 + DAY ' + (t.days || []).length + ')' + ' · ' + photoMeta;
       sh.body.querySelector('#bkMeta').innerHTML = metaHTML;
       sh.body.querySelectorAll('.bk-seg button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-bk') === curKind));
@@ -919,6 +1077,16 @@
         const raw = b.getAttribute('data-bk');
         const k = raw === 'kid' ? 'kid' : (raw === 'summary' ? 'summary' : 'family');
         if (k !== curKind) { curKind = k; paintPickers(); paint(); if (pickBox) pickBox.scrollTop = 0; }
+        return;
+      }
+      const dth = e.target.closest('.bk-dthumb');
+      if (dth) {
+        const res = toggleDiaryPick(t, dth.getAttribute('data-bkdiary'));
+        if (res.ok) {
+          paintDiaryPicker();
+          paint();
+          if (res.swapped) FT.UI.toast('2장까지예요 — 먼저 고른 일기장이 빠졌어요', { ms: 1800 });
+        }
         return;
       }
       const th = e.target.closest('.bk-thumb');
@@ -953,6 +1121,8 @@
     familyHTML: familyBookHTML,
     kidHTML: kidBookHTML,
     summaryHTML: summaryBookHTML,
+    allDiaryPhotos: allDiaryPhotos,
+    diaryPicks: diaryPicks,
     visitedPlaces: visitedPlaces
   };
 })(window.FT = window.FT || {});
