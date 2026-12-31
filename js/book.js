@@ -1,13 +1,16 @@
 /* ============================================================
-   book.js — v1.6.0 📖 『추억 한 권』 PDF 내보내기 (2종 선택형)
+   book.js — v1.10.0 📖 『추억 한 권』 PDF 내보내기 (3종 선택형)
      · 📖 가족 통합 책자 (FAMILY BOOK) — 표지·총 경비·숙소·항공·결제수단·현금 지갑·여정 + DAY 1 ~ 마지막 날 페이지
      · 🎒 LUKA 여행 일기장 (KID DIARY) — 표지·대표 사진·추억 지도(번호 핀) + DAY 1 ~ 마지막 날 페이지
+     · 📄 1장 요약본 (SCHOOL REPORT) — 학교장허가 교외체험학습 결과 보고서 제출용 A4 딱 1장(인적·기간 표 · 날짜별 주요 활동 · 체험 사진 2×2 · 느낀 점 · 서명)
      · 모든 날짜가 날짜별 페이지로 나뉘어 한 권으로 이어지고(page-break),
        그날 고른 사진(최대 4장 · 고른 순서대로)이 그 날짜 페이지에 들어간다.
      · window.print() → 브라우저 'PDF로 저장' (기존 🧾 정산 요약 인쇄와 @media print 로 구분)
      · v1.9.0-r1: ✏️ PDF 만들기 전 '아이 이름' 입력칸 — 책 속 'LUKA의 오늘 생각'·'LUKA 여행 일기장' 등이 입력한 이름으로 바뀐다
        · 📸 날짜마다 사진 최대 4장 골라 넣기(고른 순서 1~4번대로 그 날짜 페이지에) · 표지 대표 사진은 여행 전체 사진 중 4장
        · 이름·고른 사진은 localStorage(famtrip.book.v1)에 여행별로 기억 — 동기화 데이터(ft_v1)는 건드리지 않는다 · 인쇄물에는 편집 칸이 나오지 않는다
+     · v1.10.0: 📄 1장 요약본 — 탭 3종화(가족 · 여행 일기장 · 1장 요약본) · 학교/학년·반·번호/보호자/느낀 점 입력칸(비우면 빈 밑줄 · 느낀 점은 여행 기록으로 자동 요약)
+       · 체험 사진 4장은 여행 전체 사진 고르기(공유 cover 슬롯) 그대로 → 2×2 사진 칸 · A4 딱 1장(초과하지 않게 컴팩트 · 느낀 점 줄 수 제한)
    ============================================================ */
 (function (FT) {
   'use strict';
@@ -85,7 +88,14 @@
      · 저장값이 없거나 고른 사진이 지워졌으면 예전 자동 선택(그 날 첫 4장 · repPhotos)으로 돌아간다 */
   const BOOK_PREF_KEY = 'famtrip.book.v1';
   const MAX_PICK = 4;
-  const BK = { name: 'LUKA', days: {}, cover: null, tripId: '' };
+  const BK = { name: 'LUKA', days: {}, cover: null, tripId: '', summary: { school: '', grade: '', guardian: '', thought: '' } };
+  const SUM_KEYS = ['school', 'grade', 'guardian', 'thought'];
+  function blankSummary() { return { school: '', grade: '', guardian: '', thought: '' }; }
+  function normSummary(o) {
+    const out = blankSummary();
+    if (o && typeof o === 'object') SUM_KEYS.forEach((k) => { out[k] = typeof o[k] === 'string' ? o[k] : (o[k] == null ? '' : String(o[k])); });
+    return out;
+  }
 
   function readBookPrefs() {
     try { const o = JSON.parse(localStorage.getItem(BOOK_PREF_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
@@ -97,6 +107,7 @@
     BK.name = typeof all.kidName === 'string' ? all.kidName : 'LUKA';
     BK.days = (tp.days && typeof tp.days === 'object' && !Array.isArray(tp.days)) ? tp.days : {};
     BK.cover = Array.isArray(tp.cover) ? tp.cover.slice(0, MAX_PICK) : null;
+    BK.summary = normSummary(tp.summary);
     BK.tripId = tripId || '';
   }
   function saveBookPrefs() {
@@ -107,6 +118,7 @@
     const tp = all.trips[key] = (all.trips[key] && typeof all.trips[key] === 'object') ? all.trips[key] : {};
     tp.days = BK.days;
     if (BK.cover) tp.cover = BK.cover; else delete tp.cover;
+    tp.summary = normSummary(BK.summary);
     writeBookPrefs(all);
   }
   function kidName() { return String(BK.name == null ? '' : BK.name).trim() || 'LUKA'; }
@@ -586,6 +598,160 @@
     return kidCover(t, total) + days.map((d, i) => kidDayPage(t, d, i, total)).join('');
   }
 
+  /* ========================================================== 📄 1장 요약본 (학교장허가 교외체험학습 결과 보고서)
+     · 학교 제출용 A4 딱 1장 — 흰 바탕 + 단정한 표/구분선 · 부산단디고딕 · 스티커·가격·앱 문구 없음
+     · 학교/학년·반·번호/보호자/느낀 점은 편집 칸(.bk-setup, no-print)에서 입력 → 비우면 빈 밑줄 · 느낀 점은 여행 기록으로 자동 요약
+     · 체험 사진 4장은 여행 전체 사진 고르기(공유 cover 슬롯) 그대로 → 2×2 사진 칸 */
+  function sumVal(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
+  function sumBlank(w) { return '<span class="bk-sum-blank" style="min-width:' + (w || 96) + 'px"></span>'; }
+  function sumDateDot(iso) {
+    const d = S.parseIso(iso);
+    return d ? d.getUTCFullYear() + '.' + (d.getUTCMonth() + 1) + '.' + d.getUTCDate() + '(' + S.weekdayOf(iso) + ')' : '';
+  }
+  function sumRange(t) {
+    const a = sumDateDot(t.start), b = sumDateDot(t.end);
+    if (!a || !b) return '';
+    const nights = Math.max(0, S.daysBetween(t.start, t.end));
+    return a + ' ~ ' + b + ' (' + (nights ? nights + '박 ' + (nights + 1) + '일' : '당일치기') + ')';
+  }
+  function sumRangeShort(t) {
+    const d = S.parseIso(t.start), e = S.parseIso(t.end);
+    if (!d || !e) return '';
+    const nights = Math.max(0, S.daysBetween(t.start, t.end));
+    const f = (x) => x.getUTCFullYear() + '.' + (x.getUTCMonth() + 1) + '.' + x.getUTCDate();
+    return f(d) + ' ~ ' + f(e) + ' · ' + (nights ? nights + '박 ' + (nights + 1) + '일' : '당일치기');
+  }
+  function sumPlace(t) {
+    const dest = destinationOf(t);
+    const stays = S.staysAll(t).map((s) => sumVal(s.name)).filter(Boolean);
+    const parts = [];
+    if (dest) parts.push(dest);
+    if (stays.length) parts.push(stays.slice(0, 3).join(', ') + (stays.length > 3 ? ' 외 ' + (stays.length - 3) + '곳' : ''));
+    if (!parts.length && S.visitedRegions) {
+      const regs = S.visitedRegions(t).map((r) => sumVal(r.name)).filter(Boolean).slice(0, 3);
+      if (regs.length) parts.push(regs.join(', '));
+    }
+    return parts.join(' — ');
+  }
+  function sumDayActs(t, day) {
+    const places = dayItemsOf(t, day).map((it) => sumVal(it && it.place)).filter(Boolean);
+    if (!places.length) return '';
+    return places.length > 4 ? places.slice(0, 4).join(' · ') + ' 외 ' + (places.length - 4) + '곳' : places.join(' · ');
+  }
+  function sumDaysHTML(t) {
+    const days = t.days || [];
+    if (!days.length) return '<div class="bk-sum-nophoto">등록된 여행 일정이 없습니다.</div>';
+    const rows = days.map((d, i) => {
+      const lab = stripEmoji(labelOf(t, d));
+      const act = sumDayActs(t, d);
+      return '<div class="bk-sum-day">' +
+        '<span class="bk-sum-dno">DAY ' + (i + 1) + '</span>' +
+        '<span class="bk-sum-ddate">' + esc(koShort(d)) + '</span>' +
+        (lab ? '<b class="bk-sum-dlab">' + esc(lab) + '</b>' : '') +
+        '<span class="bk-sum-dact">' + esc(act || (lab ? '' : '일정 없음')) + '</span>' +
+      '</div>';
+    }).join('');
+    const two = days.length > 12;
+    const style = two ? ' style="grid-template-rows:repeat(' + Math.ceil(days.length / 2) + ',auto)"' : '';
+    return '<div class="bk-sum-days' + (two ? ' two' : '') + '"' + style + '>' + rows + '</div>';
+  }
+  function sumPhotosHTML(t) {
+    const picks = coverPicks(t);
+    if (!picks.length) return '<div class="bk-sum-nophoto">첨부한 체험 사진이 없습니다.</div>';
+    return '<div class="bk-sum-photos cnt-' + picks.length + '">' + picks.map((ph, i) => {
+      const src = photoImg(ph.photo);
+      const cap = sumVal(ph.place) || sumVal(ph.item && ph.item.place) || '체험 사진';
+      return '<figure class="bk-sum-ph">' +
+        (src ? '<img src="' + esc(src) + '" alt="' + esc(cap) + '">' : '<div class="bk-sum-noimg">사진</div>') +
+        '<figcaption><i>' + (i + 1) + '</i>' + esc(cap) + '</figcaption></figure>';
+    }).join('') + '</div>';
+  }
+  /** 느낀 점을 비워 두었을 때: 여행일지(오늘의 생각) 문장을 앞에서부터 4문장 · 190자 안으로 모아 자연스럽게 요약 */
+  function autoSumThought(t) {
+    const sents = [];
+    (t.days || []).forEach((d) => {
+      const tx = String((t.diaries && t.diaries[d]) || '').trim();
+      if (!tx) return;
+      tx.split(/\n+/).forEach((line) => {
+        const l = line.replace(/\s+/g, ' ').trim();
+        if (!l) return;
+        sents.push(/[.!?…~]$/.test(l) ? l : l + '.');
+      });
+    });
+    if (sents.length) {
+      const take = [];
+      let len = 0;
+      for (let i = 0; i < sents.length; i++) {
+        const s = sents[i];
+        if (take.length >= 4) break;
+        if (take.length && len + s.length > 190) break;
+        take.push(s); len += s.length + 1;
+      }
+      let out = take.join(' ');
+      if (take.length < sents.length) out += ' 정말 즐거운 여행이었어요.';
+      return out;
+    }
+    const dest = destinationOf(t) || '여행지';
+    const n = (t.days || []).length || (Math.max(0, S.daysBetween(t.start, t.end)) + 1);
+    return dest + '에서 ' + n + '일 동안 가족과 함께 여러 곳을 다녀왔어요. 새로운 것을 많이 보고 느낀 즐거운 여행이었어요.';
+  }
+  function sumThoughtText(t) {
+    const mine = String((BK.summary && BK.summary.thought) || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    return mine || autoSumThought(t);
+  }
+  function todayKo() {
+    const n = new Date();
+    return n.getFullYear() + '년 ' + (n.getMonth() + 1) + '월 ' + n.getDate() + '일';
+  }
+  function summaryBookHTML(t) {
+    const sm = normSummary(BK.summary);
+    const name = kidName();
+    const school = sumVal(sm.school), grade = sumVal(sm.grade), guardian = sumVal(sm.guardian);
+    const place = sumPlace(t);
+    const range = sumRange(t);
+    const rangeShort = sumRangeShort(t);
+    const thought = sumThoughtText(t);
+    const picks = coverPicks(t);
+    const dot = '<span class="bk-sum-dot">·</span>';
+    const student = (school ? esc(school) : sumBlank(104)) + dot + (grade ? esc(grade) : sumBlank(104)) + dot + '<b class="bk-sum-stu">' + esc(name) + '</b>';
+    const row = (label, value) => '<tr><th>' + label + '</th><td colspan="3">' + value + '</td></tr>';
+    return '<section class="bk-page bk-sumpage" data-book="summary">' +
+      '<header class="bk-sum-head">' +
+        '<div class="bk-sum-kick">학교장허가 교외체험학습</div>' +
+        '<h1>교외체험학습 결과 보고서</h1>' +
+        '<div class="bk-sum-sub"><b>' + esc(t.title || '') + '</b>' + (rangeShort ? '<i></i><span>' + esc(rangeShort) + '</span>' : '') + '</div>' +
+      '</header>' +
+      '<table class="bk-sum-table">' +
+        '<colgroup><col class="bk-sum-c1"><col><col><col></colgroup>' +
+        '<tbody>' +
+          row('학생', student) +
+          row('체험 기간', range ? esc(range) : sumBlank(220)) +
+          row('체험 장소', place ? esc(place) : sumBlank(320)) +
+          row('인솔 보호자', guardian ? esc(guardian) : sumBlank(160)) +
+        '</tbody>' +
+      '</table>' +
+      '<section class="bk-sum-sec">' +
+        '<div class="bk-sum-h"><span class="bk-sum-num">1</span><h2>주요 활동 요약</h2><span class="bk-sum-hr">날짜별 핵심 일정 · DAY 1 ~ DAY ' + (t.days || []).length + '</span></div>' +
+        sumDaysHTML(t) +
+      '</section>' +
+      '<section class="bk-sum-sec">' +
+        '<div class="bk-sum-h"><span class="bk-sum-num">2</span><h2>체험 사진</h2><span class="bk-sum-hr">' + picks.length + '장</span></div>' +
+        sumPhotosHTML(t) +
+      '</section>' +
+      '<section class="bk-sum-sec">' +
+        '<div class="bk-sum-h"><span class="bk-sum-num">3</span><h2>체험 후 느낀 점 · 배운 점</h2><span class="bk-sum-hr">' + esc(name) + '</span></div>' +
+        '<div class="bk-sum-thought"><p>' + esc(thought) + '</p></div>' +
+      '</section>' +
+      '<div class="bk-sum-sign">' +
+        '<div class="bk-sum-signrow">' +
+          '<span class="bk-sum-when">작성일 <b>' + esc(todayKo()) + '</b></span>' +
+          '<span class="bk-sum-sig"><em>학생</em><b>' + esc(name) + '</b><span class="bk-sum-sigline"></span><small>(서명)</small></span>' +
+          '<span class="bk-sum-sig"><em>보호자</em>' + (guardian ? '<b>' + esc(guardian) + '</b>' : '') + '<span class="bk-sum-sigline"></span><small>(서명)</small></span>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+  }
+
   /* ========================================================== 모달 · 인쇄 */
   function ensurePageRule() {
     let st = document.getElementById('bkPageRule');
@@ -621,10 +787,12 @@
   }
   function pickersHTML(t, kind) {
     let html = '';
-    if (kind === 'kid') {
+    if (kind === 'kid' || kind === 'summary') {
       const all = allTripPhotos(t);
-      html += pickGroupHTML('cover', '표지 대표 사진 · 여행 전체', all.length + '장 중 ' + MAX_PICK + '장', all, coverPickIds(t), '아직 올린 사진이 없어요');
+      const title = kind === 'summary' ? '체험 사진 4장 · 여행 전체' : '표지 대표 사진 · 여행 전체';
+      html += pickGroupHTML('cover', title, all.length + '장 중 ' + MAX_PICK + '장', all, coverPickIds(t), '아직 올린 사진이 없어요');
     }
+    if (kind === 'summary') return html;
     (t.days || []).forEach((day, i) => {
       const list = dayPhotosOf(t, day);
       const lab = stripEmoji(labelOf(t, day));
@@ -635,7 +803,9 @@
   function pickHintText(kind) {
     return kind === 'kid'
       ? '표지 대표 사진은 여행 전체 중 · 날짜 페이지는 날마다 최대 4장'
-      : '날짜마다 최대 4장 · 고른 순서대로 책에 들어가요';
+      : kind === 'summary'
+        ? '여행 전체 중 4장 · 고른 순서대로 2×2 사진 칸에 들어가요'
+        : '날짜마다 최대 4장 · 고른 순서대로 책에 들어가요';
   }
   function syncPickers(t, body) {
     const box = body && body.querySelector('#bkPickers');
@@ -662,7 +832,7 @@
     if (!t) { FT.UI.toast('먼저 여행을 열어 주세요'); return; }
     if (FT.Rates) FT.Rates.ensure();
     loadBookPrefs(t.id);
-    let curKind = kind === 'kid' ? 'kid' : 'family';
+    let curKind = kind === 'kid' ? 'kid' : (kind === 'summary' ? 'summary' : 'family');
     let resizeTimer = null;
     const sh = FT.UI.openSheet({
       kicker: '📖 추억 한 권 · ' + t.title,
@@ -673,6 +843,7 @@
             '<div class="seg bk-seg" role="tablist" aria-label="책자 종류">' +
               '<button type="button" data-bk="family" class="on">📖 가족 통합 책자</button>' +
               '<button type="button" data-bk="kid" id="bkTabKid">🎒 ' + esc(kidName()) + ' 여행 일기장</button>' +
+              '<button type="button" data-bk="summary" id="bkTabSum">📄 1장 요약본</button>' +
             '</div>' +
             '<div class="bk-meta" id="bkMeta"></div>' +
           '</div>' +
@@ -681,6 +852,19 @@
               '<label class="bk-namelab" for="bkKidName">아이 이름</label>' +
               '<input class="bk-namein" id="bkKidName" type="text" maxlength="12" autocomplete="off" placeholder="예: 루카, LUKA" value="' + esc(BK.name || '') + '">' +
               '<span class="bk-namehint">비우면 LUKA 그대로</span>' +
+            '</div>' +
+            '<div class="bk-sumfields" id="bkSumFields" hidden>' +
+              '<div class="bk-sumgrid">' +
+                '<div class="bk-sumf"><label class="bk-sumfl" for="bkSchool">학교</label>' +
+                  '<input class="bk-namein bk-sumfin" id="bkSchool" type="text" maxlength="24" autocomplete="off" placeholder="예: 서울잠원초등학교" value="' + esc(BK.summary.school || '') + '"></div>' +
+                '<div class="bk-sumf"><label class="bk-sumfl" for="bkGrade">학년·반·번호</label>' +
+                  '<input class="bk-namein bk-sumfin" id="bkGrade" type="text" maxlength="20" autocomplete="off" placeholder="예: 2학년 3반 12번" value="' + esc(BK.summary.grade || '') + '"></div>' +
+                '<div class="bk-sumf"><label class="bk-sumfl" for="bkGuardian">보호자 성명</label>' +
+                  '<input class="bk-namein bk-sumfin" id="bkGuardian" type="text" maxlength="16" autocomplete="off" placeholder="예: 윤진경" value="' + esc(BK.summary.guardian || '') + '"></div>' +
+                '<div class="bk-sumf wide"><label class="bk-sumfl" for="bkThought">느낀 점·배운 점</label>' +
+                  '<textarea class="bk-sumfin" id="bkThought" rows="2" maxlength="600" placeholder="비워 두면 여행 기록으로 자동 요약해 채워요 · 직접 쓰면 그대로 들어가요">' + esc(BK.summary.thought || '') + '</textarea></div>' +
+              '</div>' +
+              '<div class="bk-sumhint">학교 · 학년·반·번호 · 보호자는 비워 두면 빈 밑줄로 나와 손글씨 작성도 된답니다</div>' +
             '</div>' +
             '<div class="bk-pickhead2"><b>📸 사진 4장 고르기</b><span id="bkPickHint">' + esc(pickHintText(curKind)) + '</span></div>' +
             '<div class="bk-pickers" id="bkPickers"></div>' +
@@ -720,28 +904,44 @@
     }
     function paint() {
       bookEl.setAttribute('data-book', curKind);
-      bookEl.innerHTML = curKind === 'kid' ? kidBookHTML(t) : familyBookHTML(t);
+      bookEl.innerHTML = curKind === 'kid' ? kidBookHTML(t) : (curKind === 'summary' ? summaryBookHTML(t) : familyBookHTML(t));
+      const sumBox = sh.body.querySelector('#bkSumFields');
+      if (sumBox) sumBox.hidden = curKind !== 'summary';
       const pages = bookEl.querySelectorAll('.bk-page').length;
       const totalPhotos = totalPhotoCount(t);
       const included = (t.days || []).reduce((n, d) => n + dayPicks(t, d).length, 0);
       const photoMeta = included === totalPhotos ? ('사진 ' + totalPhotos + '장') : ('사진 ' + included + '장 / 전체 ' + totalPhotos + '장');
       const kidLabel = '🎒 ' + kidName() + ' 여행 일기장';
-      sh.body.querySelector('#bkMeta').innerHTML = '<b>' + (curKind === 'kid' ? esc(kidLabel) : '📖 가족 통합 책자') + '</b> · A4 세로 · 총 ' + pages + '장 (표지 1 + DAY ' + (t.days || []).length + ')' + ' · ' + photoMeta;
+      const metaHTML = curKind === 'summary'
+        ? '<b>📄 1장 요약본</b> · A4 세로 · 딱 1장 (학교 제출용) · 체험 사진 ' + coverPicks(t).length + '장 / 전체 ' + totalPhotos + '장'
+        : '<b>' + (curKind === 'kid' ? esc(kidLabel) : '📖 가족 통합 책자') + '</b> · A4 세로 · 총 ' + pages + '장 (표지 1 + DAY ' + (t.days || []).length + ')' + ' · ' + photoMeta;
+      sh.body.querySelector('#bkMeta').innerHTML = metaHTML;
       sh.body.querySelectorAll('.bk-seg button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-bk') === curKind));
       const kidTab = sh.body.querySelector('#bkTabKid');
       if (kidTab) kidTab.textContent = kidLabel;
       applyZoom();
     }
+    const SUM_FIELDS = { bkSchool: 'school', bkGrade: 'grade', bkGuardian: 'guardian', bkThought: 'thought' };
     sh.body.addEventListener('input', (e) => {
-      if (!e.target || e.target.id !== 'bkKidName') return;
-      BK.name = e.target.value;
-      saveBookPrefs();
-      paint();
+      const id = e.target && e.target.id;
+      if (id === 'bkKidName') {
+        BK.name = e.target.value;
+        saveBookPrefs();
+        paint();
+        return;
+      }
+      if (SUM_FIELDS[id]) {
+        BK.summary = normSummary(BK.summary);
+        BK.summary[SUM_FIELDS[id]] = e.target.value;
+        saveBookPrefs();
+        paint();
+      }
     });
     sh.body.addEventListener('click', (e) => {
       const b = e.target.closest('[data-bk]');
       if (b) {
-        const k = b.getAttribute('data-bk') === 'kid' ? 'kid' : 'family';
+        const raw = b.getAttribute('data-bk');
+        const k = raw === 'kid' ? 'kid' : (raw === 'summary' ? 'summary' : 'family');
         if (k !== curKind) { curKind = k; paintPickers(); paint(); if (pickBox) pickBox.scrollTop = 0; }
         return;
       }
@@ -776,6 +976,7 @@
     open: openBook,
     familyHTML: familyBookHTML,
     kidHTML: kidBookHTML,
+    summaryHTML: summaryBookHTML,
     visitedPlaces: visitedPlaces
   };
 })(window.FT = window.FT || {});
