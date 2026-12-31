@@ -72,6 +72,12 @@
     const rec = r.recommend === 'no' ? { cls: 'no', ico: '👎', txt: '비추천' }
       : (r.recommend === 'maybe' ? { cls: 'maybe', ico: '🤔', txt: '취향에 따라' } : { cls: 'yes', ico: '👍', txt: '추천' });
     const won = r.priceJpy != null ? wonText(r.priceJpy) : '';
+    /* v1.10.0-r2 — 가격 출처를 투명하게: 웹 검색 / AI 참고 예상가 · 실패 시 원인 한 줄 */
+    const priceSrc = r.priceSource === 'search' ? ' <span class="air-src">· 웹 검색 참고가</span>'
+      : (r.priceSource === 'estimate' ? ' <span class="air-src">· AI 참고 예상가</span>' : '');
+    const priceTxt = r.priceJpy != null
+      ? ('¥' + S.fmtNum(r.priceJpy) + (won ? ' <em>' + esc(won) + '</em>' : '') + priceSrc)
+      : ('<span class="air-none">가격을 못 찾았어요</span>' + (r.priceNote ? ' <span class="air-note">(' + esc(r.priceNote) + ')</span>' : ''));
     return '<article class="ai-res">' +
       '<div class="air-top"><span class="air-badge">✨ 사진 인식 결과</span><span class="air-rec ' + rec.cls + '">' + rec.ico + ' ' + rec.txt + '</span></div>' +
       '<div class="cja" lang="ja">' + esc(r.nameJa || '') + '</div>' +
@@ -80,7 +86,7 @@
       '<dl class="air-dl">' +
         (r.purpose ? '<div><dt>용도</dt><dd>' + esc(r.purpose) + '</dd></div>' : '') +
         (r.recommendWhy ? '<div><dt>추천 이유</dt><dd>' + esc(r.recommendWhy) + '</dd></div>' : '') +
-        '<div><dt>예상 가격</dt><dd>' + (r.priceJpy != null ? '¥' + S.fmtNum(r.priceJpy) + (won ? ' <em>' + esc(won) + '</em>' : '') + (r.priceSource === 'search' ? ' <span class="air-src">· 웹 검색 참고가</span>' : '') : '<span class="air-none">사진과 웹 검색에서 가격을 못 찾았어요</span>') + '</dd></div>' +
+        '<div><dt>예상 가격</dt><dd>' + priceTxt + '</dd></div>' +
         '<div><dt>파는 곳</dt><dd>' + esc(aiStore) + '</dd></div>' +
         (r.tip ? '<div><dt>구매 팁</dt><dd>' + esc(r.tip) + '</dd></div>' : '') +
       '</dl>' +

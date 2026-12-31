@@ -460,62 +460,177 @@
     'conv': 'etc', 'konbini': 'etc', 'convenience': 'etc', 'convenience store': 'etc', 'コンビニ': 'etc', '편의점': 'etc',
     'other': 'etc', '기타': 'etc'
   };
-  /* v1.8.0-r6 — 사진에서 가격을 못 읽었을 때(priceJpy null) 웹 검색으로 일본 현지 판매가(JPY)를 찾아 채운다.
-     · tools: [{ google_search: {} }] (Google 검색 그라운딩) + responseMimeType/responseSchema 없이 요청 (둘을 같이 보내면 400 방지)
-     · 모델이 google_search 도구를 거절(400)하면 도구 없는 일반 지식 추정으로 1회 폴백
-     · 검색 실패·가격 없음이어도 제품 인식 결과 자체는 막지 않는다 (null 반환) */
-  function priceFromAiText(text) {
+  /* v1.8.0-r6 → v1.10.0-r2 — 사진에서 가격을 못 읽었을 때(priceJpy null) 일본 현지 판매가(JPY)를 찾아 채운다.
+     · 1단계: tools: [{ google_search: {} }] (Google 검색 그라운딩) + responseMimeType/responseSchema 없이 요청 (둘을 같이 보내면 400)
+       - 후보 모델 최대 3개를 순회하며, 응답이 null·빈값·파싱 실패여도 즉시 포기하지 않고 다음 모델을 시도한다.
+       - 400(도구 미지원)·429(검색 한도)·403(권한) 등은 이유를 기록하고 2단계(일반 지식 참고가)로 자동 폴백.
+     · 2단계: 검색 도구 없이 "알고 있는 범위의 일본 현지 참고 판매가"만 묻는다 (source: 'estimate').
+     · 성공 시 { priceJpy, source: 'search' | 'estimate', reason: '' },
+       실패 시 { priceJpy: null, source: '', reason: '검색 한도 초과(429) · 예상가 응답 없음' } 같은 짧은 원인을 돌려준다.
+     · 검색·추정이 모두 실패해도 제품 인식 결과 자체는 막지 않는다. */
+  const PRICE_MIN_JPY = 30;
+  const PRICE_MAX_JPY = 500000;
+  function normJpyNumber(v) {
+    if (v === null || v === undefined || v === '' || v === false) return null;
+    const n = Number(String(v).replace(/[^0-9.]/g, ''));
+    if (!isFinite(n)) return null;
+    const r = Math.round(n);
+    return (r >= PRICE_MIN_JPY && r <= PRICE_MAX_JPY) ? r : null;
+  }
+  /* 텍스트에서 범위 가격(¥700~900 · 700〜900円 · 700-900엔 → 중간값) → 단일 가격(¥ · 円 · 엔 · JPY · yen) 순으로 뽑는다 */
+  function priceFromTextPatterns(text) {
     const s = String(text || '');
     if (!s.trim()) return null;
+    const NUM = '([0-9][0-9,]*)';
+    const CURW = '(?:円|엔|JPY|yen)';
+    const DASH = '\\s*(?:~|〜|～|-|–|—|－|\\bto\\b)\\s*';
+    const rangeRes = [
+      new RegExp('[¥￥]\\s*' + NUM + DASH + '[¥￥]?\\s*' + NUM, 'i'),          /* ¥700~900 · ￥700〜￥900 */
+      new RegExp(NUM + '\\s*' + CURW + '?\\s*' + DASH + '(?:[¥￥]\\s*)?' + NUM + '\\s*' + CURW, 'i')  /* 700~900円 · 700円〜900円 · 700-900엔 · 700~900 JPY */
+    ];
+    for (let i = 0; i < rangeRes.length; i++) {
+      const m = rangeRes[i].exec(s);
+      if (!m) continue;
+      const n1 = Number(String(m[1]).replace(/,/g, ''));
+      const n2 = Number(String(m[2]).replace(/,/g, ''));
+      if (!isFinite(n1) || !isFinite(n2) || n1 <= 0 || n2 <= 0) continue;
+      const lo = Math.min(n1, n2), hi = Math.max(n1, n2);
+      if (lo < PRICE_MIN_JPY || hi > PRICE_MAX_JPY) continue;
+      const mid = Math.round((lo + hi) / 2);
+      if (mid >= PRICE_MIN_JPY && mid <= PRICE_MAX_JPY) return mid;
+    }
+    const singleRes = [
+      /[¥￥]\s*([0-9][0-9,]*)/g,                      /* ¥748 · ￥ 1,280 */
+      new RegExp('([0-9][0-9,]*)\\s*' + CURW, 'gi'),  /* 748円 · 748엔 · 1,280 JPY · 850 yen */
+      /(?:JPY|yen)\s*([0-9][0-9,]*)/gi               /* JPY 748 · yen 850 */
+    ];
+    for (let j = 0; j < singleRes.length; j++) {
+      const re = singleRes[j];
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(s))) {
+        const v = normJpyNumber(m[1]);
+        if (v != null) return v;
+        if (m.index === re.lastIndex) re.lastIndex++;   /* 빈 매치 방어 */
+      }
+    }
+    return null;
+  }
+  function priceFromAiText(text) {
+    let s = String(text || '');
+    if (!s.trim()) return null;
+    /* 전각 숫자·전각 쉼표 정규화 */
+    s = s.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/，/g, ',');
+    /* 1) JSON — priceJpy · estimatedPriceJpy · price */
     const obj = extractJsonText(s);
-    let v = null;
     if (obj) {
-      if (obj.priceJpy !== undefined) v = obj.priceJpy;
-      else if (obj.price !== undefined) v = obj.price;
-    } else {
-      const m = /"?priceJpy"?\s*[:=]\s*"?([0-9][0-9,]*)/i.exec(s);
-      if (m) v = m[1];
+      const keys = ['priceJpy', 'estimatedPriceJpy', 'price'];
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (obj[k] === undefined) continue;
+        const v = normJpyNumber(obj[k]);
+        if (v != null) return v;
+        /* 문자열 안에 범위·통화 표기가 섞였으면(예: "700~900엔") 패턴으로 다시 */
+        if (typeof obj[k] === 'string') {
+          const inner = priceFromTextPatterns(obj[k]);
+          if (inner != null) return inner;
+        }
+      }
+      /* {"priceJpy": null} 이어도 본문 다른 곳에 가격이 있으면 이어서 찾는다 */
     }
-    if (v === null || v === undefined || v === '' || v === false) {
-      const m2 = /[¥￥]\s*([0-9][0-9,]*)|([0-9][0-9,]*)\s*円/.exec(s);
-      if (m2) v = m2[1] || m2[2];
+    /* 2) priceJpy: 748 / estimatedPriceJpy=748 같은 키-값 표기 */
+    const mk = /"?(?:priceJpy|estimatedPriceJpy)"?\s*[:=]\s*"?\s*(?:(?:¥|￥|JPY|yen)\s*)?([0-9][0-9,]*)/i.exec(s);
+    if (mk) {
+      const vk = normJpyNumber(mk[1]);
+      if (vk != null) return vk;
     }
-    if (v === null || v === undefined || v === '') return null;
-    const n = Number(String(v).replace(/[^0-9.]/g, ''));
-    if (!isFinite(n) || n <= 0) return null;
-    const r = Math.round(n);
-    return r > 0 ? r : null;
+    /* 3) 범위 가격 → 4) 단일 가격 */
+    return priceFromTextPatterns(s);
   }
   async function searchProductPriceJpy(nameJa, nameKo, store) {
-    const label = [String(nameJa || '').trim(), String(nameKo || '').trim()].filter(function (x) { return x; }).join(' / ');
-    if (!label) return null;
+    const names = [String(nameJa || '').trim(), String(nameKo || '').trim()].filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+    const label = names.join(' / ');
+    if (!label) return { priceJpy: null, source: '', reason: '상품 이름 없음' };
     const key = apiKey();
-    if (!key) return null;
+    if (!key) return { priceJpy: null, source: '', reason: 'Gemini API 키 없음' };
     const st = String(store || '').trim();
-    const prompt = '이 일본 상품(' + label + (st ? ', 주로 ' + st + '에서 파는' : '') + ')의 일본 현지 일반 판매가(세금 포함 엔화 가격 숫자 하나)를 검색해서 {"priceJpy": 숫자} JSON으로만 답해. 가격을 모르면 {"priceJpy": null} 로 답해.';
+    const searchPrompt = [
+      '너는 일본 여행 쇼핑 가격 도우미야. 아래 일본 상품의 일본 현지 일반 판매가(세금 포함 · 엔화 JPY)를 Google 검색으로 찾아 알려 줘.',
+      '- 상품: ' + label,
+      st ? '- 주로 파는 곳: ' + st : '',
+      '일본 매장/드럭스토어/돈키호테/편의점/공식몰에서 실제로 팔리는 일반적인 세금 포함 엔화(JPY) 가격 숫자 하나를 찾아.',
+      '정확히 같은 상품의 정가를 못 찾더라도 비슷한 용량·라인의 일반적인 시세를 알려 줘. 지어내지 말고 검색 결과에서 확인한 가격을 써.',
+      '답은 {"priceJpy": 숫자, "basis": "근거 한 줄"} JSON 하나로만. 정말 전혀 가격을 가늠할 수 없을 때만 {"priceJpy": null} 로 답해.'
+    ].filter(Boolean).join('\n');
+    /* 2단계 — 검색 도구 없이 일반 지식 참고가만 묻는다 ("검색" 지시 없음) */
+    const estimatePrompt = [
+      '이 일본 상품(' + label + (st ? ', 주로 ' + st + '에서 파는' : '') + ')의 일반적인 일본 현지 참고 판매가(세금 포함 엔화 정수 하나)를 알고 있는 범위에서 {"priceJpy": 숫자} JSON으로만 답해.',
+      '정말 전혀 가늠이 안 될 때만 {"priceJpy": null} 로 답해.'
+    ].join('\n');
     let models = [];
     try { models = await candidateModels(key); } catch (e) { models = []; }
     if (!models || !models.length) models = MODEL_PREF.slice(0, 3);
+    const maxTries = Math.min(models.length, 3);
     const withTools = { json: false, tools: [{ google_search: {} }], temperature: 0.1, timeoutMs: 30000 };
-    let rejectModel = '';
-    for (let i = 0; i < Math.min(models.length, 3); i++) {
+    const plainOpts = { json: false, temperature: 0.1, timeoutMs: 25000 };
+    function isKeyError(e) {
+      const status = (e && e.status) || 0;
+      const msg = String((e && (e.apiMsg || e.message)) || '');
+      return status === 401 || (status === 400 && /api.?key|API_KEY|SERVICE_DISABLED|location is not supported|country/i.test(msg));
+    }
+
+    let searchReason = '';
+    let estimateReason = '';
+    let fatalKey = false;
+    const dead = {};
+
+    /* 단계 1 — google_search 그라운딩 검색 (최대 3개 후보 모델 순회) */
+    for (let i = 0; i < maxTries; i++) {
       const model = models[i];
+      if (!model || dead[model]) continue;
       try {
-        const out = await callOnce(model, key, [{ text: prompt }], null, withTools);
-        return priceFromAiText(out && out.text);
+        const out = await callOnce(model, key, [{ text: searchPrompt }], null, withTools);
+        const p = priceFromAiText(out && out.text);
+        if (p != null) return { priceJpy: p, source: 'search', reason: '' };
+        searchReason = '검색 응답에 가격 없음';   /* null·빈값·파싱 실패 → 다음 모델 시도 */
       } catch (e) {
-        if (e && e.status === 400) { rejectModel = model; break; }   /* 도구 거절 → 아래 지식 추정 폴백 1회 */
-        if (e && (e.status === 404 || e.status === 429 || e.status >= 500 || isModelUnsupported(e))) continue;
-        return null;                                                /* 키·권한·네트워크 오류 → 조용히 포기 */
+        if (isKeyError(e)) { fatalKey = true; searchReason = 'API 키 오류(' + ((e && e.status) || '?') + ')'; break; }
+        const status = (e && e.status) || 0;
+        if (status === 400) { searchReason = isModelUnsupported(e) ? '검색 모델 없음(404)' : '검색 도구 미지원(400)'; if (isModelUnsupported(e)) dead[model] = true; continue; }
+        if (isModelUnsupported(e)) { searchReason = '검색 모델 없음(404)'; dead[model] = true; continue; }
+        if (status === 429) { searchReason = '검색 한도 초과(429)'; continue; }
+        if (status === 403) { searchReason = '검색 권한 없음(403)'; continue; }
+        if (status >= 500) { searchReason = '검색 서버 오류(' + status + ')'; continue; }
+        if (status === 0) { searchReason = (e && (e.timedOut || e.name === 'AbortError')) ? '검색 시간 초과' : '인터넷 연결 안 됨'; continue; }
+        searchReason = '검색 실패(' + (status || '?') + ')';
       }
     }
-    if (!rejectModel) return null;
-    try {
-      const out2 = await callOnce(rejectModel, key, [{ text: prompt }], null, { json: false, temperature: 0.1, timeoutMs: 30000 });
-      return priceFromAiText(out2 && out2.text);
-    } catch (e2) { return null; }
-  }
 
+    /* 단계 2 — 일반 지식 참고가 폴백 (검색 도구 없이, 최대 3개 모델) */
+    if (!fatalKey) {
+      for (let i = 0; i < maxTries; i++) {
+        const model = models[i];
+        if (!model || dead[model]) continue;
+        try {
+          const out2 = await callOnce(model, key, [{ text: estimatePrompt }], null, plainOpts);
+          const p2 = priceFromAiText(out2 && out2.text);
+          if (p2 != null) return { priceJpy: p2, source: 'estimate', reason: '' };
+          estimateReason = '예상가 응답 없음';
+        } catch (e2) {
+          if (isKeyError(e2)) { estimateReason = 'API 키 오류(' + ((e2 && e2.status) || '?') + ')'; break; }
+          const status2 = (e2 && e2.status) || 0;
+          if (status2 === 429) { estimateReason = '예상가 한도 초과(429)'; continue; }
+          if (status2 === 403) { estimateReason = '예상가 권한 없음(403)'; continue; }
+          if (status2 === 404 || isModelUnsupported(e2)) { estimateReason = '모델 없음(404)'; continue; }
+          if (status2 >= 500) { estimateReason = '예상가 서버 오류(' + status2 + ')'; continue; }
+          if (status2 === 0) { estimateReason = (e2 && (e2.timedOut || e2.name === 'AbortError')) ? '예상가 시간 초과' : '인터넷 연결 안 됨'; continue; }
+          estimateReason = '예상가 실패(' + (status2 || '?') + ')';
+        }
+      }
+    }
+    const reason = [searchReason, estimateReason].filter(Boolean).join(' · ') || '응답에 가격 없음';
+    return { priceJpy: null, source: '', reason: reason };
+  }
   async function analyzeProductPhoto(opts) {
     const o = opts || {};
     const imgParts = imageParts(o.dataUrls || o.images || o.dataUrl);
@@ -530,7 +645,7 @@
       '- purpose: 용도 한 줄 (예: "어깨·허리 결림 완화", "아이 간식")',
       '- recommend: 이 물건을 사는 걸 추천하는지 — "yes" | "maybe" | "no" 중 하나',
       '- recommendWhy: 추천·비추천 이유 한 줄',
-      '- priceJpy: 사진이나 알려진 정보로 본 예상 엔화 가격 (숫자만, 예: 748). 확실하지 않으면 null',
+      '- priceJpy: 가격표·가격 라벨이 사진에 보이면 거기 적힌 세금 포함 엔화 가격을 숫자만(쉼표·¥ 없이, 예: 748) 그대로 써. 가격표가 없어도 널리 알려진 대표 일본 상품이면 일반적인 일본 판매가(세금 포함 엔화 숫자)를 채워도 돼. 전혀 모르겠으면 null (그러면 따로 찾아볼게).',
       '- cat: 이 제품을 사기 좋은 판매처 하나만 — kaldi(칼디) | donki(돈키호테) | drug(드럭스토어) | seven(세븐일레븐) | lawson(로손) | famima(패밀리마트) | muji(무인양품) | daiso(다이소) | standard(스탠다드 프로덕츠) | uniqlo(유니클로) | loft(로프트) | etc(기타)',
       '- store: 이 제품을 사기 좋은 추천 구매처의 한국어 표준명 (예: 돈키호테, 세븐일레븐, 로손, 패밀리마트, 다이소, 무인양품, 포켓몬센터, 디즈니스토어, 칼디, 마츠모토키요시, 스탠다드 프로덕츠, 유니클로, 로프트). 사진에 가게 이름이 보이면 그 매장을 우선해. 지점 이름(…점)은 빼고 매장 이름만.',
       '- storeName: store 와 같은 값(추천 구매처 한국어 표준명).',
@@ -562,19 +677,27 @@
     const recRaw = String(out.recommend || '').toLowerCase().trim();
     const recommend = /(^|[^a-z])(no|not|avoid|false|0)([^a-z]|$)|비추|안 사|사지 마/.test(recRaw) ? 'no'
       : (/maybe|보통|상황|취향|depends/.test(recRaw) ? 'maybe' : 'yes');
-    let priceJpy = null;
-    if (out.priceJpy !== null && out.priceJpy !== undefined && out.priceJpy !== '') {
-      const n = Number(String(out.priceJpy).replace(/[^0-9.]/g, ''));
-      if (isFinite(n) && n > 0) priceJpy = Math.round(n);
-    }
-    /* v1.8.0-r6 — 사진에서 가격을 못 읽었으면(priceJpy null) 웹 검색으로 일본 현지 판매가를 찾아 채운다 (실패해도 인식 결과는 그대로) */
+    let priceJpy = normJpyNumber(out.priceJpy);
+    /* v1.8.0-r6 → v1.10.0-r2 — 사진에서 가격을 못 읽었으면(priceJpy null) 웹 검색 → 일반 지식 참고가 순으로 찾아 채운다 (실패해도 인식 결과는 그대로) */
     let priceSource = priceJpy != null ? 'photo' : '';
+    let priceNote = '';
     const foundStore = String(out.store || out.storeName || '').trim().slice(0, 30);
     if (priceJpy == null) {
       try {
         const found = await searchProductPriceJpy(nameJa || nameKo, nameKo || nameJa, foundStore);
-        if (found != null) { priceJpy = found; priceSource = 'search'; }
-      } catch (e) { /* 검색 실패해도 제품 인식 결과는 그대로 반환 */ }
+        if (found && typeof found === 'object') {
+          if (found.priceJpy != null) {
+            priceJpy = found.priceJpy;
+            priceSource = found.source === 'estimate' ? 'estimate' : 'search';
+          } else {
+            priceNote = String(found.reason || '').slice(0, 120);
+          }
+        } else if (found != null) {
+          /* 예전(숫자 반환) 호환 */
+          const legacy = normJpyNumber(found);
+          if (legacy != null) { priceJpy = legacy; priceSource = 'search'; }
+        }
+      } catch (e) { priceNote = '가격 찾기 오류'; }
     }
     return {
       nameKo: nameKo || nameJa, nameJa: nameJa || nameKo,
@@ -584,6 +707,7 @@
       recommendWhy: String(out.recommendWhy || '').trim().slice(0, 140),
       priceJpy: priceJpy,
       priceSource: priceSource,
+      priceNote: priceNote,
       cat: cat,
       store: foundStore,
       storeName: String(out.storeName || out.store || '').trim().slice(0, 30),
@@ -922,6 +1046,7 @@
     listModels: listModels,
     analyzeShoppingCapture: analyzeShoppingCapture,
     analyzeProductPhoto: analyzeProductPhoto,
+    priceFromAiText: priceFromAiText,
     searchProductPriceJpy: searchProductPriceJpy,
     recognizeReceipt: recognizeReceipt,
     analyzeTravelPass: analyzeTravelPass,
