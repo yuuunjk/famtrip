@@ -12,6 +12,10 @@
        · ＋ 위시리스트 하나로 등록 통일(✏️ 직접 입력하기 / 📸 사진으로 자동 인식 & 담기)
        · ＋ 위시리스트 → 사진으로 자동 인식 & 담기에서 사진 선택창을 클릭 동기 구간에 먼저 띄우고(모바일 user activation 유지),
          사진을 고르면 📸 AI 시트로 넘겨 자동 인식(runAi) · 📷 다른 사진도 고르면 바로 인식 · 담기 직후 위시리스트 즉시 갱신(FT.App.render)
+   · v1.12.0: 🔎 이름으로 찾기 — ＋ 위시리스트 시트와 AI 시트에 상품 이름 입력줄 추가(FT.AI.searchProductByName)
+       · 결과 카드(원어 제품명 · 엔화+한화 · 출처 · 구매처 · 설명)는 기존 AI 사진 인식 결과 카드 재사용 → ＋ 담기 / 💳 바로 구매 기록
+       · 공개로 바로 열리는 https 상품 사진 주소만 표시(img 오류 시 깨진 아이콘 없이 한 줄 안내) · 담을 때는 captureSrc 로 저장
+     🛍️ 쇼핑 사진 드라이브 동기화는 js/sync.js·js/photos.js 가 하고, 이 파일은 그대로 captureId/captureSrc 를 쓴다
    ============================================================ */
 (function (FT) {
   'use strict';
@@ -54,8 +58,9 @@
     return cur === 'JPY';
   }
 
-  /* ========================================================== 📸 AI 제품 인식 */
-  const ai = { photo: null, kb: 0, forApi: null, fileName: '', result: null, busy: false, err: '', addedId: null };
+  /* ========================================================== 📸 AI 제품 인식 · 🔎 이름으로 찾기 */
+  const ai = { photo: null, kb: 0, forApi: null, fileName: '', result: null, busy: false, err: '', addedId: null,
+    mode: 'photo', query: '', nameBusy: false, nameErr: '', searchSeq: 0, sheet: null };
 
   function storeLabelForCat(cat) { return AI_CAT_STORE[cat] || '기타'; }
   /* v1.7.0-r2 — AI 추천 매장(store)을 현재 매장 칩과 정규화 매칭 */
@@ -64,11 +69,35 @@
     const m = S.matchStore ? S.matchStore(t, base) : null;
     return m ? m.name : base;
   }
+  /* v1.12.0 — 외부 상품 사진 주소(https)가 실제로 열리는지 가볍게 확인 (담을 때 captureSrc 로 저장할지 정한다) */
+  function probeImageUrl(url) {
+    return new Promise((resolve) => {
+      if (typeof Image === 'undefined') { resolve(false); return; }
+      let done = false;
+      const img = new Image();
+      const timer = setTimeout(() => finish(false), 4500);
+      function finish(ok) { if (done) return; done = true; clearTimeout(timer); resolve(ok); }
+      img.onload = () => finish((img.naturalWidth || 0) > 0 && (img.naturalHeight || 0) > 0);
+      img.onerror = () => finish(false);
+      try { img.referrerPolicy = 'no-referrer'; } catch (e) { /* ignore */ }
+      img.src = url;
+    });
+  }
+  /* 결과 카드 속 상품 사진 — 공개로 바로 열리는 https 주소만. 못 열면 깨진 아이콘 없이 한 줄 안내 */
+  function airImageHTML(r) {
+    const url = String((r && r.imageUrl) || '').trim();
+    if (!/^https:\/\//i.test(url)) {
+      return '<div class="air-img-none"><span aria-hidden="true">🖼</span>사진은 찾지 못했어요 — 원하면 사진을 직접 추가해 주세요</div>';
+    }
+    return '<div class="air-img"><img data-imgerr="air" src="' + esc(url) + '" alt="' + esc(r.nameKo || r.nameJa || '상품') + ' 사진" referrerpolicy="no-referrer">' +
+      '<span class="air-img-fb">사진을 바로 불러오지 못했어요 — 원하면 사진을 직접 추가해 주세요</span></div>';
+  }
 
   function aiResultHTML(t, r) {
     const list = (t && t.shopping) || [];
     const added = list.some(function (s) { return (ai.addedId && s.id === ai.addedId) || s.nameKo === r.nameKo; });
     const aiStore = storeForAi(t, r);
+    const isName = r.resultKind === 'name';
     const rec = r.recommend === 'no' ? { cls: 'no', ico: '👎', txt: '비추천' }
       : (r.recommend === 'maybe' ? { cls: 'maybe', ico: '🤔', txt: '취향에 따라' } : { cls: 'yes', ico: '👍', txt: '추천' });
     const won = r.priceJpy != null ? wonText(r.priceJpy) : '';
@@ -79,7 +108,8 @@
       ? ('¥' + S.fmtNum(r.priceJpy) + (won ? ' <em>' + esc(won) + '</em>' : '') + priceSrc)
       : ('<span class="air-none">가격을 못 찾았어요</span>' + (r.priceNote ? ' <span class="air-note">(' + esc(r.priceNote) + ')</span>' : ''));
     return '<article class="ai-res">' +
-      '<div class="air-top"><span class="air-badge">✨ 사진 인식 결과</span><span class="air-rec ' + rec.cls + '">' + rec.ico + ' ' + rec.txt + '</span></div>' +
+      '<div class="air-top"><span class="air-badge">' + (isName ? '🔎 이름으로 찾은 결과' : '✨ 사진 인식 결과') + '</span><span class="air-rec ' + rec.cls + '">' + rec.ico + ' ' + rec.txt + '</span></div>' +
+      (isName ? airImageHTML(r) : '') +
       '<div class="cja" lang="ja">' + esc(r.nameJa || '') + '</div>' +
       '<h3 class="air-name">' + esc(r.nameKo || r.nameJa || '') + '</h3>' +
       (r.desc ? '<p class="air-desc">' + esc(r.desc) + '</p>' : '') +
@@ -99,9 +129,23 @@
       '<p class="ai-priv">AI 추정값이에요 — 가격·이름은 매장에서 한 번 더 확인해 주세요.</p>' +
     '</article>';
   }
+  function aiNameBarHTML() {
+    return '<div class="ai-namebar">' +
+      '<div class="ain-label"><span aria-hidden="true">🔎</span><b>이름으로 찾기</b></div>' +
+      '<div class="ain-row">' +
+        '<input class="input" id="shopAiNameInput" type="search" maxlength="40" autocomplete="off" enterkeyhint="search" placeholder="예: 샤론파스 · 녹차 키트캣 · 호로요이" value="' + esc(ai.query || '') + '" aria-label="찾을 상품 이름">' +
+        '<button class="btn primary ain-go' + (ai.nameBusy ? ' busy' : '') + '" type="button" data-act="shop-name-go"' + (ai.nameBusy ? ' disabled' : '') + '>' + (ai.nameBusy ? '찾는 중…' : '찾기') + '</button>' +
+      '</div>' +
+    '</div>';
+  }
   function aiInnerHTML(t) {
-    let h = '';
-    if (!ai.photo) {
+    let h = aiNameBarHTML();
+    if (ai.nameBusy) h += '<div class="ai-busy"><span class="ai-spin" aria-hidden="true"></span>Gemini가 상품 정보를 찾는 중… (잠깐만요)</div>';
+    if (ai.nameErr) h += '<div class="note-box err ai-err">' + esc(ai.nameErr) + '</div>';
+    if (ai.mode === 'name' && !ai.photo) {
+      /* 이름으로 찾는 중에는 사진 칸을 접고 작은 버튼만 둔다 */
+      h += '<button class="btn soft ai-pick ai-pick-compact" type="button" data-act="shop-ai-pick">📷 사진으로 인식하기</button>';
+    } else if (!ai.photo) {
       h += '<div class="ai-drop"><span class="ai-drop-ico" aria-hidden="true">🖼</span><b>사진을 고르면 바로 읽어요</b><span>제품 패키지 · 매장 진열대 · 가격표 · 캡처 모두 OK</span></div>' +
         '<button class="btn primary ai-pick" type="button" data-act="shop-ai-pick">📷 사진 고르기</button>';
     } else {
@@ -116,7 +160,7 @@
   function aiHTML(t, opts) {
     const key = FT.AI && FT.AI.hasKey && FT.AI.hasKey();
     const inSheet = !!(opts && opts.inSheet);
-    let h = '<section class="shop-ai' + (inSheet ? ' in-sheet' : '') + '" aria-label="AI 제품 사진 인식">';
+    let h = '<section class="shop-ai' + (inSheet ? ' in-sheet' : '') + '" aria-label="AI 제품 인식 · 이름으로 찾기">';
     if (!inSheet) {
       h += '<div class="ai-head"><span class="ai-ico" aria-hidden="true">📸</span><div><b>AI 제품 · 매대 사진 인식</b><small>진열대 · 가격표 · 제품 패키지 사진을 고르면 Gemini가 읽어요</small></div></div>';
     }
@@ -127,9 +171,18 @@
       return h + '</section>';
     }
     h += '<div id="shopAiBox">' + aiInnerHTML(t) + '</div>' +
-      '<p class="ai-priv">사진은 버튼을 누른 그 순간에만 이 기기의 키로 Gemini에 보내고, 리스트에 담으면 사진도 함께 저장돼요. 결과에서 바로 쇼핑 리스트에 담거나 구매 기록으로 이어가요.</p>' +
+      '<p class="ai-priv">사진은 버튼을 누른 그 순간에만 이 기기의 키로 Gemini에 보내고, 리스트에 담으면 사진도 함께 저장돼요. 이름으로 찾기는 입력한 상품 이름 글자만 보내요. 결과에서 바로 쇼핑 리스트에 담거나 구매 기록으로 이어가요.</p>' +
       '</section>';
     return h;
+  }
+  function updateSheetTitle() {
+    const s = ai.sheet;
+    if (!s) return;
+    try {
+      const isName = ai.mode === 'name';
+      if (s.kickerEl) s.kickerEl.textContent = isName ? '🔎 쇼핑 도구' : '📸 쇼핑 도구';
+      if (s.titleEl) s.titleEl.textContent = isName ? '이름으로 상품 찾기' : 'AI 제품 · 매대 사진 인식';
+    } catch (e) { /* ignore */ }
   }
   function paintAi() {
     const box = document.getElementById('shopAiBox');
@@ -137,6 +190,7 @@
     const t = trip();
     if (!t) return;
     box.innerHTML = aiInnerHTML(t);
+    updateSheetTitle();
   }
 
   /* v1.8.0-r6 — 사진 선택창을 클릭 핸들러의 동기 구간에서 가장 먼저 띄운다 (시트 닫기/열기로 DOM 을 바꾸기 전에 FT.UI.pickFiles 호출 → 모바일 user activation 유지)
@@ -147,11 +201,13 @@
     const hasKey = !!(FT.AI && FT.AI.hasKey && FT.AI.hasKey());
     /* Gemini API 키가 없으면 파일 선택창 대신 📸 AI 시트(⚙️ 설정 열기 안내)를 바로 연다 */
     if (!hasKey) {
+      ai.mode = 'photo';
       if (opts.openSheetOnPick) { FT.UI.closeAllSheets(); openToolSheet('ai'); }
       return;
     }
     const files = await FT.UI.pickFiles({ accept: 'image/*', multiple: false });
     if (!files.length) return;
+    ai.mode = 'photo'; ai.searchSeq++; ai.nameBusy = false; ai.nameErr = '';
     let readFailed = false;
     try {
       const stored = await FT.Photos.makeThumb(files[0], 800, 0.72);
@@ -176,6 +232,7 @@
     const t = trip();
     if (!t || !ai.photo || ai.busy) return;
     if (!FT.AI.hasKey()) { paintAi(); return; }
+    ai.mode = 'photo'; ai.searchSeq++;
     ai.busy = true; ai.err = ''; ai.result = null; ai.addedId = null; paintAi();
     try {
       const r = await FT.AI.analyzeProductPhoto({ dataUrls: (ai.forApi && ai.forApi.dataUrls) || [ai.photo] });
@@ -189,10 +246,43 @@
     }
   }
 
+  /* v1.12.0 — 🔎 이름으로 찾기: 상품 이름 글자만 Gemini에 보내 결과 카드까지
+     opts.keepSheet: AI 시트 안에서 다시 검색할 때 (시트를 닫았다 열지 않고 그 자리에서 갱신) */
+  function searchByName(query, opts) {
+    opts = opts || {};
+    const t = trip();
+    if (!t) return;
+    const q = String(query || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!q) { FT.UI.toast('찾을 상품 이름을 넣어 주세요'); return; }
+    const hasKey = !!(FT.AI && FT.AI.hasKey && FT.AI.hasKey());
+    ai.mode = 'name'; ai.query = q; ai.nameBusy = hasKey; ai.nameErr = ''; ai.result = null; ai.addedId = null;
+    ai.photo = null; ai.forApi = null; ai.fileName = ''; ai.err = ''; ai.kb = 0; ai.busy = false;
+    const seq = ++ai.searchSeq;
+    if (!opts.keepSheet) { FT.UI.closeAllSheets(); openToolSheet('ai'); }
+    else { paintAi(); updateSheetTitle(); }
+    if (!hasKey) return;
+    (async () => {
+      try {
+        const r = await FT.AI.searchProductByName(q);
+        if (seq !== ai.searchSeq) return;
+        r.resultKind = 'name';
+        ai.nameBusy = false; ai.result = r; ai.nameErr = '';
+        paintAi();
+        FT.UI.toast('「' + (r.nameKo || r.nameJa || q) + '」 정보를 찾았어요');
+      } catch (e) {
+        if (seq !== ai.searchSeq) return;
+        ai.nameBusy = false;
+        ai.nameErr = (e && e.message) || '상품 정보를 찾지 못했어요. 잠시 뒤 다시 해 보세요.';
+        paintAi();
+      }
+    })();
+  }
+
   async function addAiItem(thenBuy) {
     const t = trip();
     const r = ai.result;
     if (!t || !r) return;
+    const isName = r.resultKind === 'name';
     let item = null;
     let chipAdded = '';
     let photoSaved = false;
@@ -212,18 +302,40 @@
         return capId;
       } catch (e) { return null; }
     }
+    /* v1.12.0 — 이름으로 찾은 결과의 상품 사진 주소는 실제로 열릴 때만 captureSrc 로 저장 */
+    async function nameImageUrl() {
+      if (!isName) return '';
+      const url = String(r.imageUrl || '').trim();
+      if (!/^https:\/\//i.test(url)) return '';
+      if (r._imgOk === true) return url;
+      if (r._imgOk === false) return '';
+      const ok = await probeImageUrl(url);
+      r._imgOk = ok;
+      return ok ? url : '';
+    }
     if (!item) {
       const store = storeForAi(t, r);
       if (!t.stores.includes(store)) { S.addCategory(t, 'store', store); chipAdded = store; }
-      const capId = await saveAiPhoto(null);
-      photoSaved = !!capId;
+      let capId = null;
+      let imgSrc = null;
+      if (isName) {
+        imgSrc = (await nameImageUrl()) || null;
+      } else {
+        capId = await saveAiPhoto(null);
+        photoSaved = !!capId;
+      }
       const u = ui();
       u.shopAll = true; u.shopView = 'wish'; u.shopSub = 'list';
       item = S.addShopping(t, {
         store: store, nameOrig: r.nameJa || '', nameKo: r.nameKo || r.nameJa || '',
-        price: r.priceJpy, cur: 'JPY', memo: String(r.purpose || '').slice(0, 40), captureId: capId
+        price: r.priceJpy, cur: 'JPY', memo: String(r.purpose || '').slice(0, 40),
+        captureId: capId, captureSrc: imgSrc
       });
       if (item) S.updateShopping(t, item.id, { aiCat: r.cat || '' });
+    } else if (isName) {
+      const imgSrc = await nameImageUrl();
+      const had = !!(item.captureId || item.captureSrc);
+      if (!had && imgSrc) S.updateShopping(t, item.id, { captureSrc: imgSrc });
     } else {
       const had = !!(item.captureId || item.captureSrc);
       const capId = await saveAiPhoto(item);
@@ -234,7 +346,8 @@
     /* v1.8.0-r6 — 담기 · 사진 갱신 직후 뒤쪽 위시리스트(개수 · 새 카드 · 사진 썸네일)를 바로 다시 그린다 (시트를 닫지 않아도 반영) */
     if (FT.App && FT.App.render) FT.App.render();
     paintAi();
-    const photoNote = photoSaved ? ' · 사진도 함께 저장했어요' : '';
+    let photoNote = photoSaved ? ' · 사진도 함께 저장했어요' : '';
+    if (isName && item && item.captureSrc) photoNote = ' · 상품 사진도 함께 담았어요';
     if (thenBuy) {
       const u = ui();
       u.shopAll = true; u.shopView = 'wish'; u.shopSub = 'list';
@@ -330,12 +443,28 @@
     const t = trip();
     if (!t) return null;
     const isAi = tool === 'ai';
+    const nameMode = isAi && ai.mode === 'name';
     const sh = FT.UI.openSheet({
-      kicker: isAi ? '📸 쇼핑 도구' : '📍 쇼핑 도구',
-      title: isAi ? 'AI 제품 · 매대 사진 인식' : '숙소 근처 매장',
+      kicker: isAi ? (nameMode ? '🔎 쇼핑 도구' : '📸 쇼핑 도구') : '📍 쇼핑 도구',
+      title: isAi ? (nameMode ? '이름으로 상품 찾기' : 'AI 제품 · 매대 사진 인식') : '숙소 근처 매장',
       wide: !isAi,
-      body: '<div class="v18-tool-sheet">' + (isAi ? aiHTML(t, { inSheet: true }) : nearHTML(t)) + '</div>'
+      body: '<div class="v18-tool-sheet">' + (isAi ? aiHTML(t, { inSheet: true }) : nearHTML(t)) + '</div>',
+      onClose: isAi ? () => { if (ai.sheet && ai.sheet.handle === sh) ai.sheet = null; } : null
     });
+    if (isAi) {
+      ai.sheet = { handle: sh, titleEl: sh.sheet.querySelector('.sheet-head h2'), kickerEl: sh.sheet.querySelector('.sheet-kicker') };
+      sh.body.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target && e.target.id === 'shopAiNameInput') {
+          e.preventDefault();
+          const q = String(e.target.value || '').trim();
+          if (q) searchByName(q, { keepSheet: true });
+          else FT.UI.toast('찾을 상품 이름을 넣어 주세요');
+        }
+      });
+      sh.body.addEventListener('input', (e) => {
+        if (e.target && e.target.id === 'shopAiNameInput') ai.query = String(e.target.value || '');
+      });
+    }
     bindSheetActions(sh);
     return sh;
   }
@@ -358,7 +487,14 @@
     'shop-ai-pick': function () { pickAiPhoto({ autoRun: true }); },
     'shop-ai-run': function () { runAi(); },
     'shop-ai-add': function () { addAiItem(false); },
-    'shop-ai-buy': function () { addAiItem(true); }
+    'shop-ai-buy': function () { addAiItem(true); },
+    /* v1.12.0 — 🔎 이름으로 찾기 (AI 시트 안의 찾기 버튼) */
+    'shop-name-go': function () {
+      const inp = document.getElementById('shopAiNameInput');
+      const q = inp ? String(inp.value || '').trim() : String(ai.query || '').trim();
+      if (!q) { if (inp) inp.focus(); FT.UI.toast('찾을 상품 이름을 넣어 주세요'); return; }
+      searchByName(q, { keepSheet: true });
+    }
   });
 
   function afterRender() {
@@ -379,6 +515,7 @@
     nearHTML: nearHTML,
     openToolSheet: openToolSheet,
     pickAiPhoto: pickAiPhoto,
+    searchByName: searchByName,
     afterRender: afterRender,
     wonOf: wonOf,
     krwOf: krwOf,

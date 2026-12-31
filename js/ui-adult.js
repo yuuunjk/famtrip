@@ -625,7 +625,7 @@
       }
     }
     const photoBtn = src
-      ? '<button class="v18-scard-ph" type="button" data-act="view-capture" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 캡처 크게 보기"><img src="' + esc(src) + '" alt="' + esc(s.nameKo) + ' 사진"></button>'
+      ? '<button class="v18-scard-ph" type="button" data-act="view-capture" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 캡처 크게 보기"><img src="' + esc(src) + '" alt="' + esc(s.nameKo) + ' 사진" referrerpolicy="no-referrer" data-imgerr="card"></button>'
       : '';
     const right = isDone
       ? '<button class="v18-undo" type="button" data-act="toggle-bought" data-id="' + s.id + '" aria-label="' + esc(s.nameKo) + ' 위시리스트로 되돌리기"><span aria-hidden="true">↩️</span><span>되돌리기</span></button>'
@@ -717,10 +717,30 @@
             '<span class="wish-go" aria-hidden="true">›</span>' +
           '</button>' +
         '</div>' +
+        /* v1.12.0 — 🔎 이름으로 찾기: 상품 이름만 적으면 Gemini가 원어 제품명·가격·구매처·사진(가능할 때)을 찾아 채운다 */
+        '<div class="wish-namebox">' +
+          '<div class="wish-namehead"><span class="wish-ic small" aria-hidden="true">🔎</span><span class="wish-tx"><b>이름으로 찾기</b><small>상품 이름만 적으면 Gemini가 원어 제품명 · 가격 · 구매처 · 사진을 찾아요</small></span></div>' +
+          '<div class="wish-namerow">' +
+            '<input class="input" id="wishNameInput" type="search" maxlength="40" autocomplete="off" enterkeyhint="search" placeholder="예: 샤론파스 · 녹차 키트캣 · 호로요이" aria-label="찾을 상품 이름">' +
+            '<button class="btn primary wish-namebtn" type="button" id="wishNameGo">찾기</button>' +
+          '</div>' +
+        '</div>' +
         '<div class="sheet-foot"><button class="btn ghost" type="button" id="wishCancel">닫기</button></div>'
     });
     sh.body.querySelector('#wishCancel').addEventListener('click', () => sh.close());
     sh.body.querySelector('#wishDirect').addEventListener('click', () => { sh.close(); openShopForm(null); });
+    /* v1.12.0 — 🔎 이름으로 찾기 → AI 시트(이름으로 상품 찾기)로 넘겨 결과 카드까지 */
+    const nameInput = sh.body.querySelector('#wishNameInput');
+    const nameGo = sh.body.querySelector('#wishNameGo');
+    function goNameSearch() {
+      const q = String(nameInput.value || '').trim();
+      if (!q) { FT.UI.toast('찾을 상품 이름을 넣어 주세요'); nameInput.focus(); return; }
+      sh.close();
+      if (FT.Shop && FT.Shop.searchByName) FT.Shop.searchByName(q);
+      else shoppingCaptureFallback();
+    }
+    nameGo.addEventListener('click', goNameSearch);
+    nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); goNameSearch(); } });
     /* v1.8.0-r5 — 사진 올리기 → 📸 AI 시트로 일원화 (사진 선택 → 고정확 AI 인식 → 사진 포함 리스트 담기)
        v1.8.0-r6 — ＋ 위시리스트 하나로 모든 등록을 일원화(직접 입력 / 사진으로 자동 인식 & 담기) · 📸 AI 도구 칩 제거
        · 시트를 닫기 전에 클릭 핸들러의 동기 구간에서 사진 선택창(pickFiles)을 가장 먼저 띄운다 (모바일 user activation 유지 · 선택창이 씹히지 않음)
@@ -1473,7 +1493,7 @@
       FT.UI.openSheet({
         kicker: '📷 보관한 캡쳐',
         title: s.nameKo,
-        body: '<div class="m-photo" style="height:auto;max-height:58vh;background:#F4F8F3"><img src="' + esc(src) + '" alt="보관한 캡쳐" style="object-fit:contain;max-height:58vh"></div>' +
+        body: '<div class="m-photo" style="height:auto;max-height:58vh;background:#F4F8F3"><img src="' + esc(src) + '" alt="보관한 캡쳐" style="object-fit:contain;max-height:58vh" referrerpolicy="no-referrer" data-imgerr="hide"></div>' +
           '<p class="m-foot">앱 안에 보관된 캡쳐 이미지예요 · 사진첩에서 지워도 여기 남아 있어요</p>' +
           '<div class="sheet-foot"><button class="btn soft" type="button" id="capEdit">상품 정보 고치기</button></div>',
         onClose: () => {}

@@ -6,6 +6,9 @@
    · '원본 보기' 는 그때그때 드라이브에서 받아 메모리(ObjectURL)로만 보여 주고,
      사진 창을 닫을 때 URL.revokeObjectURL() 로 바로 비운다 (폰에 남는 원본 0MB)
    · 이 파일은 사진을 외부로 보내는 어떤 다른 연결도 갖지 않는다
+   · v1.12.0: 🛍️ 쇼핑 사진(capture)도 드라이브로 함께 옮긴다 — 올리기 전에 최대 640px JPEG(0.72)로
+     가볍게 줄이는 shrinkDataUrl · 드라이브에 올라간 표시(driveAt)를 IndexedDB 레코드에 남긴다
+     (sync.js 가 읽고 씀 · 기존처럼 사진이 없어도 앱은 그대로 동작)
    ============================================================ */
 (function (FT) {
   'use strict';
@@ -129,6 +132,46 @@
   function kbOfDataUrl(dataUrl) {
     const i = dataUrl.indexOf(',');
     return Math.max(1, Math.round((dataUrl.length - i - 1) * 3 / 4 / 1024));
+  }
+
+  /** v1.12.0 — IndexedDB 에 저장된 캡처 dataUrl → 드라이브 동기화용 가벼운 JPEG (최대 640px · 0.72 → 보통 30~60KB)
+     원본이 이미 그보다 작은 JPEG 이면 더 작은 쪽을 그대로 쓴다 */
+  const CAP_MAX_DIM = 640;
+  const CAP_QUALITY = 0.72;
+  function shrinkDataUrl(dataUrl, maxDim, quality) {
+    return new Promise((resolve, reject) => {
+      if (!dataUrl || typeof dataUrl !== 'string') { reject(new Error('사진이 없어요')); return; }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w0 = img.naturalWidth || img.width || 0;
+          const h0 = img.naturalHeight || img.height || 0;
+          if (!w0 || !h0) { reject(new Error('사진을 읽지 못했어요')); return; }
+          const md = maxDim || CAP_MAX_DIM;
+          const scale = Math.min(1, md / Math.max(w0, h0));
+          const w = Math.max(1, Math.round(w0 * scale));
+          const h = Math.max(1, Math.round(h0 * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFDFB';
+          ctx.fillRect(0, 0, w, h);
+          ctx.imageSmoothingEnabled = true;
+          try { ctx.imageSmoothingQuality = 'high'; } catch (e) { /* ignore */ }
+          ctx.drawImage(img, 0, 0, w, h);
+          const out = canvas.toDataURL('image/jpeg', quality || CAP_QUALITY);
+          const origKb = kbOfDataUrl(dataUrl);
+          const newKb = kbOfDataUrl(out);
+          if (scale === 1 && /^data:image\/jpe?g/i.test(dataUrl) && origKb <= newKb) {
+            resolve({ dataUrl: dataUrl, mime: 'image/jpeg', base64: dataUrl.slice(dataUrl.indexOf(',') + 1), w: w0, h: h0, kb: origKb, shrunk: false });
+            return;
+          }
+          resolve({ dataUrl: out, mime: 'image/jpeg', base64: out.slice(out.indexOf(',') + 1), w: w, h: h, kb: newKb, shrunk: true });
+        } catch (e) { reject(e); }
+      };
+      img.onerror = () => reject(new Error('사진을 읽지 못했어요'));
+      img.src = dataUrl;
+    });
   }
 
   /** 사진 파일 → 가벼운 썸네일(기본 480px, JPEG 0.72 → 보통 10~25KB) */
@@ -283,9 +326,10 @@
     if (rec && rec.dataUrl) { thumbCache.set(id, rec.dataUrl); return rec.dataUrl; }
     return null;
   }
-  async function putCapture(id, dataUrl, tripId) {
+  async function putCapture(id, dataUrl, tripId, extra) {
     captureCache.set(id, dataUrl);
-    await idbPut('captures', { id: id, dataUrl: dataUrl, tripId: tripId || '', at: Date.now() });
+    const rec = Object.assign({ id: id, dataUrl: dataUrl, tripId: tripId || '', at: Date.now() }, extra || {});
+    await idbPut('captures', rec);
   }
   async function getCapture(id) {
     if (captureCache.has(id)) return captureCache.get(id);
@@ -293,9 +337,30 @@
     if (rec && rec.dataUrl) { captureCache.set(id, rec.dataUrl); return rec.dataUrl; }
     return null;
   }
+  /* v1.12.0 — 캡처 레코드 전체(드라이브 동기화 표시 driveAt·driveKb 포함) 읽기/표시 남기기 */
+  async function getCaptureRecord(id) {
+    if (!id) return null;
+    const rec = await idbGet('captures', id);
+    if (rec && rec.dataUrl && !captureCache.has(id)) captureCache.set(id, rec.dataUrl);
+    return rec || null;
+  }
+  async function patchCapture(id, patch) {
+    const rec = await idbGet('captures', id);
+    if (!rec) return null;
+    const next = Object.assign({}, rec, patch || {});
+    if (next.dataUrl) captureCache.set(id, next.dataUrl);
+    await idbPut('captures', next);
+    return next;
+  }
+  async function listCaptureRecords() { return await idbAll('captures'); }
   async function deleteCapture(id) {
+    const rec = await idbGet('captures', id);
     captureCache.delete(id);
     await idbDel('captures', id);
+    /* v1.12.0 — 드라이브에 올라간 쇼핑 사진이면 드라이브에서도 정리 요청 (sync.js 가 대기열에 넣고 처리) */
+    if (rec && rec.driveAt && FT.Sync && FT.Sync.queueCaptureDeletes) {
+      try { FT.Sync.queueCaptureDeletes([id]); } catch (e) { /* 정리는 다음 기회에 */ }
+    }
   }
   async function preload(trip) {
     if (!trip) return;
@@ -307,6 +372,10 @@
     for (let i = 0; i < ids.length; i++) await getThumb(ids[i]);
     const caps = (trip.shopping || []).map((s) => s.captureId).filter(Boolean);
     for (let i = 0; i < caps.length; i++) await getCapture(caps[i]);
+    /* v1.12.0 — 다른 기기에서 올린 쇼핑 사진이 이 기기에 없으면 드라이브에서 자동으로 내려받는다 */
+    if (FT.Sync && FT.Sync.ensureCapturesForTrip) {
+      try { await FT.Sync.ensureCapturesForTrip(trip); } catch (e) { /* 사진이 없어도 앱은 그대로 */ }
+    }
   }
   /** 이 여행에 남아 있는 사진·캡쳐(IndexedDB) 전부 지우기 (여행 삭제용) */
   async function purgeTrip(trip) {
@@ -319,7 +388,16 @@
     for (const id of ids) { thumbCache.delete(id); await idbDel('thumbs', id); }
     const allCaps = await idbAll('captures');
     allCaps.forEach((r) => { if (r.tripId === trip.id || caps.has(r.id)) caps.add(r.id); });
-    for (const id of caps) { captureCache.delete(id); await idbDel('captures', id); }
+    const remoteDel = [];
+    for (const id of caps) {
+      const rec = await idbGet('captures', id);
+      if (rec && rec.driveAt) remoteDel.push(id);
+      captureCache.delete(id); await idbDel('captures', id);
+    }
+    /* v1.12.0 — 이 여행에서 지운 쇼핑 사진도 드라이브에서 정리 요청 */
+    if (remoteDel.length && FT.Sync && FT.Sync.queueCaptureDeletes) {
+      try { FT.Sync.queueCaptureDeletes(remoteDel); } catch (e) { /* 정리는 다음 기회에 */ }
+    }
   }
 
   /* ------------------------------------------------ Drive original (사용자 본인 드라이브만) */
@@ -453,8 +531,10 @@
 
   FT.Photos = {
     makeThumb: makeThumb, fileToDataUrl: fileToDataUrl, fileToAiParts: fileToAiParts, kbOfDataUrl: kbOfDataUrl,
+    shrinkDataUrl: shrinkDataUrl,
     peekThumb: peekThumb, peekCapture: peekCapture,
     putThumb: putThumb, getThumb: getThumb, putCapture: putCapture, getCapture: getCapture,
+    getCaptureRecord: getCaptureRecord, patchCapture: patchCapture, listCaptureRecords: listCaptureRecords,
     deleteCapture: deleteCapture, preload: preload, purgeTrip: purgeTrip,
     addPhotosToItem: addPhotosToItem, uploadOriginal: uploadOriginal, getOriginalUrl: getOriginalUrl,
     deletePhoto: deletePhoto, addDiaryPhotos: addDiaryPhotos, deleteDiaryPhoto: deleteDiaryPhoto,

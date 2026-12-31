@@ -1,9 +1,14 @@
 /**
- * 🌿 famtrip Apps Script — v1.2.0
- *   ① 가족 공유 백업: 내 구글 드라이브 「가족여행_백업」 폴더 (기록·사진 원본)
+ * 🌿 famtrip Apps Script — v1.12.0
+ *   ① 가족 공유 백업: 내 구글 드라이브 「가족여행_백업」 폴더 (기록·사진 원본·쇼핑 사진)
  *   ② 부부 가계부 시트 양방향: 지정 탭(기본 '후쿠오카') 7열 + 드롭다운 + 자동 합계 요약
  *   · v1.4.0-r2: 백업 폴더 이름을 「가족여행_백업」으로 변경 — 예전 「피클_가족여행_백업」 폴더가 이미 있으면
  *     그 폴더를 그대로 이어 쓰고 이름만 「가족여행_백업」으로 바꿉니다 (기존 백업 기록 유지).
+ *   · v1.12.0: 🛍️ 쇼핑 사진 드라이브 동기화 — 「가족여행_백업」/사진/캡처 폴더에 가벼운 쇼핑 사진(최대 640px JPEG · 보통 30~60KB)을 보관
+ *     · GET  getCapture(captureId) · listCaptures  /  POST uploadCapture · deleteCapture
+ *     · 이전 버전(v1.2.0 등)을 이미 배포했다면, 쇼핑 사진 동기화를 쓰려면 이 파일 전체를 다시 붙여넣고
+ *       [배포] → [배포 관리] → ✏️ 수정 → 버전: 새 버전 → 배포 (웹 앱 주소 .../exec 는 그대로)
+ *     · 새로 배포하지 않아도 famtrip 의 텍스트 동기화·가계부 시트는 그대로 동작하고, 쇼핑 사진만 조용히 쉰다(unknown_action 폴백)
  *
  * ── 설치 순서 ──────────────────────────────────────────────
  * 1. 부부 가계부로 쓰는 구글 시트를 엽니다.
@@ -30,6 +35,7 @@ const FOLDER_NAME = '가족여행_백업';
 const LEGACY_FOLDER_NAMES = ['피클_가족여행_백업'];
 const STATE_FILE = 'famtrip_state.json';
 const PHOTO_DIR = '사진';
+const CAPTURE_DIR = '캡처';     // v1.12.0 — 쇼핑 사진: 가족여행_백업/사진/캡처
 
 const SHEET_HEADERS = ['날짜(mmdd)', '내용', '금액', '통화', '구분', '메모', 'ID'];
 const CURRENCY_LIST = ['JPY', 'KRW'];
@@ -73,6 +79,8 @@ function handleGet(p) {
   if (action === 'family_meta') return apiFamilyMeta();
   if (action === 'photo_get') return apiPhotoGet(p.fileId);
   if (action === 'photo_list') return apiPhotoList();
+  if (action === 'getCapture') return apiCaptureGet(p.captureId);
+  if (action === 'listCaptures') return apiCaptureList();
   if (action === 'sheet_pull') return apiSheetPull(p);
   return { ok: false, error: 'unknown_action' };
 }
@@ -82,6 +90,8 @@ function handlePost(body) {
   if (action === 'family_save') return apiFamilySave(body);
   if (action === 'photo_upload') return apiPhotoUpload(body);
   if (action === 'photo_delete') return apiPhotoDelete(body.fileId);
+  if (action === 'uploadCapture') return apiCaptureUpload(body);
+  if (action === 'deleteCapture') return apiCaptureDelete(body);
   if (action === 'sheet_push') return apiSheetPush(body);
   if (action === 'sheet_delete') return apiSheetPush({ tab: body.tab, sheetId: body.sheetId, deletes: [body.id] });
   return { ok: false, error: 'unknown_action' };
@@ -135,7 +145,7 @@ function writeStateFile(rec) {
 function apiHealth() {
   var folder = getBackupFolder();
   var ss = resolveSpreadsheet('');
-  return { ok: true, folder: folder.getName(), sheet: ss ? ss.getName() : '', version: '1.2.0' };
+  return { ok: true, folder: folder.getName(), sheet: ss ? ss.getName() : '', version: '1.12.0', captures: true };
 }
 function apiFamilyMeta() {
   var rec = readStateRecord();
@@ -217,6 +227,91 @@ function apiPhotoList() {
     var meta = {};
     try { meta = JSON.parse(f.getDescription() || '{}') || {}; } catch (ignore) {}
     files.push({ fileId: f.getId(), name: f.getName(), size: f.getSize(), tripId: meta.tripId || '', date: meta.date || '', photoId: meta.photoId || '' });
+  }
+  return { ok: true, files: files };
+}
+
+/* ------------------------------------------------ v1.12.0 🛍️ 쇼핑 사진 (내 드라이브 · 보통 30~60KB/장) */
+function getCaptureFolder() {
+  var photo = getPhotoFolder();
+  var it = photo.getFoldersByName(CAPTURE_DIR);
+  if (it.hasNext()) return it.next();
+  return photo.createFolder(CAPTURE_DIR);
+}
+function validCaptureId(id) {
+  return /^[A-Za-z0-9_-]{1,80}$/.test(String(id || ''));
+}
+function captureFileName(captureId) {
+  return 'cap_' + String(captureId || '').replace(/[^A-Za-z0-9_-]/g, '_') + '.jpg';
+}
+function findCaptureFile(captureId) {
+  var folder = getCaptureFolder();
+  var it = folder.getFilesByName(captureFileName(captureId));
+  return it.hasNext() ? it.next() : null;
+}
+function apiCaptureUpload(body) {
+  var captureId = String(body.captureId || '').trim();
+  if (!validCaptureId(captureId)) return { ok: false, error: 'bad_capture_id' };
+  if (!body.dataBase64) return { ok: false, error: 'no_data' };
+  var mime = String(body.mime || 'image/jpeg');
+  var bytes = Utilities.base64Decode(body.dataBase64);
+  var name = captureFileName(captureId);
+  var desc = JSON.stringify({
+    captureId: captureId, tripId: String(body.tripId || ''), kind: 'shop-capture', mime: mime,
+    w: Number(body.w) || 0, h: Number(body.h) || 0, kb: Number(body.kb) || 0, at: Date.now()
+  });
+  /* captureId 는 항목마다 새로 생기므로 보통 없음 — 혹시 남아 있던 같은 번호 파일은 휴지통으로 치우고 새로 만든다 */
+  var old = null;
+  try { old = findCaptureFile(captureId); } catch (ignore) { old = null; }
+  if (old) { try { old.setTrashed(true); } catch (ignore) {} }
+  var blob = Utilities.newBlob(bytes, mime, name);
+  var file = getCaptureFolder().createFile(blob);
+  try { file.setDescription(desc); } catch (ignore) {}
+  return { ok: true, fileId: file.getId(), name: file.getName(), size: file.getSize(), existed: !!old };
+}
+function apiCaptureGet(captureId) {
+  var id = String(captureId || '').trim();
+  if (!validCaptureId(id)) return { ok: true, exists: false };
+  var f = null;
+  try { f = findCaptureFile(id); } catch (ignore) { f = null; }
+  if (!f) return { ok: true, exists: false };
+  try {
+    var blob = f.getBlob();
+    var upd = 0;
+    try { upd = f.getLastUpdated().getTime(); } catch (ignore) {}
+    return {
+      ok: true, exists: true, fileId: f.getId(), name: f.getName(), mime: blob.getContentType(),
+      size: f.getSize(), dataBase64: Utilities.base64Encode(blob.getBytes()), updatedAt: upd
+    };
+  } catch (e) {
+    return { ok: true, exists: false };
+  }
+}
+function apiCaptureDelete(body) {
+  var captureId = String(body.captureId || '').trim();
+  var fileId = String(body.fileId || '').trim();
+  var f = null;
+  try {
+    if (fileId) f = DriveApp.getFileById(fileId);
+    else if (validCaptureId(captureId)) f = findCaptureFile(captureId);
+    if (f && isInsideBackup(f)) { f.setTrashed(true); return { ok: true, deleted: true }; }
+  } catch (ignore) {}
+  return { ok: true, deleted: false };
+}
+function apiCaptureList() {
+  var folder = getCaptureFolder();
+  var it = folder.getFiles();
+  var files = [];
+  while (it.hasNext()) {
+    var f = it.next();
+    var meta = {};
+    try { meta = JSON.parse(f.getDescription() || '{}') || {}; } catch (ignore) {}
+    var name = f.getName();
+    var m = /^cap_(.+)\.[a-z0-9]+$/i.exec(name);
+    var cid = String(meta.captureId || (m ? m[1] : '')).trim();
+    var upd = 0;
+    try { upd = f.getLastUpdated().getTime(); } catch (ignore) {}
+    files.push({ fileId: f.getId(), captureId: cid, name: name, size: f.getSize(), updatedAt: upd });
   }
   return { ok: true, files: files };
 }

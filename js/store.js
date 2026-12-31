@@ -253,7 +253,12 @@
         deviceId: String(o.deviceId || uid('dev')),
         lastSyncAt: Number(o.lastSyncAt || 0),
         lastRev: Number(o.lastRev || 0),
-        syncState: String(o.syncState || '')
+        syncState: String(o.syncState || ''),
+        /* v1.12.0 — 쇼핑 사진(캡처) 드라이브 동기화 상태 · 삭제 대기열 · 고아 정리 시각 · 재확인 시각 */
+        capSync: String(o.capSync || ''),
+        capDelQueue: Array.isArray(o.capDelQueue) ? o.capDelQueue.filter((x) => typeof x === 'string' && x) : [],
+        capGcAt: Number(o.capGcAt || 0),
+        capProbeAt: Number(o.capProbeAt || 0)
       };
     }
     if (!o.deviceId) saveSettings();

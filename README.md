@@ -1,4 +1,4 @@
-# 💌 famtrip — 우리 가족 여행 기록 v1.11.0
+# 💌 famtrip — 우리 가족 여행 기록 v1.12.0
 
 우리 가족의 여행을 차곡차곡 쌓는 여행 노트 웹앱입니다.
 어른은 폰에서, 아이는 패드(아이 모드)에서 열어요.
@@ -11,6 +11,10 @@
   - **🗺️ 일정 사이 이동 · 길찾기**: 경로 탭 일정 카드 아래에 `↓ 이전 일정 → 이동 메모 · 예상 N분` 줄과 `🧭 길찾기` 버튼(Google 지도 경로 URL `maps/dir/?api=1&origin=…&destination=…&travelmode=transit`, 좌표가 있으면 좌표로). 줄을 누르면 이동 메모·예상 시간을 고치는 모달, 일정 상세(고치기)에도 같은 두 칸이 있어요.
   - **🛍️ 쇼핑 구매 확정 · 일본 쇼핑리스트 가져오기**: 쇼핑 탭 `샀어요`를 누르면 바로 체크하지 않고 **단가(적어 둔 예상 가격으로 초기 채움) · 개수(−/＋ 스테퍼, 기본 1개, 최소 1) · 총 금액(단가 × 개수 자동 계산 · 직접 수정 가능) · 통화 · 결제 수단(현금/엄마 카드/아빠 카드/루카 용돈) · 지출 구분 · 산 날 · 메모**를 고쳐 `✓ 구매 확정 · 경비에 넣기` → `쇼핑` 경비로 자동 추가되고 카드에 `✓ 실제 ¥2,094 (3개) · 엄마 카드`처럼 표시(1개면 수량 생략). 개수가 2개 이상이면 경비 이름에 `× 3개`, 단가·개수도 함께 남아 경비 내역에 `단가 ¥698 × 3개`로 보여요. 샀어요를 다시 누르면 확인 후 표시와 연결 경비를 함께 풀어요. 쇼핑 탭 `🛒 쇼핑 가져오기`는 같은 주소의 `japan-shopping`(`jp_shop_user_items_v1`·`jp_shop_checked_v1`·`jp_shop_memo_v1`·공식 목록)에서 물건을 읽어 구매처를 매핑해 담아요(이미 있으면 건너뜀 · 샀어요 표시는 구매 확정에서 경비로).
   - **💳 결제 수단 구분 · 💴 환전 현금 지갑**: 지출 입력의 결제 수단을 `현금 · 엄마 카드 · 아빠 카드 · 루카 용돈` 4가지로(예전 `card` 는 엄마 카드로 호환 · 루카 용돈을 고르면 지출 구분도 아이 용돈). 경비 탭과 `🧾 정산 요약`에 결제 수단별 합계 타일/행을 따로 집계. 여행마다 `wallet`(환전 · 인출(수입))을 기록하면 `환전 + 인출(수입) − 가족 경비 현금 지출 = 남은 현금`을 통화별로 보여 줘요(`💴 환전 현금 지갑` → `＋ 환전 · 인출` 모달). 정산 요약 인쇄는 결제 수단별·현금 지갑이 더해져도 A4 한 장에 맞게 압축했어요.
+- **v1.12.0** (`sw.js` 캐시 `famtrip-v1.12.0` · 화면 버전 `v1.12.0` · 🛍️ 쇼핑 사진 드라이브 동기화 + 🔎 이름으로 찾기):
+  - **🛍️ 쇼핑 사진 구글 드라이브 동기화 (다른 기기 S10+·S9 에서도 뜨게)** — `IndexedDB`(`captures` 스토어)에 있던 쇼핑 사진(`item.captureId`)을 **최대 640px JPEG 품질 0.72로 가볍게 압축**(보통 30~60KB/장)해, 구글 드라이브 「가족여행_백업」/`사진`/`캡처` 폴더에 함께 보관해요. ① **기존 사진 자동 마이그레이션** — 예전에 담아 둔 IndexedDB 캡처에 드라이브 표시(`driveAt`)가 없으면, 사진이 있는 폰에서 앱을 열어 동기화할 때 빠짐없이 압축 업로드(`uploadCapture`). ② **다른 기기 자동 표시** — S10+·S9 가 기록을 받을 때 `captureId` 사진이 이 기기에 없으면 드라이브에서 자동으로 내려받아(`getCapture`) IndexedDB 에 캐시하고 카드에 바로 보여 줘요. ③ **삭제 시 정리** — 쇼핑 항목을 지우거나 여행을 지우면 `capDelQueue` 에 넣어 드라이브에서도 `deleteCapture` 로 정리하고, 하루 넘게 안 쓰는 고아 파일은 6시간에 한 번 가끔 정리(`listCaptures`). ④ **구형 Apps Script 우아한 폴백** — 예전 Apps Script 가 `unknown_action` 을 돌려주면 사진 동기화만 조용히 쉬고(`capSync:'unsupported'`, 10분에 한 번 재확인) 텍스트 동기화·가계부 시트는 그대로 동작. 설정의 `연결 확인`이 새 배포(`captures:true`)를 자동으로 알아채요.
+  - **🔎 ＋ 위시리스트 → 이름으로 찾기** — `＋ 위시리스트` 시트에 `🔎 이름으로 찾기` 입력줄 + `찾기` 버튼을 추가(예: `샤론파스` · `녹차 키트캣` · `동전파스` · `호로요이`). `FT.AI.searchProductByName(query)` 가 기존 r2 의 **google_search 그라운딩 → 일반 지식 폴백**과 `priceFromAiText` 파서를 그대로 재사용해 **한국어명 · 일본어 원어 제품명 · 예상 엔화 가격(+`priceSource`: 웹 검색 참고가 / AI 참고 예상가 / 실패 시 원인) · 구매처 · 설명 · 용도 · 추천 · 팁 · 공개 상품 사진 주소(https 일 때만)**를 채워요. 결과 카드는 기존 AI 사진 인식 카드를 그대로 써서 `＋ 쇼핑 리스트에 담기` / `💳 바로 구매 기록` 이 동작하고, 실시간 한화(`약 N,NNN원`)도 함께 보여요. 상품 사진은 `<img>` 로드에 실패하면 깨진 아이콘 없이 `사진을 바로 불러오지 못했어요 — 원하면 사진을 직접 추가해 주세요` 한 줄로 바뀌고, 담을 때 실제로 열리는 사진만 `captureSrc` 로 저장해요.
+  - 파일: `js/sync.js`(capture 동기화: `uploadCaptureNow` · `fetchCaptureNow` · `ensureCapturesForTrip` · `syncCaptures` · `queueCaptureDeletes` · `flushCaptureDeletes` · `cleanupOrphanCaptures` · `referencedCaptureIds`) · `js/photos.js`(`shrinkDataUrl` · `getCaptureRecord`/`patchCapture` · `preload` 자동 내려받기 · 삭제 시 정리 요청) · `js/store.js`(설정 `capSync`·`capDelQueue`·`capGcAt`·`capProbeAt`) · `js/ai.js`(`searchProductByName` · `normProductNameFields` · `finalizeNameResult`) · `js/shop.js`(이름으로 찾기 입력줄 · `searchByName` · 결과 카드 상품 사진 폴백 · `probeImageUrl`) · `js/ui-adult.js`(`＋ 위시리스트` 이름 입력줄 · 카드 사진 폴백) · `js/app.js`(앱 열 때 `syncCaptures` · 잘못된 상품 사진 숨김 처리) · `css/style.css`(`.wish-namebox` · `.ai-namebar` · `.air-img*`) · `tools/famtrip-apps-script.txt`(**v1.12.0 — 새 버전 배포 필요**: `getCapture` · `listCaptures` · `uploadCapture` · `deleteCapture`) · `sw.js`(캐시 `famtrip-v1.12.0`).
 - **v1.11.0** (`sw.js` 캐시 `famtrip-v1.11.0` · 화면 버전 `v1.11.0` · 📖 추억 한 권: `1장 요약본`에 📔 아이 일기장 사진 첨부 — 0 / 1 / 2장 자동 레이아웃 전환):
   - **📔 일기장 사진 고르기 (최대 2장)** — `1장 요약본` 설정 패널(`.bk-setup`, 인쇄 시 숨김)에 여행의 날짜별 종이 일기장 사진(`t.diaryPhotos[day]` — 예시 여행은 `assets/demo-diary_day1.jpg`·`demo-diary_day2.jpg`, 실제 기록은 IndexedDB 썸네일)을 날짜 순서대로 작은 썸네일 카드로 보여 주고, 탭해서 **0장 / 1장 / 2장**을 고를 수 있어요. 고른 순서대로 번호 배지 `1`·`2`가 붙고, 다시 누르면 빠지며, 2장을 넘겨 고르면 먼저 고른 일기장이 빠지고 토스트로 알려 줘요(`2장까지예요 — 먼저 고른 일기장이 빠졌어요`). 저장값이 없으면 날짜 순서대로 최대 2장을 자동으로 골라 둬요.
   - **고른 장수에 따라 A4 1장 레이아웃 자동 전환 (`summaryBookHTML`)** —
@@ -190,7 +194,7 @@
 
 ## 📊 부부 가계부 구글 시트 양방향 연동
 
-`tools/famtrip-apps-script.txt` (= `downloads/famtrip_apps-script.txt`) 하나가 **드라이브 가족 백업**과 **부부 가계부 시트**를 함께 맡는다. v1.3.0에서도 그대로예요(수정 없음).
+`tools/famtrip-apps-script.txt` (= `downloads/famtrip_apps-script.txt`) 하나가 **드라이브 가족 백업**과 **부부 가계부 시트**를 함께 맡는다. **v1.12.0에서 쇼핑 사진 동기화(`getCapture` · `listCaptures` · `uploadCapture` · `deleteCapture`)가 더해져, 이 기능을 쓰려면 Apps Script를 새 버전으로 한 번 다시 배포해야 한다** (`[배포] → [배포 관리] → ✏️ 수정 → 버전: 새 버전 → 배포` · 웹 앱 주소는 그대로). 배포 전 구형 스크립트에서도 텍스트 동기화·가계부 시트는 그대로 동작하고 쇼핑 사진만 조용히 쉰다.
 
 - **탭 이름**: 여행 편집의 `📊 부부 가계부 시트 탭 이름`(기본 `후쿠오카`, 탭마다 바꿀 수 있음). 탭이 없으면 Apps Script가 자동으로 만들고 1행 제목·드롭다운·합계 요약까지 붙인다.
 - **A~G 7열**: `날짜(mmdd)` | `내용` | `금액` | `통화(JPY·KRW)` | `구분(가족 경비·아이 용돈)` | `메모` | `ID`
@@ -201,8 +205,8 @@
 ## 🔒 프라이버시 경계
 
 - **가족 여행 사진(인물·풍경·종이 일지)은 어떤 AI API·외부 공유에도 연결되지 않습니다.** 사진 업로드 경로(`js/photos.js`)에는 AI 호출 코드가 없습니다.
-- Gemini API(`js/ai.js`)는 사용자가 직접 누르는 **① 쇼핑 캡쳐 분석 ② 영수증 인식 ③ ✨ 추천 일정** 에서만 호출합니다. ①②는 그 자리에서 고른 캡처 1장(긴 화면은 잘라서 조각으로)에 한해서만, ③은 여행 조건·일정 글자만 보냅니다.
-- 평소 기기에는 가벼운 압축 썸네일(IndexedDB)만 두고, 원본은 **내 구글 드라이브**에만 업로드합니다. 종이 여행일지 사진은 900px 이하 JPEG(0.8)로 줄여 보관하고(보통 30~60KB), 드라이브가 연결돼 있으면 원본만 내 드라이브에도 백업합니다.
+- Gemini API(`js/ai.js`)는 사용자가 직접 누르는 **① 쇼핑 캡쳐 분석 ② 영수증 인식 ③ ✨ 추천 일정 ④ 📸 제품·매대 사진 인식 ⑤ 📸 항공권·티켓 인식 ⑥ 🔎 이름으로 찾기** 에서만 호출합니다. 사진 인식은 그 자리에서 고른 캡처 1장(긴 화면은 잘라서 조각으로)에 한해서만, ✨ 추천 일정과 🔎 이름으로 찾기는 사진 없이 **여행 조건·일정·상품 이름 글자만** 보냅니다.
+- 평소 기기에는 가벼운 압축 썸네일(IndexedDB)만 두고, 원본은 **내 구글 드라이브**에만 업로드합니다. 종이 여행일지 사진은 900px 이하 JPEG(0.8)로 줄여 보관하고(보통 30~60KB), 드라이브가 연결돼 있으면 원본만 내 드라이브에도 백업합니다. 쇼핑 사진은 최대 640px JPEG(0.72)로 줄여(보통 30~60KB/장) 내 드라이브 「가족여행_백업」/`사진`/`캡처` 폴더에 함께 동기화합니다(다른 기기에서도 표시 · 항목을 지우면 함께 정리).
 - `원본 보기`는 드라이브에서 받아 메모리(ObjectURL)로만 표시하고, 사진 창을 닫을 때 `URL.revokeObjectURL()`로 해제합니다.
 - 앱 설정(API 키·가족 코드·시트 주소)은 내보내기 파일·드라이브 동기화 데이터에 들어가지 않습니다.
 - 가계부 시트에는 **지출 내역(날짜·내용·금액·통화·구분·메모·ID)만** 오갑니다. 일기·사진·일정·숙소·추천은 시트로 보내지 않습니다.
@@ -213,8 +217,8 @@
 Apps Script 파일을 부부 가계부 시트의 `[확장 프로그램] → [Apps Script]`에 붙여넣고 웹 앱으로 배포한 뒤,
 주소(`.../exec`)와 가족 코드를 설정(⚙️)에 넣으면 가족 모두가 같은 기록을 보고 고치며, 같은 주소로 가계부 시트도 오간다.
 
-- `GET ?action=health` / `family_load` / `family_meta` / `photo_get` / `photo_list` / `sheet_pull`
-- `POST {action:'family_save' | 'photo_upload' | 'photo_delete' | 'sheet_push'}`
+- `GET ?action=health` / `family_load` / `family_meta` / `photo_get` / `photo_list` / `getCapture` / `listCaptures` / `sheet_pull`
+- `POST {action:'family_save' | 'photo_upload' | 'photo_delete' | 'uploadCapture' | 'deleteCapture' | 'sheet_push'}`
 - 연결이 없어도 앱은 localStorage + IndexedDB로 100% 동작합니다.
 - v1.3.0의 `stays`(기간별 숙소)는 trip 객체 안에 함께 저장되어 **드라이브 가족 공유·JSON 내보내기/가져오기**에 자동으로 실립니다(시트로는 가지 않음).
 
@@ -232,16 +236,16 @@ js/
                 · v1.5.0 flights(✈️ 항공·교통) · currency(기본 통화) · parseTimeMinutes/sortDayByTime(⏰ 시간순 정렬)
   rates.js      v1.5.0 환율·나라별 자동 통화 (무료 공개 API open.er-api.com → currency-api 폴백 · localStorage ft_rates_v1 캐시/날짜 스냅샷 · 내장 기준 환율 · 환율 메모 파싱 · 원화 환산)
   travel-map.js v1.3.0-r1 🗺️ 일정 지도 (OpenStreetMap + Leaflet · Nominatim 좌표 검색 · 위치 수정 · 📌 미정 포함) + v1.5.0 일정 모달용 미니 위치 확인 지도(mountMiniPicker)
-  sync.js       Apps Script 텍스트 동기화
+  sync.js       Apps Script 텍스트 동기화 + v1.12.0 🛍️ 쇼핑 사진(캡처) 드라이브 동기화(압축 업로드 · 다른 기기 자동 내려받기 · 삭제 정리 · 구형 Apps Script 폴백)
   sheet.js      v1.2.0 부부 가계부 시트 양방향 동기화 (12초 폴링 · push/pull · 병합)
-  photos.js     썸네일·캡쳐·종이 일지 사진 IndexedDB, 드라이브 원본 업로드/받기 (AI 없음 — v1.4.0-r2: Gemini로 보낼 캡처 JPEG 조각 변환 fileToAiParts)
-  ai.js         Gemini 호출 (쇼핑 캡쳐 · 영수증 · v1.3.0 추천 일정 · v1.4.0-r2 모델 체인 3.5 Flash 우선 · 404 힌트·429/503 폴백 · JSON 파싱 방어 · 원인별 안내)
+  photos.js     썸네일·캡쳐·종이 일지 사진 IndexedDB, 드라이브 원본 업로드/받기 (AI 없음 — v1.4.0-r2: Gemini로 보낼 캡처 JPEG 조각 변환 fileToAiParts · v1.12.0: shrinkDataUrl 640px 0.72 캡처 압축 · getCaptureRecord/patchCapture)
+  ai.js         Gemini 호출 (쇼핑 캡쳐 · 영수증 · v1.3.0 추천 일정 · v1.4.0-r2 모델 체인 3.5 Flash 우선 · 404 힌트·429/503 폴백 · JSON 파싱 방어 · 원인별 안내 · v1.12.0 🔎 searchProductByName 이름으로 상품 찾기)
   demo.js       예시 여행 (v1.3.0 기간별 숙소 2곳 포함)
   ui-adult.js   어른 모드 4탭 + 여행일지 + 사진 모달 + v1.3.0 숙소·날 바꾸기·경비 날짜별·추천 일정 + v1.3.0-r1 🗺️ 지도 버튼·📌 미정 + v1.5.0 시간순 정렬·항공·교통·미니 지도·한화 표기·환율 계산기·정산 요약
   ui-kid.js     아이 모드 v1.3.0 여행(여행 목록·꽉 찬 하루 카드·일지 시트) + 추억 지도(핀치 줌·묶음 핀·시군구) + 내 용돈
   vault.js      v1.6.0 🎫 티켓·바우처 보관함 · 💴 환전 현금 지갑 · 🛍️ 쇼핑 구매 확정 · 🛒 일본 쇼핑리스트 가져오기
   book.js       v1.11.0 📖 추억 한 권 PDF 3종(가족 통합 책자 · LUKA 여행 일기장 · 📄 1장 요약본 = 여행 내용만 담은 A4 1장) · 아이 이름/느낀 점 입력칸 · 사진 4장 고르기(표지 대표·체험 사진은 여행 전체 중 4장) · 📔 일기장 사진 고르기(최대 2장 → 0/1/2장 자동 A4 레이아웃 전환) · 날짜 페이지 · 추억 지도 번호 핀
-  shop.js       v1.8.0 🛍️ 쇼핑 도구 시트(📸 AI 제품 인식 · 📍 숙소 근처 매장) · AI 인식 결과 → 담기/바로 구매 기록 (v1.8.0 에서 추천템 도감·하위 전환 제거)
+  shop.js       v1.8.0 🛍️ 쇼핑 도구 시트(📸 AI 제품 인식 · 📍 숙소 근처 매장) · AI 인식 결과 → 담기/바로 구매 기록 · v1.12.0 🔎 이름으로 찾기(원어 제품명·가격·구매처·사진 → 결과 카드 재사용)
   shop-data.js  (v1.7.0 추천템 도감 데이터 — v1.8.0 화면에서 빠짐 · index.html 에서 로드하지 않고 SW CORE 에서도 제외 · 파일만 저장소에 보관)
   app.js        뼈대 · 모드 전환 · 설정/여행 창 (버전 표시 FT.VERSION) · v1.8.0 슬림 앱 바 + 한 줄 여행 바 + 4탭 셸 · 여행 바 시트 · 선 아이콘 스프라이트(index.html)
 vendor/         leaflet.css · leaflet.js (Leaflet 1.9.4 — 로컬 벤더 · sw.js 가 미리 캐시)
@@ -260,6 +264,6 @@ tools/          지도 생성 · 아이콘 생성 · famtrip-apps-script.txt (Ap
 
 ## 📴 오프라인
 
-`sw.js` 캐시 버전 **`famtrip-v1.11.0`**이 글꼴(부산단디고딕 woff2 두 굵기) · 아이콘 · 지도 SVG(`world-pacific` · `korea-shapes` · `korea-muni`) · 엽서·캡쳐 일러스트 · `vendor/leaflet.*` · 모든 CSS/JS(`js/rates.js` 포함)를 미리 캐시합니다. (OpenStreetMap 타일·Nominatim·환율 API 는 앱 밖 주소라 캐시하지 않고 서비스 워커가 건드리지 않아요 — 온라인일 때만 불러오고, 환율은 `localStorage` 캐시·내장 기준 환율로 오프라인에서도 표시됩니다.)
+`sw.js` 캐시 버전 **`famtrip-v1.12.0`**이 글꼴(부산단디고딕 woff2 두 굵기) · 아이콘 · 지도 SVG(`world-pacific` · `korea-shapes` · `korea-muni`) · 엽서·캡쳐 일러스트 · `vendor/leaflet.*` · 모든 CSS/JS(`js/rates.js` 포함)를 미리 캐시합니다. (OpenStreetMap 타일·Nominatim·환율 API 는 앱 밖 주소라 캐시하지 않고 서비스 워커가 건드리지 않아요 — 온라인일 때만 불러오고, 환율은 `localStorage` 캐시·내장 기준 환율로 오프라인에서도 표시됩니다.)
 오프라인에서도 4개 탭과 아이 모드(여행·추억 지도·내 용돈)가 그대로 열리고, 드라이브·시트 동기화는 오류 대신 **`오프라인 저장됨`**으로 차분하게 표시합니다 (인터넷이 돌아오면 자동으로 다시 보냄). Gemini 를 쓰는 `✨ 추천 일정`·영수증·캡쳐는 인터넷이 필요해요.
 `yuuunjk.github.io` 아래 다른 앱과 Cache Storage를 함께 쓰므로, `activate`에서는 **`famtrip-` 접두사가 붙은 자기 옛 캐시만** 지웁니다.

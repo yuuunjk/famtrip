@@ -9,6 +9,12 @@
      (health 25초 · push/pull 35초) · 타임아웃(AbortError)은 영어 원문 대신 쉬운 안내로 바꿔 보여 준다
    · v1.5.0: trip.flights(✈️ 항공·교통) · trip.currency(기본 통화)도 다른 여행 기록과 함께
      trip 객체를 통째로 옮기므로 그대로 동기화된다 (불러올 때 store.ensureTrip 이 모양을 맞춘다)
+   · v1.12.0: 🛍️ 쇼핑 사진(captures IndexedDB)도 같은 드라이브(「가족여행_백업」/사진/캡처)로 동기화
+     · uploadCapture(최대 640px JPEG 0.72로 가벼운 압축 · 보통 30~60KB) · getCapture · deleteCapture · listCaptures
+     · 기존 IndexedDB 사진 중 드라이브 표시(driveAt)가 없는 사진은 다음 동기화 때 자동 업로드(마이그레이션)
+     · 다른 기기에서 state 를 받을 때 captureId 사진이 이 기기에 없으면 드라이브에서 자동으로 내려받아 카드에 바로 표시
+     · 쇼핑 항목/여행을 지우면 captureId 를 삭제 대기열(capDelQueue)에 넣어 드라이브에서도 정리 · 하루 지난 고아 파일은 가끔 정리
+     · 예전 Apps Script(unknown_action)면 사진 동기화만 조용히 쉬고 텍스트 동기화는 그대로 동작(우아한 폴백)
    ============================================================ */
 (function (FT) {
   'use strict';
@@ -95,7 +101,12 @@
     }
     if (timer) clearTimeout(timer);
     const data = await parseRes(res);
-    if (data.ok === false) throw new Error(errText(data));
+    if (data.ok === false) {
+      const err = new Error(errText(data));
+      err.code = String(data.error || '');
+      err.data = data;
+      throw err;
+    }
     return data;
   }
 
@@ -123,12 +134,20 @@
     }
     if (timer) clearTimeout(timer);
     const data = await parseRes(res);
-    if (data.ok === false) throw new Error(errText(data));
+    if (data.ok === false) {
+      const err = new Error(errText(data));
+      err.code = String(data.error || '');
+      err.data = data;
+      throw err;
+    }
     return data;
   }
 
   async function health() {
     const data = await getJson({ action: 'health' }, 25000);
+    /* v1.12.0 — 새 Apps Script(캡처 동기화 지원)면 capabilities 표시로 판단 */
+    if (data && data.captures === true) markCapOk();
+    else if (data && data.version) markCapUnsupported();
     setStatus('ok', '연결됐어요');
     return data;
   }
@@ -158,6 +177,8 @@
       });
       FT.Store.setSettings({ lastSyncAt: Date.now(), lastRev: Number(data.rev || 0) });
       setStatus('ok', '드라이브에 저장했어요');
+      /* v1.12.0 — 텍스트 저장이 끝나면 쇼핑 사진도 이어서 동기화 (사진이 실패해도 텍스트 저장은 성공) */
+      try { await syncCaptures({ gc: true }); } catch (e) { /* 사진 동기화는 다음에 */ }
       if (opts && opts.silent !== true && FT.App && FT.App.refreshIfSettingsOpen) FT.App.refreshIfSettingsOpen();
       return { ok: true, rev: data.rev, updatedAt: data.updatedAt };
     } catch (e) {
@@ -216,10 +237,252 @@
     });
   }
 
+  /* ============================================================ v1.12.0 🛍️ 쇼핑 사진(캡처) 드라이브 동기화
+     · 텍스트(state)는 family_save 로 · 사진은 uploadCapture / getCapture / deleteCapture / listCaptures 로
+     · 예전 Apps Script 는 capture 액션에 { ok:false, error:'unknown_action' } 를 돌려준다 → capSync:'unsupported' 로 표시하고
+       사진 동기화만 조용히 쉰다 (텍스트 동기화는 전혀 영향 없음). 10분에 한 번 가볍게 다시 확인해 새 배포를 자동으로 알아챈다 */
+  const CAP_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+  const CAP_PROBE_GAP = 10 * 60 * 1000;
+  const CAP_GC_GAP = 6 * 60 * 60 * 1000;
+  const CAP_ORPHAN_AGE = 24 * 60 * 60 * 1000;
+  const CAP_MAX_DIM = 640;
+  const CAP_QUALITY = 0.72;
+  let capSyncPromise = null;
+  const capMissSeen = new Set();   // 이번 세션에 드라이브에도 없는 걸로 확인한 captureId (반복 요청 방지)
+
+  function capSyncState() { return String(FT.Store.getSettings().capSync || ''); }
+  function isCapUnsupported() { return capSyncState() === 'unsupported'; }
+  function markCapUnsupported() {
+    if (capSyncState() !== 'unsupported') FT.Store.setSettings({ capSync: 'unsupported', capProbeAt: Date.now() });
+  }
+  function markCapOk() {
+    if (capSyncState() !== 'ok') FT.Store.setSettings({ capSync: 'ok' });
+  }
+  function capProbeDue() {
+    return (Date.now() - Number(FT.Store.getSettings().capProbeAt || 0)) > CAP_PROBE_GAP;
+  }
+
+  function clearCaptureMissCache() { capMissSeen.clear(); }
+
+  /** 현재 기록(real)의 쇼핑 항목들이 참조하는 captureId 목록 */
+  function referencedCaptureIds(st) {
+    const state = st || FT.Store.realState();
+    const ids = [];
+    const seen = {};
+    ((state && state.trips) || []).forEach((t) => {
+      (t.shopping || []).forEach((s) => {
+        const id = s && s.captureId ? String(s.captureId) : '';
+        if (id && CAP_ID_RE.test(id) && !seen[id]) { seen[id] = true; ids.push(id); }
+      });
+    });
+    return ids;
+  }
+
+  /** 로컬 캡처 1장을 가볍게 줄여 드라이브에 올리고 driveAt 표시를 남긴다 */
+  async function uploadCaptureNow(captureId, tripId) {
+    if (isCapUnsupported()) return { ok: false, error: 'unsupported' };
+    const id = String(captureId || '').trim();
+    if (!CAP_ID_RE.test(id)) return { ok: false, error: 'bad_id' };
+    const rec = await FT.Photos.getCaptureRecord(id);
+    if (!rec || !rec.dataUrl) return { ok: false, error: 'no_local' };
+    let packed;
+    try { packed = await FT.Photos.shrinkDataUrl(rec.dataUrl, CAP_MAX_DIM, CAP_QUALITY); }
+    catch (e) { return { ok: false, error: 'shrink_failed' }; }
+    const data = await postJson({
+      action: 'uploadCapture', captureId: id, tripId: tripId || rec.tripId || '',
+      mime: packed.mime, w: packed.w, h: packed.h, kb: packed.kb, dataBase64: packed.base64
+    }, 60000);
+    await FT.Photos.patchCapture(id, {
+      driveAt: Date.now(), driveKb: packed.kb, driveW: packed.w, driveH: packed.h, driveFileId: String(data.fileId || '')
+    });
+    capMissSeen.delete(id);
+    markCapOk();
+    return { ok: true, fileId: data.fileId, kb: packed.kb, existed: !!data.existed };
+  }
+
+  /** 드라이브에서 캡처 1장을 내려받아 IndexedDB 에 채운다 (없으면 null) */
+  async function fetchCaptureNow(captureId, tripId) {
+    if (isCapUnsupported()) return null;
+    const id = String(captureId || '').trim();
+    if (!CAP_ID_RE.test(id)) return null;
+    const data = await getJson({ action: 'getCapture', captureId: id }, 25000);
+    if (!data || !data.exists || !data.dataBase64) { capMissSeen.add(id); return null; }
+    const mime = /^image\//i.test(String(data.mime || '')) ? data.mime : 'image/jpeg';
+    const dataUrl = 'data:' + mime + ';base64,' + data.dataBase64;
+    await FT.Photos.putCapture(id, dataUrl, tripId || '', {
+      driveAt: Date.now(), driveFileId: String(data.fileId || ''), driveKb: Math.round(dataUrl.length * 3 / 4 / 1024)
+    });
+    capMissSeen.delete(id);
+    markCapOk();
+    return dataUrl;
+  }
+
+  /** 이 여행의 쇼핑 사진 중 이 기기에 없는 사진만 드라이브에서 내려받는다 (photos.preload 가 부른다) */
+  async function ensureCapturesForTrip(trip) {
+    if (!trip || FT.Store.isDemo()) return 0;
+    if (!isConfigured() || isOffline()) return 0;
+    if (isCapUnsupported() && !capProbeDue()) return 0;
+    const ids = [];
+    (trip.shopping || []).forEach((s) => {
+      const id = s && s.captureId ? String(s.captureId) : '';
+      if (id && CAP_ID_RE.test(id)) ids.push(id);
+    });
+    let got = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      try {
+        if (await FT.Photos.getCapture(id)) continue;
+        if (capMissSeen.has(id)) continue;
+        const dl = await fetchCaptureNow(id, trip.id);
+        if (dl) got++;
+      } catch (e) {
+        if (e && e.code === 'unknown_action') { markCapUnsupported(); break; }
+        if (isOfflineError(e)) break;
+        /* 그 밖의 일시 오류는 조용히 넘어간다 (사진이 없어도 앱은 그대로) */
+      }
+    }
+    if (got > 0) markCapOk();
+    return got;
+  }
+
+  /** 삭제 대기열(capDelQueue)에 captureId 들을 넣고 바로 한 번 정리해 본다 */
+  function queueCaptureDeletes(ids) {
+    const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x || '').trim()).filter((x) => CAP_ID_RE.test(x));
+    if (!list.length) return;
+    const cur = (FT.Store.getSettings().capDelQueue || []).slice();
+    let changed = false;
+    list.forEach((id) => { if (cur.indexOf(id) < 0) { cur.push(id); changed = true; } });
+    if (changed) FT.Store.setSettings({ capDelQueue: cur });
+    if (isConfigured() && !FT.Store.isDemo() && !isOffline() && !isCapUnsupported()) {
+      setTimeout(() => { flushCaptureDeletes().catch(() => {}); }, 60);
+    }
+  }
+
+  async function flushCaptureDeletes() {
+    const q = (FT.Store.getSettings().capDelQueue || []).slice();
+    if (!q.length) return 0;
+    if (isCapUnsupported()) return 0;
+    if (!isConfigured() || isOffline()) return 0;
+    const refs = {};
+    referencedCaptureIds().forEach((id) => { refs[id] = true; });
+    let n = 0;
+    const remain = [];
+    for (let i = 0; i < q.length; i++) {
+      const id = q[i];
+      try {
+        if (refs[id]) continue;                                   /* 아직 다른 항목이 쓰고 있으면 그대로 */
+        if (await FT.Photos.getCaptureRecord(id)) continue;        /* 이 기기에 아직 있으면 지우지 않는다 */
+        await postJson({ action: 'deleteCapture', captureId: id }, 15000);
+        n++;
+      } catch (e) {
+        if (e && e.code === 'unknown_action') { markCapUnsupported(); FT.Store.setSettings({ capDelQueue: [] }); throw e; }
+        remain.push(id);
+        if (isOfflineError(e)) break;
+      }
+    }
+    const doneQueue = q.filter((id) => remain.indexOf(id) < 0);
+    if (doneQueue.length) {
+      const left = (FT.Store.getSettings().capDelQueue || []).filter((id) => remain.indexOf(id) >= 0);
+      FT.Store.setSettings({ capDelQueue: left });
+    }
+    if (n > 0) markCapOk();
+    return n;
+  }
+
+  /** 참조가 사라진 지 하루 넘은 드라이브 캡처 파일 정리 (6시간에 한 번) */
+  async function cleanupOrphanCaptures(refSet) {
+    const s = FT.Store.getSettings();
+    const now = Date.now();
+    if (now - Number(s.capGcAt || 0) < CAP_GC_GAP) return 0;
+    const data = await getJson({ action: 'listCaptures' }, 25000);
+    FT.Store.setSettings({ capGcAt: now });
+    const files = (data && Array.isArray(data.files)) ? data.files : [];
+    let n = 0;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i] || {};
+      const id = String(f.captureId || '');
+      if (!id || refSet[id]) continue;
+      const at = Number(f.updatedAt || f.createdAt || 0);
+      if (at && (now - at) < CAP_ORPHAN_AGE) continue;   /* 방금 올라온 사진은 다른 기기의 항목일 수 있어 하루 기다린다 */
+      try { await postJson({ action: 'deleteCapture', fileId: String(f.fileId || ''), captureId: id }, 15000); n++; }
+      catch (e) { if (e && e.code === 'unknown_action') { markCapUnsupported(); throw e; } }
+    }
+    return n;
+  }
+
+  /** 쇼핑 사진 동기화 한 바퀴: 삭제 정리 → 빠진 사진 내려받기 → 아직 안 올라간 사진 올리기(기존 사진 자동 마이그레이션) → 가끔 고아 정리 */
+  async function syncCaptures(opts) {
+    const o = opts || {};
+    if (!isConfigured() || FT.Store.isDemo() || isOffline()) return { ok: false, error: 'skip' };
+    if (capSyncPromise) return capSyncPromise;
+    if (isCapUnsupported()) {
+      if (!capProbeDue()) return { ok: false, error: 'unsupported' };
+      FT.Store.setSettings({ capProbeAt: Date.now() });
+      try { await getJson({ action: 'listCaptures' }, 12000); markCapOk(); }
+      catch (e) {
+        if (e && e.code === 'unknown_action') { markCapUnsupported(); return { ok: false, error: 'unsupported' }; }
+        return { ok: false, error: 'probe_failed' };
+      }
+    }
+    capSyncPromise = (async () => {
+      const out = { ok: true, uploaded: 0, downloaded: 0, deleted: 0, orphaned: 0, unsupported: false };
+      /* 1) 삭제 대기열 */
+      try { out.deleted = await flushCaptureDeletes(); }
+      catch (e) { if (e && e.code === 'unknown_action') { out.unsupported = true; markCapUnsupported(); } }
+      if (isCapUnsupported()) { out.unsupported = true; return out; }
+      const refs = referencedCaptureIds();
+      const refSet = {};
+      refs.forEach((id) => { refSet[id] = true; });
+      /* 2) 이 기기에 없는 참조 사진 → 드라이브에서 내려받기 */
+      for (let i = 0; i < refs.length; i++) {
+        const id = refs[i];
+        try {
+          if (await FT.Photos.getCapture(id)) continue;
+          if (capMissSeen.has(id)) continue;
+          const dl = await fetchCaptureNow(id, '');
+          if (dl) out.downloaded++;
+        } catch (e) {
+          if (e && e.code === 'unknown_action') { markCapUnsupported(); out.unsupported = true; break; }
+          if (isOfflineError(e)) break;
+        }
+      }
+      if (out.unsupported) return out;
+      /* 3) 이 기기에는 있지만 아직 드라이브에 없는 사진 → 압축 업로드 (기존 IndexedDB 사진 자동 마이그레이션 포함) */
+      for (let i = 0; i < refs.length; i++) {
+        const id = refs[i];
+        try {
+          const rec = await FT.Photos.getCaptureRecord(id);
+          if (!rec || !rec.dataUrl) continue;
+          if (rec.driveAt) continue;
+          const up = await uploadCaptureNow(id, rec.tripId || '');
+          if (up && up.ok) out.uploaded++;
+        } catch (e) {
+          if (e && e.code === 'unknown_action') { markCapUnsupported(); out.unsupported = true; break; }
+          if (isOfflineError(e)) break;
+        }
+      }
+      if (out.unsupported) return out;
+      /* 4) 가끔 고아 파일 정리 */
+      if (o.gc !== false) {
+        try { out.orphaned = await cleanupOrphanCaptures(refSet); }
+        catch (e) { if (e && e.code === 'unknown_action') { markCapUnsupported(); out.unsupported = true; } }
+      }
+      if ((out.downloaded > 0 || out.deleted > 0 || out.orphaned > 0) && FT.App && FT.App.render) {
+        try { FT.App.render(); } catch (e) { /* ignore */ }
+      }
+      if (out.uploaded > 0) setStatus('ok', '드라이브에 저장했어요 · 사진 ' + out.uploaded + '장 올림');
+      if ((out.uploaded > 0 || out.deleted > 0) && FT.App && FT.App.refreshIfSettingsOpen) FT.App.refreshIfSettingsOpen();
+      return out;
+    })();
+    try { return await capSyncPromise; } finally { capSyncPromise = null; }
+  }
+
   function statusText() {
     if (status.state === 'off') return '아직 연결 확인 전이에요';
     if (status.state === 'offline') return '오프라인 저장됨 — 이 기기에 저장했어요 (인터넷이 되면 드라이브로 보내요)';
-    return status.message || '';
+    let t = status.message || '';
+    if (isCapUnsupported()) t += (t ? ' ' : '') + '· 쇼핑 사진 동기화는 famtrip Apps Script를 새 버전으로 다시 배포하면 켜져요';
+    return t;
   }
 
   FT.Sync = {
@@ -228,6 +491,12 @@
     isOfflineError: isOfflineError,
     getJson: getJson, postJson: postJson,
     health: health, pushNow: pushNow, pullNow: pullNow, schedulePush: schedulePush,
-    checkRemoteNewer: checkRemoteNewer
+    checkRemoteNewer: checkRemoteNewer,
+    /* v1.12.0 쇼핑 사진 동기화 */
+    uploadCaptureNow: uploadCaptureNow, fetchCaptureNow: fetchCaptureNow,
+    ensureCapturesForTrip: ensureCapturesForTrip, syncCaptures: syncCaptures,
+    queueCaptureDeletes: queueCaptureDeletes, flushCaptureDeletes: flushCaptureDeletes,
+    referencedCaptureIds: referencedCaptureIds, isCapUnsupported: isCapUnsupported,
+    clearCaptureMissCache: clearCaptureMissCache
   };
 })(window.FT = window.FT || {});

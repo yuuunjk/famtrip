@@ -97,7 +97,9 @@
     if (e.code === 'nokey') return '먼저 설정(⚙️)에서 Gemini API 키를 넣어 주세요.';
     if (e.code === 'noimg') return '보낼 캡처 이미지가 없어요. 다시 한 번 골라 주세요.';
     const debug = aiErrDebug(e);
-    if (e.code === 'empty') return 'Gemini가 사진에서 내용을 찾지 못했어요. 캡처를 조금 더 크게·선명하게 올려 다시 해 보세요.' + debug;
+    if (e.code === 'empty') return (e.mode === 'name'
+      ? 'Gemini가 그 이름의 상품을 찾지 못했어요. 이름을 조금 더 구체적으로 적어 다시 해 보세요.'
+      : 'Gemini가 사진에서 내용을 찾지 못했어요. 캡처를 조금 더 크게·선명하게 올려 다시 해 보세요.') + debug;
     if (e.code === 'parse') return 'Gemini의 답을 읽지 못했어요. 다시 한 번 해 보세요.' + debug;
     const st = e.status;
     const raw = String(e.apiMsg || '') + ' ' + String(e.apiReason || '') + ' ' + String(e.message || '');
@@ -715,6 +717,189 @@
     };
   }
 
+  /* ---------------------------------------------------------- ⑥ 🔎 이름으로 상품 찾기 (v1.12.0)
+     상품 이름 글자만 Gemini에 보낸다 (사진 없음).
+     · 1단계: google_search 그라운딩(검색)으로 원어 제품명·가격·구매처·설명·이미지 주소를 JSON으로 요청 (후보 모델 최대 3개)
+     · 2단계: 검색 도구 미지원(400)·한도(429)·권한(403)·응답 없음 → 검색 없이 일반 지식으로 같은 JSON 요청 (source 'estimate')
+     · 가격이 비어 있으면 searchProductPriceJpy → priceFromAiText 로 한 번 더 찾는다 (기존 r2 로직 재사용)
+     · 응답 모양은 analyzeProductPhoto 와 같은 필드 (+ imageUrl · resultKind:'name' · query) → 결과 카드·담기를 그대로 재사용 */
+  function isKeyErrorStatus(e) {
+    const status = (e && e.status) || 0;
+    const msg = String((e && (e.apiMsg || e.message)) || '');
+    return status === 401 || (status === 400 && /api.?key|API_KEY|SERVICE_DISABLED|location is not supported|country/i.test(msg));
+  }
+  function normProductNameFields(out, text, source) {
+    const o = out || {};
+    const nameKo = String(o.nameKo || '').trim().slice(0, 80);
+    const nameJa = String(o.nameJa || o.nameOrig || '').trim().slice(0, 80);
+    let cat = String(o.cat || '').toLowerCase().replace(/[\u300c\u300d"'`\[\]]/g, '').trim();
+    if (Object.prototype.hasOwnProperty.call(AI_CAT_ALIAS, cat)) cat = AI_CAT_ALIAS[cat];
+    if (AI_PROD_CAT.indexOf(cat) < 0) cat = 'etc';
+    const recRaw = String(o.recommend || '').toLowerCase().trim();
+    const recommend = /(^|[^a-z])(no|not|avoid|false|0)([^a-z]|$)|비추|안 사|사지 마/.test(recRaw) ? 'no'
+      : (/maybe|보통|상황|취향|depends/.test(recRaw) ? 'maybe' : 'yes');
+    let priceJpy = normJpyNumber(o.priceJpy);
+    if (priceJpy == null) priceJpy = priceFromAiText(text);
+    let imageUrl = String(o.imageUrl || o.image_url || o.image || '').trim();
+    imageUrl = imageUrl.replace(/[.,;)\]]+$/, '');
+    if (!/^https:\/\/[^\s"'<>]+$/i.test(imageUrl) || imageUrl.length > 500) imageUrl = '';
+    return {
+      nameKo: nameKo,
+      nameJa: nameJa,
+      desc: String(o.desc || '').trim().slice(0, 320),
+      purpose: String(o.purpose || '').trim().slice(0, 80),
+      recommend: recommend,
+      recommendWhy: String(o.recommendWhy || '').trim().slice(0, 140),
+      priceJpy: priceJpy,
+      priceSource: priceJpy != null ? (source === 'search' ? 'search' : 'estimate') : '',
+      priceNote: '',
+      cat: cat,
+      store: String(o.store || o.storeName || '').trim().slice(0, 30),
+      storeName: String(o.storeName || o.store || '').trim().slice(0, 30),
+      tip: String(o.tip || '').trim().slice(0, 160),
+      imageUrl: imageUrl
+    };
+  }
+  async function finalizeNameResult(res, query) {
+    if (res.priceJpy == null) {
+      try {
+        const found = await searchProductPriceJpy(res.nameJa || res.nameKo, res.nameKo || res.nameJa, res.store);
+        if (found && found.priceJpy != null) {
+          res.priceJpy = found.priceJpy;
+          res.priceSource = found.source === 'estimate' ? 'estimate' : 'search';
+          res.priceNote = '';
+        } else {
+          res.priceSource = '';
+          res.priceNote = String((found && found.reason) || '가격 응답 없음').slice(0, 120);
+        }
+      } catch (e) { res.priceSource = ''; res.priceNote = '가격 찾기 오류'; }
+    }
+    res.resultKind = 'name';
+    res.query = query;
+    return res;
+  }
+  async function searchProductByName(query) {
+    const q = String(query || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!q) {
+      const e = new Error('empty'); e.code = 'empty'; e.mode = 'name';
+      throw finalize(e);
+    }
+    const key = apiKey();
+    if (!key) {
+      const e = new Error('먼저 설정(⚙️)에서 Gemini API 키를 넣어 주세요.');
+      e.code = 'nokey';
+      throw e;
+    }
+    let models = [];
+    try { models = await candidateModels(key); } catch (e) { models = []; }
+    if (!models || !models.length) models = MODEL_PREF.slice(0, 3);
+    const maxTries = Math.min(models.length, 3);
+    const searchPrompt = [
+      '너는 일본 여행 쇼핑 도우미야. 사용자가 상품 이름만 적었어. Google 검색으로 실제 상품을 찾아 아래 JSON 객체 하나로만 답해 (설명·인사·마크다운 없이 JSON만).',
+      '- 찾는 상품: "' + q + '"',
+      '- nameKo: 정확한 한국어 제품명 (예: "샤론파스 40매")',
+      '- nameJa: 일본어 공식 제품명 (원어 그대로, 예: "サロンパス 40枚")',
+      '- desc: 한국어 설명 1~2문장 — 어떤 물건이고 무엇이 좋은지',
+      '- purpose: 용도 한 줄 (예: "어깨·허리 결림 완화", "아이 간식")',
+      '- recommend: 이 물건을 사는 걸 추천하는지 — "yes" | "maybe" | "no" 중 하나',
+      '- recommendWhy: 추천·비추천 이유 한 줄',
+      '- priceJpy: 일본 현지 일반 판매가(세금 포함 엔화 숫자만, 예: 748). 검색 결과에서 확인한 가격을 숫자만(쉼표·¥ 없이). 전혀 모르면 null.',
+      '- cat: 이 제품을 사기 좋은 판매처 하나만 — kaldi(칼디) | donki(돈키호테) | drug(드럭스토어) | seven(세븐일레븐) | lawson(로손) | famima(패밀리마트) | muji(무인양품) | daiso(다이소) | standard(스탠다드 프로덕츠) | uniqlo(유니클로) | loft(로프트) | etc(기타)',
+      '- store: 추천 구매처의 한국어 표준명 (예: 돈키호테, 마츠모토키요시, 다이소, 무인양품, 칼디, 세븐일레븐, 로손, 패밀리마트). 지점 이름(…점)은 빼고 매장 이름만.',
+      '- storeName: store 와 같은 값(추천 구매처 한국어 표준명).',
+      '- tip: 구매 팁 한 줄 (선택, 없으면 "")',
+      '- imageUrl: 상품 사진이 공개로 바로 열리는 https:// 이미지 주소를 검색 결과에서 확실히 알 수 있을 때만 적어. 확실하지 않으면 빈 문자열 "" — 절대 지어내지 말 것.',
+      '같은 이름의 상품이 여러 개면 가장 널리 알려진 대표 상품 하나를 골라. 확실하지 않은 값은 지어내지 말고 빈 문자열 또는 null 로 둬. 응답은 JSON 하나만.'
+    ].join('\n');
+    const plainPrompt = [
+      '너는 일본 여행 쇼핑 도우미야. 인터넷 검색 없이 알고 있는 지식으로 아래 상품 이름의 제품 정보를 정리해 JSON 객체 하나로만 답해 (설명·마크다운 없이 JSON만).',
+      '- 찾는 상품: "' + q + '"',
+      '- nameKo: 정확한 한국어 제품명',
+      '- nameJa: 일본어 공식 제품명 (원어 그대로)',
+      '- desc: 한국어 설명 1~2문장',
+      '- purpose: 용도 한 줄',
+      '- recommend: "yes" | "maybe" | "no" 중 하나',
+      '- recommendWhy: 추천·비추천 이유 한 줄',
+      '- priceJpy: 일반적인 일본 현지 참고 판매가(세금 포함 엔화 숫자만). 전혀 가늠이 안 되면 null.',
+      '- cat: kaldi | donki | drug | seven | lawson | famima | muji | daiso | standard | uniqlo | loft | etc 중 하나',
+      '- store: 추천 구매처 한국어 표준명',
+      '- storeName: store 와 같은 값',
+      '- tip: 구매 팁 한 줄 (없으면 "")',
+      '- imageUrl: 공개로 바로 열리는 https:// 상품 사진 주소를 확실히 알 때만. 모르면 빈 문자열 "" (지어내지 말 것).',
+      '확실하지 않은 값은 지어내지 말고 빈 문자열 또는 null 로 둬. 응답은 JSON 하나만.'
+    ].join('\n');
+    const withTools = { json: false, tools: [{ google_search: {} }], temperature: 0.2, timeoutMs: 30000 };
+    const plainOpts = { json: false, temperature: 0.2, timeoutMs: 25000 };
+    const searchReason = [];
+    const plainReason = [];
+    let lastHttpErr = null;
+
+    /* 단계 1 — google_search 그라운딩 검색 (최대 3개 후보 모델) */
+    for (let i = 0; i < maxTries; i++) {
+      const model = models[i];
+      if (!model) continue;
+      try {
+        const out = await callOnce(model, key, [{ text: searchPrompt }], null, withTools);
+        const text = (out && out.text) || '';
+        const obj = extractJsonText(text);
+        if (obj) {
+          const res = normProductNameFields(obj, text, 'search');
+          if (res.nameKo || res.nameJa) return await finalizeNameResult(res, q);
+          searchReason.push('검색 응답에 상품명 없음');
+          continue;
+        }
+        searchReason.push(text ? '검색 응답을 읽지 못함' : '검색 응답 없음');
+      } catch (e) {
+        if (isKeyErrorStatus(e)) throw finalize(e);
+        const status = (e && e.status) || 0;
+        if (status === 400) searchReason.push(isModelUnsupported(e) ? '검색 모델 없음(404)' : '검색 도구 미지원(400)');
+        else if (isModelUnsupported(e)) searchReason.push('검색 모델 없음(404)');
+        else if (status === 429) searchReason.push('검색 한도 초과(429)');
+        else if (status === 403) searchReason.push('검색 권한 없음(403)');
+        else if (status >= 500) searchReason.push('검색 서버 오류(' + status + ')');
+        else if (status === 0) searchReason.push((e && (e.timedOut || e.name === 'AbortError')) ? '검색 시간 초과' : '인터넷 연결 안 됨');
+        else searchReason.push('검색 실패(' + (status || '?') + ')');
+        if (status) lastHttpErr = e;
+      }
+    }
+
+    /* 단계 2 — 일반 지식 폴백 (검색 도구 없이, 최대 3개 모델) */
+    for (let i = 0; i < maxTries; i++) {
+      const model = models[i];
+      if (!model) continue;
+      try {
+        const out2 = await callOnce(model, key, [{ text: plainPrompt }], null, plainOpts);
+        const text2 = (out2 && out2.text) || '';
+        const obj2 = extractJsonText(text2);
+        if (obj2) {
+          const res2 = normProductNameFields(obj2, text2, 'estimate');
+          if (res2.nameKo || res2.nameJa) return await finalizeNameResult(res2, q);
+          plainReason.push('예상 응답에 상품명 없음');
+          continue;
+        }
+        plainReason.push(text2 ? '예상 응답을 읽지 못함' : '예상 응답 없음');
+      } catch (e2) {
+        if (isKeyErrorStatus(e2)) throw finalize(e2);
+        const st2 = (e2 && e2.status) || 0;
+        if (st2 === 429) plainReason.push('예상 한도 초과(429)');
+        else if (st2 === 403) plainReason.push('예상 권한 없음(403)');
+        else if (st2 === 404 || isModelUnsupported(e2)) plainReason.push('모델 없음(404)');
+        else if (st2 >= 500) plainReason.push('예상 서버 오류(' + st2 + ')');
+        else if (st2 === 0) plainReason.push((e2 && (e2.timedOut || e2.name === 'AbortError')) ? '예상 시간 초과' : '인터넷 연결 안 됨');
+        else plainReason.push('예상 실패(' + (st2 || '?') + ')');
+        if (st2) lastHttpErr = e2;
+      }
+    }
+
+    /* 둘 다 실패 — HTTP 오류가 있으면 그 원인(키·한도 등)을 그대로 안내, 아니면 '못 찾음' */
+    if (lastHttpErr && !isModelUnsupported(lastHttpErr) && !(lastHttpErr.status === 400 && /tool|google_search|function/i.test(String(lastHttpErr.apiMsg || '')))) throw finalize(lastHttpErr);
+    const err = new Error('empty');
+    err.code = 'empty';
+    err.mode = 'name';
+    err.apiMsg = searchReason.concat(plainReason).slice(0, 3).join(' / ');
+    throw finalize(err);
+  }
+
   /* ---------------------------------------------------------- ⑤ 📸 항공권 · 티켓 · 패스 이미지 자동 인식 (v1.9.0)
      항공권(왕복은 가는편·오는편 2개 이상) · 기차/버스표 · 교통패스 · 입장권/바우처 사진을
      한 번에 읽어 { passType, legs, tickets } 로 돌려준다. 사진은 버튼을 누른 그 순간에만 보낸다. */
@@ -1046,6 +1231,7 @@
     listModels: listModels,
     analyzeShoppingCapture: analyzeShoppingCapture,
     analyzeProductPhoto: analyzeProductPhoto,
+    searchProductByName: searchProductByName,
     priceFromAiText: priceFromAiText,
     searchProductPriceJpy: searchProductPriceJpy,
     recognizeReceipt: recognizeReceipt,

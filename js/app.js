@@ -148,7 +148,7 @@
     ready: false
   };
   FT.App = App;
-  FT.VERSION = 'v1.11.0';
+  FT.VERSION = 'v1.12.0';
 
   function currentTrip() { return S.currentTrip(); }
 
@@ -536,7 +536,13 @@
     S.subscribe((reason) => {
       if (reason === 'active' || reason === 'trip' || reason === 'import' || reason === 'sync') {
         const t = currentTrip();
-        if (t) FT.Photos.preload(t).then(() => render());
+        if (t) FT.Photos.preload(t).then(() => {
+          render();
+          /* v1.12.0 — 동기화로 기록을 받은 직후 빠진 쇼핑 사진을 채우고, 이 기기의 사진도 올려 둔다 */
+          if (FT.Sync && FT.Sync.isConfigured && FT.Sync.isConfigured() && !S.isDemo() && (reason === 'sync' || reason === 'import')) {
+            try { FT.Sync.syncCaptures(); } catch (e) { /* ignore */ }
+          }
+        });
         else render();
       } else {
         render();
@@ -570,6 +576,7 @@
           okLabel: '불러오기', cancelLabel: '이 기기 기록 그대로 두기'
         });
         if (ok) {
+          if (FT.Sync.clearCaptureMissCache) FT.Sync.clearCaptureMissCache();
           S.replaceRealFromSync(remote.state);
           S.emit('sync');
           toast('드라이브의 최신 기록을 불러왔어요');
@@ -578,6 +585,9 @@
           FT.Sync.schedulePush();
         }
       });
+      /* v1.12.0 — 🛍️ 쇼핑 사진 드라이브 동기화: 앱을 열면 기존 IndexedDB 사진(아직 드라이브에 없는 것)을 자동으로 올리고
+         다른 기기에서 올린 사진 중 이 기기에 없는 것을 내려받는다 (실패해도 앱은 그대로) */
+      setTimeout(() => { try { FT.Sync.syncCaptures(); } catch (e) { /* ignore */ } }, 500);
     }
   }
   App.init = init;
@@ -624,6 +634,36 @@
         closeTopSheet();
       }
     });
+    /* v1.12.0 — 외부 상품 사진(https URL)이 막혀 불러오지 못하면 깨진 이미지 아이콘을 남기지 않고 깔끔히 숨긴다 */
+    document.addEventListener('load', (e) => {
+      const img = e.target;
+      if (!img || img.tagName !== 'IMG' || !img.getAttribute) return;
+      if (img.getAttribute('data-imgerr') === 'air') {
+        const box = img.closest ? img.closest('.air-img') : null;
+        if (box) box.classList.add('ok');
+      }
+    }, true);
+    document.addEventListener('error', (e) => {
+      const img = e.target;
+      if (!img || img.tagName !== 'IMG' || !img.getAttribute) return;
+      const mode = img.getAttribute('data-imgerr');
+      if (!mode) return;
+      if (mode === 'card') {
+        const btn = img.closest ? img.closest('.v18-scard-ph') : null;
+        const art = img.closest ? img.closest('.v18-scard') : null;
+        if (btn && btn.parentNode) btn.parentNode.removeChild(btn);
+        if (art) art.classList.add('nophoto');
+      } else if (mode === 'air') {
+        const box = img.closest ? img.closest('.air-img') : null;
+        if (box) {
+          box.classList.remove('ok');
+          box.classList.add('bad');
+          if (img.parentNode) img.parentNode.removeChild(img);
+        }
+      } else if (mode === 'hide') {
+        img.style.display = 'none';
+      }
+    }, true);
   }
 
   /* ====================================================== 전역 동작 */
@@ -920,6 +960,7 @@
         if (!r.exists) { st.className = 'note-box warn'; st.textContent = '드라이브에 아직 저장된 기록이 없어요'; return; }
         const ok = await confirmDlg({ title: '드라이브 기록으로 바꿀까요?', message: '이 기기의 기록이 드라이브의 최신 기록으로 바뀌어요 (' + new Date(r.updatedAt || r.state.updatedAt).toLocaleString('ko-KR') + ').', okLabel: '불러오기' });
         if (!ok) { st.className = 'note-box'; st.textContent = '그대로 두었어요'; return; }
+        if (FT.Sync.clearCaptureMissCache) FT.Sync.clearCaptureMissCache();
         S.replaceRealFromSync(r.state);
         S.emit('sync');
         st.className = 'note-box'; st.textContent = '드라이브 기록을 불러왔어요';
