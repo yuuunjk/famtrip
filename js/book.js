@@ -2,15 +2,16 @@
    book.js — v1.10.0 📖 『추억 한 권』 PDF 내보내기 (3종 선택형)
      · 📖 가족 통합 책자 (FAMILY BOOK) — 표지·총 경비·숙소·항공·결제수단·현금 지갑·여정 + DAY 1 ~ 마지막 날 페이지
      · 🎒 LUKA 여행 일기장 (KID DIARY) — 표지·대표 사진·추억 지도(번호 핀) + DAY 1 ~ 마지막 날 페이지
-     · 📄 1장 요약본 (SCHOOL REPORT) — 학교장허가 교외체험학습 결과 보고서 제출용 A4 딱 1장(인적·기간 표 · 날짜별 주요 활동 · 체험 사진 2×2 · 느낀 점 · 서명)
+     · 📄 1장 요약본 (SUMMARY) — 여행 내용만 담은 A4 딱 1장(제목 · 기간/장소/작성 메타 · 날짜별 주요 활동 · 체험 사진 2×2 · 느낀 점)
      · 모든 날짜가 날짜별 페이지로 나뉘어 한 권으로 이어지고(page-break),
        그날 고른 사진(최대 4장 · 고른 순서대로)이 그 날짜 페이지에 들어간다.
      · window.print() → 브라우저 'PDF로 저장' (기존 🧾 정산 요약 인쇄와 @media print 로 구분)
      · v1.9.0-r1: ✏️ PDF 만들기 전 '아이 이름' 입력칸 — 책 속 'LUKA의 오늘 생각'·'LUKA 여행 일기장' 등이 입력한 이름으로 바뀐다
        · 📸 날짜마다 사진 최대 4장 골라 넣기(고른 순서 1~4번대로 그 날짜 페이지에) · 표지 대표 사진은 여행 전체 사진 중 4장
        · 이름·고른 사진은 localStorage(famtrip.book.v1)에 여행별로 기억 — 동기화 데이터(ft_v1)는 건드리지 않는다 · 인쇄물에는 편집 칸이 나오지 않는다
-     · v1.10.0: 📄 1장 요약본 — 탭 3종화(가족 · 여행 일기장 · 1장 요약본) · 학교/학년·반·번호/보호자/느낀 점 입력칸(비우면 빈 밑줄 · 느낀 점은 여행 기록으로 자동 요약)
+     · v1.10.0: 📄 1장 요약본 — 탭 3종화(가족 · 여행 일기장 · 1장 요약본) · 느낀 점 입력칸(비우면 여행 기록으로 자동 요약)
        · 체험 사진 4장은 여행 전체 사진 고르기(공유 cover 슬롯) 그대로 → 2×2 사진 칸 · A4 딱 1장(초과하지 않게 컴팩트 · 느낀 점 줄 수 제한)
+     · v1.10.0-r1: 📄 1장 요약본 간소화 — 학교·학년/반/번호·보호자·서명 등 행정 양식 칸 모두 제거, 여행 제목·기간·장소·작성(아이 이름)과 주요 활동·체험 사진·느낀 점만 담백하게. 예전 저장값(school/grade/guardian)은 읽지 않고 조용히 무시한다
    ============================================================ */
 (function (FT) {
   'use strict';
@@ -88,12 +89,12 @@
      · 저장값이 없거나 고른 사진이 지워졌으면 예전 자동 선택(그 날 첫 4장 · repPhotos)으로 돌아간다 */
   const BOOK_PREF_KEY = 'famtrip.book.v1';
   const MAX_PICK = 4;
-  const BK = { name: 'LUKA', days: {}, cover: null, tripId: '', summary: { school: '', grade: '', guardian: '', thought: '' } };
-  const SUM_KEYS = ['school', 'grade', 'guardian', 'thought'];
-  function blankSummary() { return { school: '', grade: '', guardian: '', thought: '' }; }
+  const BK = { name: 'LUKA', days: {}, cover: null, tripId: '', summary: { thought: '' } };
+  function blankSummary() { return { thought: '' }; }
+  /** 예전 저장값의 school·grade·guardian 키는 더 이상 쓰지 않는다(오류 없이 무시) */
   function normSummary(o) {
     const out = blankSummary();
-    if (o && typeof o === 'object') SUM_KEYS.forEach((k) => { out[k] = typeof o[k] === 'string' ? o[k] : (o[k] == null ? '' : String(o[k])); });
+    if (o && typeof o === 'object' && o.thought != null) out.thought = typeof o.thought === 'string' ? o.thought : String(o.thought);
     return out;
   }
 
@@ -598,12 +599,11 @@
     return kidCover(t, total) + days.map((d, i) => kidDayPage(t, d, i, total)).join('');
   }
 
-  /* ========================================================== 📄 1장 요약본 (학교장허가 교외체험학습 결과 보고서)
-     · 학교 제출용 A4 딱 1장 — 흰 바탕 + 단정한 표/구분선 · 부산단디고딕 · 스티커·가격·앱 문구 없음
-     · 학교/학년·반·번호/보호자/느낀 점은 편집 칸(.bk-setup, no-print)에서 입력 → 비우면 빈 밑줄 · 느낀 점은 여행 기록으로 자동 요약
+  /* ========================================================== 📄 1장 요약본 (여행일지 요약본)
+     · 여행 내용만 담은 A4 딱 1장 — 흰 바탕 + 단정한 구분선 · 부산단디고딕 · 스티커·가격·앱 문구 없음
+     · 학교·학년/반/번호·보호자·서명 같은 행정 양식 칸은 없다 · 느낀 점만 입력 칸(.bk-setup, no-print)에서 쓰고 비우면 여행 기록으로 자동 요약
      · 체험 사진 4장은 여행 전체 사진 고르기(공유 cover 슬롯) 그대로 → 2×2 사진 칸 */
   function sumVal(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
-  function sumBlank(w) { return '<span class="bk-sum-blank" style="min-width:' + (w || 96) + 'px"></span>'; }
   function sumDateDot(iso) {
     const d = S.parseIso(iso);
     return d ? d.getUTCFullYear() + '.' + (d.getUTCMonth() + 1) + '.' + d.getUTCDate() + '(' + S.weekdayOf(iso) + ')' : '';
@@ -704,34 +704,25 @@
     return n.getFullYear() + '년 ' + (n.getMonth() + 1) + '월 ' + n.getDate() + '일';
   }
   function summaryBookHTML(t) {
-    const sm = normSummary(BK.summary);
     const name = kidName();
-    const school = sumVal(sm.school), grade = sumVal(sm.grade), guardian = sumVal(sm.guardian);
     const place = sumPlace(t);
     const range = sumRange(t);
     const rangeShort = sumRangeShort(t);
     const thought = sumThoughtText(t);
     const picks = coverPicks(t);
-    const dot = '<span class="bk-sum-dot">·</span>';
-    const student = (school ? esc(school) : sumBlank(104)) + dot + (grade ? esc(grade) : sumBlank(104)) + dot + '<b class="bk-sum-stu">' + esc(name) + '</b>';
-    const row = (label, value) => '<tr><th>' + label + '</th><td colspan="3">' + value + '</td></tr>';
     return '<section class="bk-page bk-sumpage" data-book="summary">' +
       '<header class="bk-sum-head">' +
-        '<div class="bk-sum-kick">학교장허가 교외체험학습</div>' +
-        '<h1>교외체험학습 결과 보고서</h1>' +
-        '<div class="bk-sum-sub"><b>' + esc(t.title || '') + '</b>' + (rangeShort ? '<i></i><span>' + esc(rangeShort) + '</span>' : '') + '</div>' +
+        '<div class="bk-sum-kick">교외체험학습 · 여행일지 요약본</div>' +
+        '<h1>' + esc(t.title || '우리 가족 여행') + '</h1>' +
+        (rangeShort ? '<div class="bk-sum-sub">' + esc(rangeShort) + '</div>' : '') +
       '</header>' +
-      '<table class="bk-sum-table">' +
-        '<colgroup><col class="bk-sum-c1"><col><col><col></colgroup>' +
-        '<tbody>' +
-          row('학생', student) +
-          row('체험 기간', range ? esc(range) : sumBlank(220)) +
-          row('체험 장소', place ? esc(place) : sumBlank(320)) +
-          row('인솔 보호자', guardian ? esc(guardian) : sumBlank(160)) +
-        '</tbody>' +
-      '</table>' +
+      '<div class="bk-sum-meta">' +
+        '<div class="bk-sum-mi bk-sum-mi-when"><span>기간</span><b>' + esc(range || '—') + '</b></div>' +
+        '<div class="bk-sum-mi bk-sum-mi-where"><span>장소</span><b>' + esc(place || '—') + '</b></div>' +
+        '<div class="bk-sum-mi bk-sum-mi-who"><span>작성</span><b>' + esc(name) + '</b></div>' +
+      '</div>' +
       '<section class="bk-sum-sec">' +
-        '<div class="bk-sum-h"><span class="bk-sum-num">1</span><h2>주요 활동 요약</h2><span class="bk-sum-hr">날짜별 핵심 일정 · DAY 1 ~ DAY ' + (t.days || []).length + '</span></div>' +
+        '<div class="bk-sum-h"><span class="bk-sum-num">1</span><h2>주요 활동 요약</h2><span class="bk-sum-hr">DAY 1 ~ DAY ' + (t.days || []).length + '</span></div>' +
         sumDaysHTML(t) +
       '</section>' +
       '<section class="bk-sum-sec">' +
@@ -739,16 +730,10 @@
         sumPhotosHTML(t) +
       '</section>' +
       '<section class="bk-sum-sec">' +
-        '<div class="bk-sum-h"><span class="bk-sum-num">3</span><h2>체험 후 느낀 점 · 배운 점</h2><span class="bk-sum-hr">' + esc(name) + '</span></div>' +
+        '<div class="bk-sum-h"><span class="bk-sum-num">3</span><h2>' + esc(name) + '의 느낀 점 · 배운 점</h2></div>' +
         '<div class="bk-sum-thought"><p>' + esc(thought) + '</p></div>' +
       '</section>' +
-      '<div class="bk-sum-sign">' +
-        '<div class="bk-sum-signrow">' +
-          '<span class="bk-sum-when">작성일 <b>' + esc(todayKo()) + '</b></span>' +
-          '<span class="bk-sum-sig"><em>학생</em><b>' + esc(name) + '</b><span class="bk-sum-sigline"></span><small>(서명)</small></span>' +
-          '<span class="bk-sum-sig"><em>보호자</em>' + (guardian ? '<b>' + esc(guardian) + '</b>' : '') + '<span class="bk-sum-sigline"></span><small>(서명)</small></span>' +
-        '</div>' +
-      '</div>' +
+      '<footer class="bk-sum-foot"><span>작성일 ' + esc(todayKo()) + '</span></footer>' +
     '</section>';
   }
 
@@ -854,17 +839,8 @@
               '<span class="bk-namehint">비우면 LUKA 그대로</span>' +
             '</div>' +
             '<div class="bk-sumfields" id="bkSumFields" hidden>' +
-              '<div class="bk-sumgrid">' +
-                '<div class="bk-sumf"><label class="bk-sumfl" for="bkSchool">학교</label>' +
-                  '<input class="bk-namein bk-sumfin" id="bkSchool" type="text" maxlength="24" autocomplete="off" placeholder="예: 서울잠원초등학교" value="' + esc(BK.summary.school || '') + '"></div>' +
-                '<div class="bk-sumf"><label class="bk-sumfl" for="bkGrade">학년·반·번호</label>' +
-                  '<input class="bk-namein bk-sumfin" id="bkGrade" type="text" maxlength="20" autocomplete="off" placeholder="예: 2학년 3반 12번" value="' + esc(BK.summary.grade || '') + '"></div>' +
-                '<div class="bk-sumf"><label class="bk-sumfl" for="bkGuardian">보호자 성명</label>' +
-                  '<input class="bk-namein bk-sumfin" id="bkGuardian" type="text" maxlength="16" autocomplete="off" placeholder="예: 윤진경" value="' + esc(BK.summary.guardian || '') + '"></div>' +
-                '<div class="bk-sumf wide"><label class="bk-sumfl" for="bkThought">느낀 점·배운 점</label>' +
-                  '<textarea class="bk-sumfin" id="bkThought" rows="2" maxlength="600" placeholder="비워 두면 여행 기록으로 자동 요약해 채워요 · 직접 쓰면 그대로 들어가요">' + esc(BK.summary.thought || '') + '</textarea></div>' +
-              '</div>' +
-              '<div class="bk-sumhint">학교 · 학년·반·번호 · 보호자는 비워 두면 빈 밑줄로 나와 손글씨 작성도 된답니다</div>' +
+              '<div class="bk-sumf"><label class="bk-sumfl" for="bkThought">느낀 점·배운 점</label>' +
+                '<textarea class="bk-sumfin" id="bkThought" rows="2" maxlength="600" placeholder="비워 두면 여행 기록으로 자동 요약해 채워요 · 직접 쓰면 그대로 들어가요">' + esc(BK.summary.thought || '') + '</textarea></div>' +
             '</div>' +
             '<div class="bk-pickhead2"><b>📸 사진 4장 고르기</b><span id="bkPickHint">' + esc(pickHintText(curKind)) + '</span></div>' +
             '<div class="bk-pickers" id="bkPickers"></div>' +
@@ -913,7 +889,7 @@
       const photoMeta = included === totalPhotos ? ('사진 ' + totalPhotos + '장') : ('사진 ' + included + '장 / 전체 ' + totalPhotos + '장');
       const kidLabel = '🎒 ' + kidName() + ' 여행 일기장';
       const metaHTML = curKind === 'summary'
-        ? '<b>📄 1장 요약본</b> · A4 세로 · 딱 1장 (학교 제출용) · 체험 사진 ' + coverPicks(t).length + '장 / 전체 ' + totalPhotos + '장'
+        ? '<b>📄 1장 요약본</b> · A4 세로 · 딱 1장 · 체험 사진 ' + coverPicks(t).length + '장 / 전체 ' + totalPhotos + '장'
         : '<b>' + (curKind === 'kid' ? esc(kidLabel) : '📖 가족 통합 책자') + '</b> · A4 세로 · 총 ' + pages + '장 (표지 1 + DAY ' + (t.days || []).length + ')' + ' · ' + photoMeta;
       sh.body.querySelector('#bkMeta').innerHTML = metaHTML;
       sh.body.querySelectorAll('.bk-seg button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-bk') === curKind));
@@ -921,7 +897,7 @@
       if (kidTab) kidTab.textContent = kidLabel;
       applyZoom();
     }
-    const SUM_FIELDS = { bkSchool: 'school', bkGrade: 'grade', bkGuardian: 'guardian', bkThought: 'thought' };
+    const SUM_FIELDS = { bkThought: 'thought' };
     sh.body.addEventListener('input', (e) => {
       const id = e.target && e.target.id;
       if (id === 'bkKidName') {
