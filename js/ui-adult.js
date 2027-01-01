@@ -1244,7 +1244,7 @@
           '</div>' +
           '<div class="mini-map-wrap" id="itGeoWrap" hidden>' +
             '<div class="mini-map-search">' +
-              '<input class="input" id="itGeoQ" placeholder="주소·검색어 (예: 미나토구 카이간 3-3-18)" autocomplete="off" spellcheck="false" aria-label="주소나 검색어">' +
+              '<input class="input" id="itGeoQ" placeholder="주소·검색어 · 33.588, 130.42" autocomplete="off" spellcheck="false" aria-label="주소나 검색어">' +
               '<button class="btn soft sm" type="button" id="itGeoGo">검색</button>' +
             '</div>' +
             '<div class="mini-map" id="itGeoMap" data-mm-map role="img" aria-label="위치 확인 지도"></div>' +

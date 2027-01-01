@@ -20,6 +20,11 @@
 - **v1.12.0-r2** (`sw.js` 캐시 `famtrip-v1.12.0-r2` · 화면 버전 `v1.12.0` 유지 · 🎨 앱 아이콘 교체 — 미니멀 2안 v2):
   - **아이콘**: `downloads/famtrip_icon_min_2_v2.png`(1024×1024)을 LANCZOS 리사이즈해 `icons/icon-512.png` · `icons/icon-192.png` · `icons/apple-touch-icon.png`(180) 교체 — 파스텔 스카이 블루 바탕 · **아빠(틸 스웨터·둥근 안경) 왼쪽 · 아들(노란 티) 가운데 · 엄마(코랄 톱·긴 갈색 웨이브) 오른쪽** · 테라코타 코랄 종이비행기 약 1.7배 확대(약 138×100 → 225×162px) · 점선 궤적 굵기 2배(6 → 12px)로 60px 홈 화면에서도 또렷 · 내용 경계 18–84%로 One UI 스쿼클(안전영역 72%) 안 (n=4~6 잘림 0px)
   - **캐시 버스팅**: 모든 아이콘 경로 `?v=1120r2` (`manifest.json` · `index.html` · `sw.js` CORE · `js/app.js` `ICON_SRC` · `js/book.js` `LOGO`) · `sw.js` 캐시 `famtrip-v1.12.0-r2` · `FT.VERSION` v1.12.0 그대로
+- **v1.12.0-r4** (`sw.js` 캐시 `famtrip-v1.12.0-r4` · 화면 버전 `v1.12.0` 유지 · 🗺️ 일정 지도 위치 수정·검색 수정):
+  - **검색어 정제(`cleanGeoQuery`)**: `하카타 역, 博多駅中央街 7 号線, 博多駅…` 같은 한·일 혼합·쉼표 문구에서 `호선·호·번 출구·도보 N분·지하철·출구·역` 노이즈를 제거하고 현지 주소 구간을 우선.
+  - **자동 검색 우선순위**: 저장된 `lat,lng` 최우선 → `mapUrl` 안의 `@lat,lng` / `!3d…!4d…` / `q=lat,lng` 좌표 직접 파싱 → `addressJa` → `addressEn` → 주소+`postalCode` → `name` → `postalCode` → `place`(예전 위치 메모). 일본 여행 문맥 확장(후쿠오카·하카타 등) + `종크호텔 하카타 → ZONK hotel Hakata` 별칭.
+  - **위치 수정 직통 해결**: 구글 지도 링크(좌표 포함) 또는 `위도, 경도`를 붙여넣으면 즉시 좌표를 뽑아 핀 이동(검색 버튼 없이도 input 즉시) · 검색 0건 안내 `한국어 호텔명 대신 영문·현지어 주소나 우편번호, 또는 구글 지도 좌표를 붙여넣어 보세요` · 단축 링크(`maps.app.goo.gl`) 안내 · 일정 모달 미니 지도에도 좌표 붙여넣기 지원 · 핀 드래그/지도 탭 그대로.
+  - 파일: `js/travel-map.js`(`cleanGeoQuery` · `stripGeoNoise` · `pinQueries` · `coordOf` · `applyEditCoords` · `japanContext` · ZONK 별칭) · `css/style.css`(`.ps-coordhint` `.ps-res-msg.ok`) · `js/ui-adult.js`(미니 지도 placeholder) · `sw.js`(캐시 `famtrip-v1.12.0-r4`).
 - **v1.12.0-r3** (`sw.js` 캐시 `famtrip-v1.12.0-r3` · 화면 버전 `v1.12.0` 유지 · 🌍 입국서류 · 택시 보기 세계 공통 · 🚕 택시 안내 문구 다국어 자동 판별):
   - **🌍 일본 전용 문구 정리** — 입국서류 시트 상단 태그 `입국신고서` · 숙소 폼 라벨 `영문 주소(입국신고서용)` · `현지어 주소(택시 기사님께 보여 줘요)`(기존 `addressJa` 필드명 그대로 유지 · 하위 호환). 안내 문구도 `여행지 호텔 주소를 채워 두세요` · `현지어 주소를 넣으면…`으로 일반화.
   - **🚕 택시 보기 상단 문구 12개 언어 자동 판별** — `ja`(このホテルまでお願いします) · `en`(Please take me to this hotel · 기본 폴백) · `zh-CN`(请送我到这家酒店) · `zh-HK`(唔該車我去呢間酒店 · 홍콩·마카오·광둥어) · `zh-TW`(請載我到這家飯店 · 대만) · `th` · `vi` · `fr` · `es` · `it` · `de` · `ko`. 여행 제목 · 현지어 주소 글자(히라가나·가타카나·한자·태국 문자·베트남어 발음표시 등) · 한국어/영어/현지 지명 키워드로 판별하며, 중화권은 **홍콩(zh-HK) → 대만(zh-TW) → 중국(zh-CN)** 우선순위로 분리.

@@ -5,6 +5,8 @@
    · 지도 라이브러리: 로컬 vendor/leaflet.* (오프라인 · CDN 차단에도 안전)
    · 타일: 공식 OpenStreetMap https://tile.openstreetmap.org/{z}/{x}/{y}.png
    · 좌표 검색: Nominatim (1초 간격 순차 · 찾은 좌표는 item/stay 에 저장해 다시 안 묻기)
+   · v1.12.0-r4: 주소·이름 검색어 정제(한·일 혼합·호선/역/도보 노이즈 제거 · addressJa/En → postal → name 우선)
+     · mapUrl 좌표(@lat,lng · !3d!4d · q=lat,lng) 직접 인식 · 위치 수정에서 구글 지도 링크/위도,경도 붙여넣기 즉시 핀 이동
    · 기간별 숙소(stays: checkIn/checkOut/place) 와 예전 trip.hotel 모두 store.js 의 stayForDate 가 맞춰 준다
    · 가족 사진은 절대 읽거나 보내지 않는다 (사진 코드 없음)
    ============================================================ */
@@ -41,9 +43,14 @@
   function coordOf(o) {
     if (!o) return null;
     const lat = numOrNull(o.lat), lng = numOrNull(o.lng);
-    if (lat == null || lng == null) return null;
-    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-    return { lat: lat, lng: lng };
+    if (lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat: lat, lng: lng };
+    /* v1.12.0-r4 — 저장된 lat/lng 가 없어도 mapUrl 안의 좌표(@lat,lng · !3d!4d · q=lat,lng)를 위치로 인정 */
+    const mu = String(o.mapUrl || '').trim();
+    if (mu) {
+      const c = parseMapCoords(mu);
+      if (c) return c;
+    }
+    return null;
   }
   function shortLabel(v, max) {
     const s = String(v == null ? '' : v).trim();
@@ -55,26 +62,41 @@
     if (!a || !b) return false;
     return Math.abs(a.lat - b.lat) < 0.0008 && Math.abs(a.lng - b.lng) < 0.0008;
   }
-  function pinQuery(pin) {
-    if (!pin) return '';
-    if (pin.type === 'stay') {
-      const s = pin.stay || {};
-      // 주소가 있으면 주소로 먼저 찾는다 (숙소 이름과 섞으면 Nominatim 검색이 잘 안 된다)
-      // v1.12.0-r1 — 일본어 주소(addressJa) → 위치(place) → 영문 주소(addressEn) → 이름 순
-      return String(s.addressJa || s.place || s.addressEn || s.address || s.name || '').trim();
-    }
-    return String((pin.item && pin.item.place) || '').trim();
+  /* v1.12.0-r4 — 숙소/일정 자동 검색어 우선순위
+     · addressJa → addressEn → (주소 + 우편번호) → name → postalCode → place(예전 위치 메모) → address
+     · 한·일 혼합·쉼표 문구는 cleanGeoQuery 로 정제(호선·호·역·출구·도보 제거 · 현지 주소 구간 우선) */
+  function pushGeoQuery(list, raw) {
+    const q = cleanGeoQuery(raw);
+    if (q && list.indexOf(q) < 0) list.push(q);
   }
-  /* v1.8.0-r4 — 숙소는 주소(place)로 못 찾으면 숙소 이름(name)으로도 한 번 더 찾아 본다 */
   function pinQueries(pin) {
     if (!pin) return [];
     if (pin.type === 'stay') {
       const s = pin.stay || {};
-      return [s.addressJa || s.place || s.address || '', s.place || '', s.addressEn || '', s.name || ''].map((x) => String(x || '').trim())
-        .filter((x, i, a) => x && a.indexOf(x) === i);
+      const addrJa = String(s.addressJa || '').trim();
+      const addrEn = String(s.addressEn || '').trim();
+      const postal = String(s.postalCode || '').trim().replace(/^〒\s*/, '');
+      const name = String(s.name || '').trim();
+      const out = [];
+      pushGeoQuery(out, addrJa);
+      pushGeoQuery(out, addrEn);
+      if (postal) {
+        if (addrJa) pushGeoQuery(out, addrJa + ' ' + postal);
+        if (addrEn) pushGeoQuery(out, addrEn + ' ' + postal);
+      }
+      pushGeoQuery(out, name);
+      pushGeoQuery(out, postal);
+      pushGeoQuery(out, s.place);
+      pushGeoQuery(out, s.address);
+      return out;
     }
-    const q = String((pin.item && pin.item.place) || '').trim();
-    return q ? [q] : [];
+    const out = [];
+    pushGeoQuery(out, pin.item && pin.item.place);
+    return out;
+  }
+  function pinQuery(pin) {
+    const list = pinQueries(pin);
+    return list.length ? list[0] : '';
   }
   function pinTitle(pin) {
     if (!pin) return '';
@@ -178,7 +200,47 @@
   }
 
   /* ========================================================== Nominatim (1초 간격 순차) */
-  function normQuery(q) { return String(q || '').trim().replace(/\s+/g, ' '); }
+  function normQuery(q) {
+    let s = String(q == null ? '' : q);
+    try { s = s.normalize('NFKC'); } catch (e) { /* ignore */ }
+    return s.trim().replace(/\s+/g, ' ');
+  }
+  /* v1.12.0-r4 — 검색어 정제: "하카타 역, 博多駅中央街 7 号線, 博多駅…" 처럼 한·일이 섞인 문구에서
+     노이즈(호선·호·번 출구·도보 N분·지하철·역 …)를 걷어내고, 현지 주소 구간을 우선한다 */
+  function stripGeoNoise(seg) {
+    let s = ' ' + String(seg == null ? '' : seg) + ' ';
+    s = s.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s*\[[^\]]*\]\s*/g, ' ').replace(/\s*【[^】]*】\s*/g, ' ');
+    s = s.replace(/https?:\/\/\S+/gi, ' ');
+    s = s.replace(/\d+\s*(?:호선|号線)/g, ' ');
+    s = s.replace(/(^|\s)\d+\s*호(?=\s|,|$)/g, ' ');
+    s = s.replace(/(^|\s)\d+\s*번\s*출구(?=\s|,|$)/g, ' ');
+    s = s.replace(/도보(?:로)?\s*\d*\s*분?(?:쯤|정도)?/g, ' ');
+    s = s.replace(/(^|\s)(?:지하철|전철|버스|정류장|출구|번출구|도보|약)(?=\s|,|$)/g, ' ');
+    s = s.replace(/(^|\s)역(?=\s|,|$)/g, ' ');
+    s = s.replace(/…+|\.{2,}/g, ' ');
+    s = s.replace(/[.,;:]+$/g, ' ');
+    s = s.replace(/\s+/g, ' ').trim();
+    return s;
+  }
+  function cleanGeoQuery(raw) {
+    let s = normQuery(raw).replace(/[“”"'`]/g, ' ');
+    if (!s) return '';
+    const hasHangul = (x) => /[\uAC00-\uD7A3]/.test(x);
+    const hasLocal = (x) => /[A-Za-z\u3040-\u30FF\u3400-\u9FFF\u0E00-\u0E7F\u0400-\u04FF]/.test(x);
+    const strongLocal = (x) => /[\u3040-\u30FF\u3400-\u9FFF\u0E00-\u0E7F\u0400-\u04FF]/.test(x) || /\d/.test(x) || x.trim().split(/\s+/).length >= 2;
+    const parts0 = s.split(/\s*[,，、;；|·•]\s*/).map(stripGeoNoise).filter(Boolean);
+    if (!parts0.length) return '';
+    let parts = parts0;
+    if (parts0.some(hasHangul) && parts0.some(hasLocal)) {
+      const nonKo = parts0.filter((p) => !(hasHangul(p) && !hasLocal(p)));
+      if (nonKo.length && nonKo.some(strongLocal)) parts = nonKo;
+    }
+    // 짧은 구간이 긴 구간에 들어 있으면 뺀다 ("博多駅" ⊂ "博多駅中央街")
+    parts = parts.filter((p, i) => !parts.some((o, j) => i !== j && o.length > p.length && o.indexOf(p) >= 0));
+    parts = parts.filter((t, i) => parts.indexOf(t) === i);
+    if (parts.length > 5) parts = parts.slice(0, 5);
+    return parts.join(', ').replace(/\s+/g, ' ').trim();
+  }
   function geocodeRaw(q) {
     const key = normQuery(q);
     if (!key) return Promise.resolve([]);
@@ -204,7 +266,7 @@
   const GEO_STRIP = ['도착', '출발', '입장', '체험', '방문', '산책', '구경', '쇼핑', '저녁', '점심', '아침', '브런치', '숙소', '호텔', '체크인', '체크아웃', '주변', '근처', '보기', '먹기', '타고', '가기', '사진', '투어', '코스', '에서', '으로', '까지'];
   const GEO_GENERIC = ['브리지', '타워', '공원', '박물관', '센터', '스토어', '시장', '거리', '숙소', '호텔', '타운', '플라자', '아쿠아리움', '전망대', '입구', '출구', '건물'];
   function fallbackQueries(q) {
-    const norm = normQuery(q);
+    const norm = cleanGeoQuery(q) || normQuery(q);
     const toks = norm.replace(/\([^)]*\)/g, ' ').replace(/[·|,/]/g, ' ').split(/\s+/)
       .filter((t) => t && !GEO_STRIP.includes(t) && !GEO_GENERIC.includes(t));
     const clean = toks.join(' ');
@@ -221,6 +283,8 @@
   /* 도쿄 여행에서 자주 쓰는 한국어 이름은 Nominatim 이 못 찾아, 일본어·영문 이름으로 한 번 더 찾아 본다.
      (여행 제목이나 숙소 주소에 도쿄·일본이 있을 때만. 모두 원래 검색이 0건일 때만 실행) */
   const TOKYO_ALIASES = [
+    /* v1.12.0-r4 — 후쿠오카(하카타) 한국어 음차 호텔명 → OSM 공식 영문 이름 */
+    [/종크\s*호텔|존크\s*호텔|zonk\s*hotel/i, 'ZONK hotel Hakata'],
     [/팀랩|team\s*lab/i, 'teamLab Borderless Azabudai Tokyo'],
     [/아쿠아\s*시티|aqua\s*city/i, 'Aqua City Odaiba'],
     [/레인보우\s*브리지|rainbow\s*bridge/i, 'Rainbow Bridge Tokyo'],
@@ -238,35 +302,38 @@
     [/도쿄역|tokyo\s*station/i, 'Tokyo Station'],
     [/피콕\s*스토어|피콕|peacock/i, 'Peacock Store Minato Tokyo']
   ];
-  function tokyoContext(t) {
+  function japanContext(t) {
     if (!t) return false;
-    const hay = [t.title || '', ((t.stays || []).map((s) => s && (s.addressJa || s.place || s.addressEn || s.address)).filter(Boolean).join(' '))].join(' ');
-    return /도쿄|일본|tokyo|japan|東京/i.test(hay);
+    const hay = [
+      t.title || '',
+      ((t.stays || []).map((s) => s && [s.name, s.addressJa, s.place, s.addressEn, s.address, s.postalCode].filter(Boolean).join(' ')).filter(Boolean).join(' ')),
+      ((t.itinerary || []).map((it) => it && [it.place, it.memo].filter(Boolean).join(' ')).filter(Boolean).join(' '))
+    ].join(' ');
+    return /[\u3040-\u30FF]|일본|도쿄|동경|오사카|후쿠오카|하카타|교토|오키나와|나하|삿포로|홋카이도|요코하마|나고야|고베|히로시마|가나자와|tokyo|japan|osaka|fukuoka|hakata|kyoto|okinawa|sapporo|nagoya|yokohama|kobe|hiroshima|kanazawa|日本|東京|大阪|福岡|博多|京都|沖縄|札幌|横浜|名古屋|神戸|広島|金沢/i.test(hay);
   }
   function aliasQueries(q, t) {
-    if (!tokyoContext(t)) return [];
+    if (!japanContext(t)) return [];
     const out = [];
     TOKYO_ALIASES.forEach(([re, en]) => { if (re.test(q) && out.indexOf(en) < 0) out.push(en); });
     return out;
   }
   function isJapanResult(r) { return /일본|日本|japan/i.test(String((r && r.display_name) || '')); }
   async function geocodeSmart(q, t) {
-    const original = normQuery(q);
+    const original = cleanGeoQuery(q) || normQuery(q);
     if (!original) return { results: [], matched: '' };
     let results;
     try { results = await geocodeRaw(original); } catch (e) { return null; }
-    const tokyo = tokyoContext(t);
-    if (results && results.length && (!tokyo || results.some(isJapanResult))) return { results: results, matched: original };
-    // 도쿄·일본 여행인데 결과가 전부 일본 밖(동명의 한국 장소 등)이면 일본 안 결과를 먼저 더 찾아본다.
-    // 그래도 일본 안 결과가 없으면(예: 인천공항 출발지) 원래 결과를 그대로 쓴다.
+    const jp = japanContext(t);
+    if (results && results.length && (!jp || results.some(isJapanResult))) return { results: results, matched: original };
+    // 일본 여행인데 결과가 전부 일본 밖(동명의 한국 장소 등)이거나 0건이면 별칭(한국어 음차 → 공식 영문)과 핵심 토큰으로 한 번 더 찾아본다.
     const alts = aliasQueries(original, t).concat(fallbackQueries(original)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 2);
     for (const alt of alts) {
       let r;
       try { r = await geocodeRaw(alt); } catch (e) { continue; }
       if (r && r.length) {
-        if (tokyo) {
-          const jp = r.filter(isJapanResult);
-          if (jp.length) return { results: jp, matched: alt };
+        if (jp) {
+          const jpr = r.filter(isJapanResult);
+          if (jpr.length) return { results: jpr, matched: alt };
         } else {
           return { results: r, matched: alt };
         }
@@ -852,9 +919,13 @@
       box.innerHTML = '<div class="ps-res-msg">' + esc(edit.searchError) + '</div>';
       return;
     }
+    if (edit.resultMsg) {
+      box.innerHTML = '<div class="ps-res-msg ok">' + esc(edit.resultMsg) + '</div>';
+      return;
+    }
     const list = edit.results || [];
     if (!list.length) {
-      box.innerHTML = '<div class="ps-res-msg">검색 결과가 없어요.<br>장소 이름을 더 자세히 적거나 영문·일문 이름으로도 검색해 보세요.</div>';
+      box.innerHTML = '<div class="ps-res-msg">검색 결과가 없어요.<br>한국어 호텔명 대신 영문·현지어 주소나 우편번호, 또는 구글 지도 좌표를 붙여넣어 보세요.</div>';
       return;
     }
     box.innerHTML = list.slice(0, 5).map((r, i) => {
@@ -897,22 +968,54 @@
     if (opts && opts.manual) {
       edit.geoLabel = '지도에서 직접 고른 위치';
       edit.selectedIdx = -1;
+      edit.resultMsg = '';
       renderEditResults(false);
     }
     updateEditGmap();
   }
 
+  function applyEditCoords(c, geoLabel, msg) {
+    if (!edit || !c) return;
+    edit.target = window.L.latLng(c.lat, c.lng);
+    if (edit.marker) edit.marker.setLatLng(edit.target);
+    edit.geoLabel = geoLabel || '좌표로 찍은 위치';
+    edit.results = [];
+    edit.selectedIdx = -1;
+    edit.searchError = '';
+    edit.resultMsg = msg || '';
+    renderEditResults(false);
+    updateEditGmap();
+    centerEditTarget();
+  }
   async function runEditSearch(q) {
     if (!edit) return;
-    const query = normQuery(q);
+    const raw = String(q == null ? '' : q).trim();
+    /* v1.12.0-r4 — 구글 지도 링크(좌표 포함)나 "33.588, 130.42" 를 붙여넣으면 검색 없이 바로 핀 이동 */
+    const direct = parseMapCoords(raw);
+    if (direct) {
+      edit.seq++;
+      applyEditCoords(direct, '좌표로 찍은 위치', '📍 좌표를 찾았어요 · ' + direct.lat.toFixed(5) + ', ' + direct.lng.toFixed(5) + ' 로 핀을 옮겼어요. 아래 [이 위치로 저장]을 눌러 주세요.');
+      return;
+    }
+    if (isShortMapLink(raw)) {
+      edit.seq++;
+      edit.results = [];
+      edit.resultMsg = '';
+      edit.searchError = '단축 링크는 앱에서 좌표를 읽을 수 없어요. 구글 지도에서 장소를 길게 눌러 나오는 좌표(33.588, 130.42)나 주소를 붙여넣어 보세요.';
+      renderEditResults(false);
+      return;
+    }
+    const query = cleanGeoQuery(raw) || normQuery(raw);
     if (!query) {
       edit.searchError = '';
+      edit.resultMsg = '';
       edit.results = [];
       renderEditResults(false);
       return;
     }
     const seq = ++edit.seq;
     edit.searchError = '';
+    edit.resultMsg = '';
     renderEditResults(true);
     const out = await searchPlace(query, state && state.t);
     if (!edit || edit.seq !== seq) return;
@@ -975,14 +1078,15 @@
             '<button class="sheet-close" id="ftmEditClose" type="button" aria-label="닫기">✕</button>' +
           '</div>' +
           '<label class="field">' +
-            '<span>장소 다시 검색</span>' +
+            '<span>장소 다시 검색 · 구글 지도 링크 / 좌표 붙여넣기</span>' +
             '<div class="ps-searchrow">' +
               '<div class="ps-inputwrap"><span class="ps-searchico" aria-hidden="true">🔍</span>' +
-                '<input class="input ps-searchinput" id="ftmEditQ" type="text" value="' + esc(query) + '" aria-label="장소 다시 검색" autocomplete="off" spellcheck="false">' +
+                '<input class="input ps-searchinput" id="ftmEditQ" type="text" value="' + esc(query) + '" aria-label="장소 다시 검색" autocomplete="off" spellcheck="false" placeholder="주소 · 장소 이름 · 구글 지도 링크 · 33.588, 130.42">' +
               '</div>' +
               '<button class="ps-go" id="ftmEditSearch" type="button">검색</button>' +
             '</div>' +
           '</label>' +
+          '<div class="ps-coordhint">💡 구글 지도 공유 링크(좌표 포함)나 <b>위도, 경도</b>를 붙여넣으면 바로 핀을 옮겨요.</div>' +
           '<div class="ps-results" id="ftmEditResults" role="radiogroup" aria-label="검색 결과"></div>' +
           '<div class="ps-editfoot">' +
             '<a class="btn ghost deep ps-fbtn" id="ftmEditGmap" href="' + esc(gmapCoordsUrl(target)) + '" target="_blank" rel="noopener">구글맵 확인</a>' +
@@ -1003,7 +1107,7 @@
     edit = {
       root: root, map: map, marker: marker, pin: pin, target: null,
       geoLabel: geoLabel, query: query, results: null, selectedIdx: -1,
-      seq: 0, searchError: ''
+      seq: 0, searchError: '', resultMsg: ''
     };
     edit.target = L.latLng(target.lat, target.lng);
     marker.on('dragend', () => {
@@ -1030,6 +1134,7 @@
         edit.selectedIdx = i;
         edit.geoLabel = String(r.display_name || r.name || '').trim() || '지도에서 고른 장소';
         edit.target = L.latLng(lat, lon);
+        edit.resultMsg = '';
         if (edit.marker) edit.marker.setLatLng(edit.target);
         renderEditResults(false);
         updateEditGmap();
@@ -1059,6 +1164,17 @@
     if (qInput) {
       qInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); runEditSearch(qInput.value); }
+      });
+      /* v1.12.0-r4 — 지도 링크나 좌표를 붙여넣는 순간(또는 입력하는 즉시) 검색 없이 핀 이동 */
+      qInput.addEventListener('input', () => {
+        if (!edit || !qInput) return;
+        const raw = qInput.value.trim();
+        if (!raw) return;
+        const c = parseMapCoords(raw);
+        if (c) {
+          edit.seq++;
+          applyEditCoords(c, '좌표로 찍은 위치', '📍 좌표를 찾았어요 · ' + c.lat.toFixed(5) + ', ' + c.lng.toFixed(5) + ' 로 핀을 옮겼어요. 아래 [이 위치로 저장]을 눌러 주세요.');
+        }
       });
     }
 
@@ -1278,14 +1394,35 @@
       return true;
     }
     async function search(q) {
-      const query = normQuery(q);
       if (st.destroyed) return;
-      if (!query) {
+      const raw = String(q == null ? '' : q).trim();
+      if (!raw) {
         st.results = []; st.error = '';
         renderRes(false);
         setInfo('주소나 검색어를 넣고 [검색]을 눌러 주세요');
         return;
       }
+      /* v1.12.0-r4 — 좌표·구글 지도 링크 붙여넣기 즉시 찍기 */
+      const direct = parseMapCoords(raw);
+      if (direct) {
+        st.seq++;
+        st.results = []; st.error = ''; st.selectedIdx = -1;
+        st.geoLabel = '좌표로 찍은 위치';
+        const ll0 = window.L.latLng(direct.lat, direct.lng);
+        placeMarker(window.L, ll0);
+        setTarget(ll0, false);
+        try { st.map.setView(ll0, 16, { animate: false }); } catch (e) { /* ignore */ }
+        setInfo('📍 좌표로 찾았어요 · ' + direct.lat.toFixed(5) + ', ' + direct.lng.toFixed(5), 'ok');
+        return;
+      }
+      if (isShortMapLink(raw)) {
+        st.results = [];
+        st.error = '단축 링크는 앱에서 좌표를 읽을 수 없어요. 구글 지도에서 장소를 길게 눌러 나오는 좌표(33.588, 130.42)나 주소를 붙여넣어 보세요.';
+        renderRes(false);
+        setInfo(st.error, 'err');
+        return;
+      }
+      const query = cleanGeoQuery(raw) || normQuery(raw);
       const seq = ++st.seq;
       st.error = '';
       renderRes(true);
@@ -1304,7 +1441,7 @@
       st.selectedIdx = -1;
       renderRes(false);
       if (!st.results.length) {
-        setInfo('검색 결과가 없어요. 지도를 직접 눌러 위치를 찍어 보세요.');
+        setInfo('검색 결과가 없어요. 한국어 호텔명 대신 영문·현지어 주소나 우편번호, 또는 구글 지도 좌표를 붙여넣어 보세요.');
         return;
       }
       selectIdx(0, true);
@@ -1502,7 +1639,8 @@
     open: openMap, close: closeOverlay, _geocodeCache: geoCache,
     mountMiniPicker: mountMiniPicker, searchPlaces: searchPlace,
     mountCompact: mountCompact, destroyCompact: destroyCompact,
-    parseMapCoords: parseMapCoords, isShortMapLink: isShortMapLink, _pinQueries: pinQueries
+    parseMapCoords: parseMapCoords, isShortMapLink: isShortMapLink, _pinQueries: pinQueries,
+    _pinQuery: pinQuery, _cleanGeoQuery: cleanGeoQuery, _coordOf: coordOf
   };
   FT.parseMapCoords = parseMapCoords;
 })(window.FT = window.FT || {});
