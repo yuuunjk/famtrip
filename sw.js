@@ -71,8 +71,9 @@
    · v1.12.0: 🛍️ 쇼핑 사진 구글 드라이브 동기화(최대 640px JPEG 0.72 압축 · 기존 IndexedDB 사진 자동 업로드 · 다른 기기 자동 내려받기 · 삭제 시 드라이브 정리 · 구형 Apps Script 우아한 폴백) · 🔎 ＋ 위시리스트에서 상품 이름으로 Gemini 검색(원어 제품명 · 가격 · 구매처 · 사진 · 바로 담기)
    · v1.12.0-r1: 🏨 숙소 🚕 택시 보기 · 📋 입국서류 — 숙소에 우편번호 · 영문 주소 · 일본어 주소 · 전화번호(선택 입력)
      · 숙소 카드에 🚕 택시 보기(흰 바탕 고대비 전체 화면: このホテルまでお願いします + 호텔명 + 일본어 주소 + 우편번호 + 전화번호) · 📋 입국서류(호텔명 · 우편번호 · 영문 주소 · 전화번호 줄별 복사 + 전체 복사)
-     · 값이 비면 조용히 「기간별 숙소 관리에서 주소 입력」 안내 → 숙소 수정 모달 · 구글 지도 검색 · 숙소 근처 매장 검색에 일본어 주소 우선 활용 · stays[] 드라이브 동기화에 새 필드 포함 · sw 캐시 famtrip-v1.12.0-r1 (FT.VERSION v1.12.0 유지) */
-const CACHE = 'famtrip-v1.12.0-r1';
+     · 값이 비면 조용히 「기간별 숙소 관리에서 주소 입력」 안내 → 숙소 수정 모달 · 구글 지도 검색 · 숙소 근처 매장 검색에 일본어 주소 우선 활용 · stays[] 드라이브 동기화에 새 필드 포함 · sw 캐시 famtrip-v1.12.0-r1 (FT.VERSION v1.12.0 유지)
+   · v1.12.0-r2: 🎨 앱 아이콘 교체 — 미니멀 2안 v2 (아빠 왼쪽 · 아들 가운데(노란 티) · 엄마 오른쪽 · 테라코타 코랄 종이비행기 약 1.7배 확대 · 더 굵고 큰 점선 궤적 · 파스텔 스카이 블루) · 아이콘 경로 캐시 버스팅 ?v=1120r2 (FT.VERSION v1.12.0 유지) */
+const CACHE = 'famtrip-v1.12.0-r2';
 const CORE = [
   './',
   './index.html',
@@ -99,9 +100,9 @@ const CORE = [
   './js/shop.js',
   './js/book.js',
   './js/app.js',
-  './icons/icon-192.png?v=130r3',
-  './icons/icon-512.png?v=130r3',
-  './icons/apple-touch-icon.png?v=130r3',
+  './icons/icon-192.png?v=1120r2',
+  './icons/icon-512.png?v=1120r2',
+  './icons/apple-touch-icon.png?v=1120r2',
   './assets/fonts/busanM.woff2',
   './assets/fonts/busanB.woff2',
   './assets/fonts/Gaegu-Bold.woff2',

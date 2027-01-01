@@ -22,7 +22,7 @@
   const S = FT.Store;
   const esc = S.esc;
   const A = FT.Actions = FT.Actions || {};
-  const LOGO = 'icons/icon-192.png?v=130r6';
+  const LOGO = 'icons/icon-192.png?v=1120r2';
 
   /* ---------------------------------------------------------- helpers */
   function koLong(iso) {

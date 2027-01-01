@@ -117,7 +117,7 @@
     return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none"><path d="M3 11.5 21 4l-4.2 15.5-5.2-5.3-3.1 2.7.2-4.3z" fill="#fff"/><path d="M8.8 12.6 21 4" stroke="#CBE0D0" stroke-width="1.3" stroke-linecap="round"/></svg>';
   }
   /* v1.4.0 — 하트 아이콘 맞춤 부티크: 아이콘 스프라이트(index.html)를 쓰는 선 아이콘 */
-  const ICON_SRC = 'icons/icon-192.png?v=130r3';
+  const ICON_SRC = 'icons/icon-192.png?v=1120r2';
   function icon(id, cls) {
     return '<svg class="ic' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#' + id + '"/></svg>';
   }
