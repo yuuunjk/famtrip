@@ -2907,7 +2907,7 @@
     const nameLang = /[\uAC00-\uD7A3]/.test(name) ? 'ko' : 'ja';
     const rows = [
       { key: 'name', ico: '🏨', label: '호텔명', val: name, lang: nameLang },
-      { key: 'postal', ico: '〒', label: '우편번호', val: postal, lang: '' },
+      { key: 'postal', ico: '✉️', label: '우편번호', val: postal, lang: '' },
       { key: 'addrEn', ico: '🌍', label: '영문 주소', val: addrEn, lang: 'en' },
       { key: 'phone', ico: '☎', label: '전화번호', val: phone, lang: '' }
     ];
@@ -3050,7 +3050,7 @@
         /* v1.12.0-r3 — 🛂 입국서류 · 🚕 현지 택시용 주소 (모두 선택 입력) */
         '<div class="stay-addr-head"><span>🛂 입국서류 · 택시용 주소 (선택)</span><small>여행지 호텔 주소를 채워 두세요</small></div>' +
         '<div class="row2">' +
-          '<label class="field"><span>우편번호</span><input class="input" id="stPostal" maxlength="12" autocomplete="off" placeholder="예: 160-0023" value="' + esc(base.postalCode || '') + '"></label>' +
+          '<label class="field"><span>우편번호</span><input class="input" id="stPostal" maxlength="12" autocomplete="off" placeholder="예: 160-0023 · 110 · 75001" value="' + esc(base.postalCode || '') + '"></label>' +
           '<label class="field"><span>호텔 전화번호</span><input class="input" id="stPhone" maxlength="24" inputmode="tel" autocomplete="off" placeholder="예: +81-3-5326-8609" value="' + esc(base.phone || '') + '"></label>' +
         '</div>' +
         '<label class="field"><span>영문 주소 <em>입국신고서용</em></span><input class="input" id="stAddrEn" maxlength="140" autocomplete="off" spellcheck="false" lang="en" placeholder="예: 4-1-9 Nishi-Shinjuku, Shinjuku-ku, Tokyo" value="' + esc(base.addressEn || '') + '"></label>' +
