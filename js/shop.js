@@ -377,7 +377,8 @@
     return here[0] || S.staysAll(t)[0] || null;
   }
   function nearLoc(t, stay) {
-    if (stay) return [stay.name, stay.place].filter(Boolean).join(' ');
+    /* v1.12.0-r1 — 일본어 주소(addressJa) → 위치(place) → 숙소 이름 순으로 가까운 매장 검색어를 정한다 */
+    if (stay) return String(stay.addressJa || stay.place || stay.name || '').trim();
     return String(t.title || '').trim();
   }
   function nearUrl(ja, loc) {
@@ -397,7 +398,7 @@
         '<div class="nb-txt">' +
           '<span class="nb-kick">' + (stay ? '지금 묵는 숙소 기준' : '여행 지역 기준') + '</span>' +
           '<b>' + esc(stay ? stay.name : t.title) + '</b>' +
-          '<small>' + esc(stay ? ([stay.place, dates].filter(Boolean).join(' · ') || '숙소 주소가 비어 있어요') : '숙소를 등록하면 숙소 주소 주변으로 더 정확하게 찾아요') + '</small>' +
+          '<small>' + esc(stay ? ([(stay.addressJa || stay.place), dates].filter(Boolean).join(' · ') || '숙소 주소가 비어 있어요') : '숙소를 등록하면 숙소 주소 주변으로 더 정확하게 찾아요') + '</small>' +
         '</div>' +
         (stay ? '<a class="nb-map" href="' + esc(S.stayMapLink(stay)) + '" target="_blank" rel="noopener noreferrer">지도</a>' : '') +
       '</div>' +

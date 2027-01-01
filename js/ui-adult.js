@@ -148,6 +148,13 @@
   const ICO = function (id) { return FT.UI.icon(id); };
 
   /* ========================================================== v1.3.0 기간별 숙소 (v1.4.0 스테이 바) */
+  /* v1.12.0-r1 — 🚕 택시 보기 · 📋 입국서류 두 버튼 (숙소 카드 · 태블릿 숙소 정보 줄에서 함께 쓴다) */
+  function stayQuickHTML(s, cls) {
+    return '<div class="stay-quick' + (cls ? ' ' + cls : '') + '" role="group" aria-label="' + esc(s.name) + ' 주소 바로 쓰기">' +
+      '<button class="stay-q taxi" type="button" data-act="stay-taxi" data-id="' + esc(s.id) + '">🚕 택시 보기</button>' +
+      '<button class="stay-q entry" type="button" data-act="stay-entry" data-id="' + esc(s.id) + '">📋 입국서류</button>' +
+    '</div>';
+  }
   function stayCardHTML(t, s) {
     const placeLine = [s.place, s.memo].filter(Boolean).join(' · ');
     const nights = Math.max(0, S.daysBetween(s.checkIn, s.checkOut));
@@ -163,6 +170,8 @@
           (placeLine ? '<div class="stay-place">' + esc(placeLine) + '</div>' : '') + '</div>' +
         '<a class="gm stay-map" href="' + esc(link) + '" target="_blank" rel="noopener">' + ICO('i-pin') + '구글맵</a>' +
       '</div>' +
+      /* v1.12.0-r1 — 🚕 택시 보기 · 🛂 입국서류: 일본 호텔 주소를 기사님께 보여 주거나 비짓재팬웹·입국신고서로 복사 */
+      stayQuickHTML(s) +
       '<div class="stay-foot"><span class="stay-dates">' + ICO('i-cal') + esc(dateTxt) + '</span>' +
         (attN ? '<button class="stay-att" type="button" data-act="stay-att" data-id="' + esc(s.id) + '" aria-label="' + esc(s.name) + ' 예약서 ' + attN + '개 보기">📄 예약서 ' + attN + '</button>' : '') +
         '<button class="stay-manage" type="button" data-act="manage-stays">기간별 숙소 관리' + ICO('i-chev-r') + '</button></div>' +
@@ -178,6 +187,12 @@
     }
     return '<div class="stay-area"><button class="stay-none add" type="button" data-act="manage-stays">' +
       '<span class="sn-ico">' + ICO('i-bed') + '</span><b>숙소 추가</b><small>기간별로 묶어 관리해요' + ICO('i-chev-r') + '</small></button></div>';
+  }
+  /* v1.12.0-r1 — 경로 화면: 그 날 묵는 숙소가 있을 때만 숙소 카드를 보여 준다 (없는 날은 아무것도 바뀌지 않음 · 태블릿 가로 ≥1000은 왼쪽 숙소 정보 카드가 대신함) */
+  function dayStayCardsHTML(t, day) {
+    const here = S.staysForDay(t, day);
+    if (!here.length) return '';
+    return '<div class="stay-area day-stays">' + here.map((s) => stayCardHTML(t, s)).join('') + '</div>';
   }
 
   /* ========================================================== ① 경로 (v1.8.0 단순·간편) */
@@ -309,7 +324,7 @@
       body = blocks.length ? '<div class="v18-route-all">' + blocks.join('') + '</div>'
         : '<div class="empty-day"><div class="ed-ico">🗺️</div><b>아직 일정이 없어요</b><span>＋ 추가 → 일정 추가로 첫 장소를 넣어 보세요.</span></div>';
     } else {
-      body = routeDayBlock(t, day, { menu: true }) + (undecided ? '' : routeDiaryCard(t, day));
+      body = dayStayCardsHTML(t, day) + routeDayBlock(t, day, { menu: true }) + (undecided ? '' : routeDiaryCard(t, day));
     }
     /* v1.9.0 — 태블릿 가로(≥1000px) 2열: 왼쪽 컬럼 = 컴팩트 지도 + 항공·숙소 정보 (폰·세로에서는 그대로 1열) */
     const left = '<div class="v18-route-left">' + mapCard + routeSideInfoHTML(t) + '</div>';
@@ -322,9 +337,12 @@
     const stays = S.staysAll(t);
     const flights = Array.isArray(t.flights) ? t.flights : [];
     const stayHtml = stays.length
-      ? stays.map((s) => '<div class="v18-si-row">' +
-          '<span class="v18-si-ico" aria-hidden="true">🏨</span>' +
-          '<span class="v18-si-tx"><b>' + esc(s.name) + '</b><small>' + esc([S.shortDate(s.checkIn) + '–' + S.shortDate(s.checkOut), s.place].filter(Boolean).join(' · ')) + '</small></span>' +
+      ? stays.map((s) => '<div class="v18-si-stay">' +
+          '<div class="v18-si-row">' +
+            '<span class="v18-si-ico" aria-hidden="true">🏨</span>' +
+            '<span class="v18-si-tx"><b>' + esc(s.name) + '</b><small>' + esc([S.shortDate(s.checkIn) + '–' + S.shortDate(s.checkOut), s.addressJa || s.place].filter(Boolean).join(' · ')) + '</small></span>' +
+          '</div>' +
+          stayQuickHTML(s, 'si-quick') +
         '</div>').join('')
       : '<div class="v18-si-empty">아직 숙소가 없어요</div>';
     const flHtml = flights.length
@@ -1121,6 +1139,15 @@
       FT.Attach.openViewer({ attachments: st.attachments, kicker: '🏨 숙소 예약서', title: st.name });
     },
     'add-stay': function () { openStayForm(null); },
+    /* v1.12.0-r1 — 🚕 택시 보기 · 📋 입국서류 */
+    'stay-taxi': function (el) {
+      const t = trip(); const st = t && t.stays.find((x) => x.id === el.getAttribute('data-id'));
+      if (st) openStayTaxi(st);
+    },
+    'stay-entry': function (el) {
+      const t = trip(); const st = t && t.stays.find((x) => x.id === el.getAttribute('data-id'));
+      if (st) openStayEntry(st);
+    },
     'edit-stay': function (el) {
       const t = trip(); const st = t && t.stays.find((x) => x.id === el.getAttribute('data-id'));
       if (!st) return;
@@ -2773,6 +2800,145 @@
     });
   }
 
+  /* ========================================================== v1.12.0-r1 🚕 택시 보기 · 📋 입국서류 */
+  let taxiEl = null;
+  function onTaxiKey(e) { if (e.key === 'Escape') closeStayTaxi(); }
+  function closeStayTaxi() {
+    if (taxiEl && taxiEl.parentNode) taxiEl.parentNode.removeChild(taxiEl);
+    taxiEl = null;
+    document.removeEventListener('keydown', onTaxiKey);
+    document.body.classList.remove('taxi-lock');
+  }
+  /* 값이 비어 있을 때 조용히 숙소 주소 입력으로 안내 */
+  function openStayAddressGuide(st, kind) {
+    const taxi = kind === 'taxi';
+    const sh = FT.UI.openSheet({
+      kicker: '🏨 ' + (taxi ? '택시용 주소' : '입국서류 정보'),
+      title: taxi ? '택시용 주소가 아직 없어요' : '입국서류 정보가 아직 없어요',
+      body: '<div class="note-box">' + (taxi
+          ? '일본어 주소를 넣으면 택시 기사님께 <b>큰 글씨</b>로 보여 줄 수 있어요. 없으면 영문 주소 → 위치 순서로 보여 줘요.'
+          : '우편번호 · 영문 주소 · 전화번호를 넣으면 비짓재팬웹·입국신고서에 <b>바로 복사</b>할 수 있어요.') + '</div>' +
+        '<div class="sheet-foot">' +
+          '<button class="btn primary" type="button" id="stayGuideEdit">기간별 숙소 관리에서 주소 입력</button>' +
+          '<button class="btn ghost" type="button" id="stayGuideClose">닫기</button>' +
+        '</div>'
+    });
+    sh.body.querySelector('#stayGuideEdit').addEventListener('click', () => { FT.UI.closeAllSheets(); openStayForm(st); });
+    sh.body.querySelector('#stayGuideClose').addEventListener('click', () => sh.close());
+  }
+  /* 🚕 택시 기사님께 핸드폰 화면을 그대로 보여 주는 전체 화면 — 흰 바탕 · 진한 글씨 고대비 */
+  function openStayTaxi(st) {
+    if (!st) return;
+    const name = String(st.name || '').trim();
+    const addrJa = String(st.addressJa || '').trim();
+    const addrEn = String(st.addressEn || '').trim();
+    const place = String(st.place || '').trim();
+    const address = addrJa || addrEn || place;
+    if (!address) { openStayAddressGuide(st, 'taxi'); return; }
+    const postal = S.stayPostal ? S.stayPostal(st) : String(st.postalCode || '').trim();
+    const phone = String(st.phone || '').trim();
+    const hasHangul = /[\uAC00-\uD7A3]/.test(name);
+    const addrLang = addrJa ? 'ja' : (addrEn ? 'en' : 'ko');
+    closeStayTaxi();
+    const el = document.createElement('div');
+    el.className = 'taxi-screen';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', name + ' 택시 기사님께 보여 줄 주소');
+    el.innerHTML =
+      '<div class="taxi-top">' +
+        '<span class="taxi-kick">🚕 택시 기사님께 보여 주세요</span>' +
+        '<button class="taxi-close" type="button" aria-label="닫기" data-taxi="close">✕</button>' +
+      '</div>' +
+      '<div class="taxi-body"><div class="taxi-inner">' +
+        '<div class="taxi-phrase" lang="ja">このホテルまでお願いします</div>' +
+        '<div class="taxi-phrase-ko">이 호텔로 가 주세요</div>' +
+        '<div class="taxi-name" lang="' + (hasHangul ? 'ko' : 'ja') + '">' + esc(name) + '</div>' +
+        '<div class="taxi-rule" aria-hidden="true"></div>' +
+        '<div class="taxi-addr" lang="' + addrLang + '">' + esc(address) + '</div>' +
+        (postal ? '<div class="taxi-postal" lang="ja">〒 ' + esc(postal) + '</div>' : '') +
+        (phone ? '<div class="taxi-phone">☎ ' + esc(phone) + '</div>' : '') +
+      '</div></div>' +
+      '<div class="taxi-foot"><button class="taxi-done" type="button" data-taxi="close">닫기</button></div>';
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-taxi="close"]')) closeStayTaxi();
+    });
+    document.body.appendChild(el);
+    document.body.classList.add('taxi-lock');
+    document.addEventListener('keydown', onTaxiKey);
+    taxiEl = el;
+  }
+  /* 📋 입국서류 — 호텔명 · 우편번호 · 영문 주소 · 전화번호를 줄별 복사 / 전체 복사 */
+  function openStayEntry(st) {
+    if (!st) return;
+    const name = String(st.name || '').trim();
+    const postal = S.stayPostal ? S.stayPostal(st) : String(st.postalCode || '').trim();
+    const addrEn = String(st.addressEn || '').trim();
+    const phone = String(st.phone || '').trim();
+    if (!postal && !addrEn && !phone) { openStayAddressGuide(st, 'entry'); return; }
+    const nameLang = /[\uAC00-\uD7A3]/.test(name) ? 'ko' : 'ja';
+    const rows = [
+      { key: 'name', ico: '🏨', label: '호텔명', val: name, lang: nameLang },
+      { key: 'postal', ico: '〒', label: '우편번호', val: postal, lang: '' },
+      { key: 'addrEn', ico: '🌍', label: '영문 주소', val: addrEn, lang: 'en' },
+      { key: 'phone', ico: '☎', label: '전화번호', val: phone, lang: '' }
+    ];
+    const byKey = {};
+    rows.forEach((r) => { byKey[r.key] = r; });
+    const missing = rows.some((r) => !r.val);
+    const allText = rows.filter((r) => r.val).map((r) => r.label + ': ' + r.val).join('\n');
+    const rowsHTML = rows.map((r) => {
+      const has = !!r.val;
+      return '<div class="entry-row' + (has ? '' : ' empty') + '" data-row="' + r.key + '">' +
+        '<span class="entry-ico" aria-hidden="true">' + r.ico + '</span>' +
+        '<div class="entry-tx"><small>' + r.label + '</small>' +
+          (has
+            ? '<b' + (r.lang ? ' lang="' + r.lang + '"' : '') + '>' + esc(r.val) + '</b>'
+            : '<b class="none">비어 있음</b>') +
+        '</div>' +
+        (has ? '<button class="entry-copy" type="button" data-copy="' + r.key + '" aria-label="' + r.label + ' 복사">복사</button>' : '') +
+      '</div>';
+    }).join('');
+    const sh = FT.UI.openSheet({
+      kicker: '🛂 비짓재팬웹 · 입국신고서',
+      title: '📋 입국서류 정보',
+      body: '<div class="entry-list">' + rowsHTML + '</div>' +
+        (missing ? '<div class="entry-miss"><span>빠진 칸은 숙소 관리에서 넣을 수 있어요.</span><button class="entry-miss-btn" type="button" id="entryEdit">숙소 관리에서 주소 입력</button></div>' : '') +
+        '<div class="sheet-foot">' +
+          '<button class="btn primary" type="button" id="entryAll">📋 전체 복사</button>' +
+          '<button class="btn ghost" type="button" id="entryClose">닫기</button>' +
+        '</div>'
+    });
+    sh.body.addEventListener('click', async (e) => {
+      const cp = e.target.closest('[data-copy]');
+      if (cp) {
+        const r = byKey[cp.getAttribute('data-copy')];
+        if (!r || !r.val) return;
+        const ok = await copyToClipboard(r.val);
+        if (ok) {
+          cp.textContent = '✓ 복사됨'; cp.classList.add('done');
+          setTimeout(() => { if (cp.isConnected) { cp.textContent = '복사'; cp.classList.remove('done'); } }, 1500);
+        } else {
+          FT.UI.toast('복사하지 못했어요 · 칸을 길게 눌러 직접 복사해 주세요', { ms: 2600 });
+        }
+        return;
+      }
+      if (e.target.closest('#entryEdit')) { FT.UI.closeAllSheets(); openStayForm(st); return; }
+      if (e.target.closest('#entryClose')) { sh.close(); }
+    });
+    const allBtn = sh.body.querySelector('#entryAll');
+    if (allBtn) allBtn.addEventListener('click', async () => {
+      const ok = await copyToClipboard(allText);
+      if (ok) {
+        allBtn.textContent = '✓ 전체 복사됨';
+        FT.UI.toast('입국서류 정보를 전체 복사했어요', { ms: 1800 });
+        setTimeout(() => { if (allBtn.isConnected) allBtn.textContent = '📋 전체 복사'; }, 1600);
+      } else {
+        FT.UI.toast('복사하지 못했어요 · 길게 눌러 직접 복사해 주세요', { ms: 2600 });
+      }
+    });
+  }
+
   /* ========================================================== v1.3.0 기간별 숙소 관리 */
   function openStayManager() {
     const t = trip();
@@ -2790,6 +2956,9 @@
           ((s.place || s.memo) ? '<small class="si-memo">' + esc([s.place, s.memo].filter(Boolean).join(' · ')) + '</small>' : '') +
           '<span class="si-links">' +
             (mapHref ? '<a class="si-map" href="' + esc(mapHref) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(s.name) + ' 구글지도에서 열기">📍 지도</a>' : '') +
+            /* v1.12.0-r1 — 숙소 관리 줄에서도 바로 🚕 택시 보기 · 📋 입국서류 (시트 안이라 data-st 로 직접 받는다) */
+            '<button class="si-q taxi" type="button" data-st="taxi" data-id="' + esc(s.id) + '" aria-label="' + esc(s.name) + ' 택시 보기">🚕 택시</button>' +
+            '<button class="si-q entry" type="button" data-st="entry" data-id="' + esc(s.id) + '" aria-label="' + esc(s.name) + ' 입국서류">📋 입국서류</button>' +
             (attN ? '<button class="si-att" type="button" data-st="att" data-id="' + s.id + '" aria-label="' + esc(s.name) + ' 예약서 ' + attN + '개 보기">📄 예약서 ' + attN + '</button>' : '') +
           '</span>' +
           '</span>' +
@@ -2799,7 +2968,7 @@
       }).join('');
       sh.body.querySelector('#stayMgr').innerHTML =
         (all.length ? '<div class="stay-list">' + rows + '</div>' : '<div class="empty-line">아직 숙소가 없어요.<br>아래 ＋ 숙소 추가로 기간별 숙소를 넣어 보세요.</div>') +
-        '<div class="note-box">🌙 숙소는 <b>체크인 ~ 체크아웃 기간</b> 동안 그 날들의 일정 위에 요약 바가 보여요. 기간이 겹치지 않게 여러 곳을 넣어도 돼요.</div>' +
+        '<div class="note-box">🌙 숙소는 <b>체크인 ~ 체크아웃 기간</b> 동안 그 날들의 일정 위에 요약 바가 보여요. 기간이 겹치지 않게 여러 곳을 넣어도 돼요.<br>🛂 우편번호·영문 주소·일본어 주소·전화번호를 넣어 두면 숙소 카드의 <b>🚕 택시 보기 · 📋 입국서류</b>에서 바로 써요.</div>' +
         '<div class="sheet-foot"><button class="btn primary" type="button" id="stayAdd">＋ 숙소 추가</button><button class="btn ghost" type="button" id="stayDone">닫기</button></div>';
     }
     sh.body.addEventListener('click', async (e) => {
@@ -2812,6 +2981,8 @@
       const st = t.stays.find((x) => x.id === id);
       if (!st) return;
       if (act === 'att') { FT.Attach.openViewer({ attachments: st.attachments, kicker: '🏨 숙소 예약서', title: st.name }); return; }
+      if (act === 'taxi') { openStayTaxi(st); return; }
+      if (act === 'entry') { openStayEntry(st); return; }
       if (act === 'edit') { sh.close(); openStayForm(st); return; }
       if (act === 'del') {
         const ok = await FT.UI.confirm({ title: '「' + st.name + '」 숙소를 지울까요?', message: S.stayRangeText(st) + ' 기간의 숙소예요.', okLabel: '지우기', danger: true });
@@ -2831,7 +3002,7 @@
     const today = ui().day && days.indexOf(ui().day) >= 0 ? ui().day : days[0];
     const tIdx = days.indexOf(today);
     const nextDay = days[Math.min(days.length - 1, Math.max(0, tIdx) + 1)] || today;
-    const base = stay || { name: '', checkIn: today, checkOut: nextDay, place: '', mapUrl: '', memo: '', lat: null, lng: null, geoLabel: '' };
+    const base = stay || { name: '', checkIn: today, checkOut: nextDay, place: '', mapUrl: '', memo: '', postalCode: '', addressEn: '', addressJa: '', phone: '', lat: null, lng: null, geoLabel: '' };
     /* v1.8.0-r7 — 숙소 모달: 미니 지도 피커 제거 · 구글지도 앱 주소(공유 링크) 입력 · 바로 열기 */
     const hasGeo = base.lat != null && base.lng != null && Number.isFinite(Number(base.lat)) && Number.isFinite(Number(base.lng));
     const baseMapUrl = S.normalizeStayMapInput((stay && stay.mapUrl) || '');
@@ -2848,11 +3019,19 @@
           '<label class="field"><span>체크아웃</span><select class="input" id="stOut">' + dayOpts(base.checkOut) + '</select></label>' +
         '</div>' +
         '<label class="field"><span>위치 (선택)</span><input class="input" id="stPlace" maxlength="60" placeholder="예: 하카타역 지하철 1번 출구 앞" value="' + esc(base.place) + '"></label>' +
+        /* v1.12.0-r1 — 🛂 입국서류(비짓재팬웹) · 🚕 일본 택시용 주소 (모두 선택 입력) */
+        '<div class="stay-addr-head"><span>🛂 입국서류 · 택시용 주소 (선택)</span><small>일본 호텔이면 채워 두세요</small></div>' +
+        '<div class="row2">' +
+          '<label class="field"><span>우편번호</span><input class="input" id="stPostal" maxlength="12" autocomplete="off" placeholder="예: 160-0023" value="' + esc(base.postalCode || '') + '"></label>' +
+          '<label class="field"><span>호텔 전화번호</span><input class="input" id="stPhone" maxlength="24" inputmode="tel" autocomplete="off" placeholder="예: +81-3-5326-8609" value="' + esc(base.phone || '') + '"></label>' +
+        '</div>' +
+        '<label class="field"><span>영문 주소 <em>입국서류 · 비짓재팬웹용</em></span><input class="input" id="stAddrEn" maxlength="140" autocomplete="off" spellcheck="false" lang="en" placeholder="예: 4-1-9 Nishi-Shinjuku, Shinjuku-ku, Tokyo" value="' + esc(base.addressEn || '') + '"></label>' +
+        '<label class="field"><span>일본어 주소 <em>택시 기사님께 보여 줘요</em></span><input class="input" id="stAddrJa" maxlength="140" autocomplete="off" lang="ja" placeholder="예: 東京都新宿区西新宿4-1-9" value="' + esc(base.addressJa || '') + '"></label>' +
         /* v1.8.0-r7 — 구글지도 앱 주소 입력칸 + 🗺️ 구글지도에서 열기 (미니 지도 피커는 뺐다) */
         '<label class="field"><span>구글지도 앱 주소 (선택)</span><input class="input" id="stMap" inputmode="url" autocomplete="off" spellcheck="false" placeholder="구글지도 앱 공유 링크(maps.app.goo.gl 등)를 붙여넣으세요" value="' + esc(baseMapUrl) + '"></label>' +
         '<div class="stay-map-tools">' +
           '<button class="btn soft sm stay-map-open" type="button" id="stMapOpen">🗺️ 구글지도에서 열기</button>' +
-          '<span class="stay-map-tip">비워 두면 숙소 이름·위치로 검색해요</span>' +
+          '<span class="stay-map-tip">비워 두면 숙소 이름·일본어 주소·위치로 검색해요</span>' +
         '</div>' +
         '<div class="map-url-msg" id="stMapMsg" hidden></div>' +
         '<label class="field"><span>메모 (선택)</span><input class="input" id="stMemo" maxlength="60" placeholder="예: 조식 포함 · 7층 가족 트윈" value="' + esc(base.memo) + '"></label>' +
@@ -2906,6 +3085,7 @@
     const mapInput = $('#stMap');
     const mapOpenBtn = $('#stMapOpen');
     const placeInput = $('#stPlace');
+    const addrJaInput = $('#stAddrJa');
     const nameInput = $('#stName');
     const basePlace = String((stay && stay.place) || '').trim();
     const baseName = String((stay && stay.name) || '').trim();
@@ -2944,13 +3124,15 @@
     /* 🗺️ 구글지도에서 열기 — 주소가 있으면 그 주소로, 비어 있으면 숙소 이름·위치로 검색 */
     function openGoogleMapsForStay() {
       const norm = mapUrlFromInput(false);
+      /* v1.12.0-r1 — 검색할 때는 일본어 주소 → 위치 순서 */
+      const placeQ = addrJaInput.value.trim() || placeInput.value.trim();
       let url = '';
       if (norm) {
         url = /^https?:\/\//i.test(norm)
           ? norm
-          : S.mapsSearchLink([norm, placeInput.value.trim(), nameInput.value.trim()].filter(Boolean).join(' '));
+          : S.mapsSearchLink([norm, placeQ, nameInput.value.trim()].filter(Boolean).join(' '));
       } else {
-        const q = [nameInput.value.trim(), placeInput.value.trim()].filter(Boolean).join(' ');
+        const q = [nameInput.value.trim(), placeQ].filter(Boolean).join(' ');
         if (!q) { FT.UI.toast('숙소 이름이나 위치를 먼저 넣어 주세요'); return; }
         url = S.mapsSearchLink(q);
       }
@@ -2979,12 +3161,15 @@
       } else if (editing && hasGeo && name === baseName && place === basePlace && mapUrl === baseMapUrl) {
         lat = Number(base.lat); lng = Number(base.lng); geoLabel = String(base.geoLabel || '').trim() || '저장된 위치';
       }
-      const data = { name: name, checkIn: checkIn, checkOut: checkOut, place: place, mapUrl: mapUrl, memo: $('#stMemo').value.trim(), attachments: atts, lat: lat, lng: lng, geoLabel: geoLabel };
+      const data = { name: name, checkIn: checkIn, checkOut: checkOut, place: place, mapUrl: mapUrl, memo: $('#stMemo').value.trim(),
+        postalCode: $('#stPostal').value.trim(), addressEn: $('#stAddrEn').value.trim(), addressJa: $('#stAddrJa').value.trim(), phone: $('#stPhone').value.trim(),
+        attachments: atts, lat: lat, lng: lng, geoLabel: geoLabel };
       ui().day = checkIn;
       if (editing) S.updateStay(t, stay.id, data);
       else S.addStay(t, data);
       if (more) {
         $('#stName').value = ''; $('#stPlace').value = ''; $('#stMap').value = ''; $('#stMemo').value = '';
+        $('#stPostal').value = ''; $('#stAddrEn').value = ''; $('#stAddrJa').value = ''; $('#stPhone').value = '';
         atts = []; refreshAtts();
         setGeoMsg('');
         $('#stName').focus();

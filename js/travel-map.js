@@ -60,7 +60,8 @@
     if (pin.type === 'stay') {
       const s = pin.stay || {};
       // 주소가 있으면 주소로 먼저 찾는다 (숙소 이름과 섞으면 Nominatim 검색이 잘 안 된다)
-      return String(s.place || s.address || s.name || '').trim();
+      // v1.12.0-r1 — 일본어 주소(addressJa) → 위치(place) → 영문 주소(addressEn) → 이름 순
+      return String(s.addressJa || s.place || s.addressEn || s.address || s.name || '').trim();
     }
     return String((pin.item && pin.item.place) || '').trim();
   }
@@ -69,7 +70,7 @@
     if (!pin) return [];
     if (pin.type === 'stay') {
       const s = pin.stay || {};
-      return [s.place || s.address || '', s.name || ''].map((x) => String(x || '').trim())
+      return [s.addressJa || s.place || s.address || '', s.place || '', s.addressEn || '', s.name || ''].map((x) => String(x || '').trim())
         .filter((x, i, a) => x && a.indexOf(x) === i);
     }
     const q = String((pin.item && pin.item.place) || '').trim();
@@ -239,7 +240,7 @@
   ];
   function tokyoContext(t) {
     if (!t) return false;
-    const hay = [t.title || '', ((t.stays || []).map((s) => s && (s.place || s.address)).filter(Boolean).join(' '))].join(' ');
+    const hay = [t.title || '', ((t.stays || []).map((s) => s && (s.addressJa || s.place || s.addressEn || s.address)).filter(Boolean).join(' '))].join(' ');
     return /도쿄|일본|tokyo|japan|東京/i.test(hay);
   }
   function aliasQueries(q, t) {

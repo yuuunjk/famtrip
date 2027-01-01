@@ -402,6 +402,9 @@
         id: s.id || uid('st'), name: String(s.name || '').trim() || '숙소',
         checkIn: checkIn, checkOut: checkOut,
         place: String(s.place || '').trim(), mapUrl: normalizeStayMapInput(s.mapUrl), memo: String(s.memo || '').trim(),
+        // v1.12.0-r1 — 🛂 입국서류(비짓재팬웹) · 🚕 일본 택시용 주소 (선택 입력 · 예전 숙소는 빈 값)
+        postalCode: String(s.postalCode || '').trim(), addressEn: String(s.addressEn || '').trim(),
+        addressJa: String(s.addressJa || '').trim(), phone: String(s.phone || '').trim(),
         // v1.3.0-r1 — 🗺️ 일정 지도에서 저장한 좌표·표시 이름
         lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim(),
         // v1.8.0-r1 — 📄 숙소 예약서 파일(PDF · 이미지) 첨부
@@ -419,7 +422,8 @@
         t.stays.push({
           id: h.id || uid('st'), name: hName, checkIn: hIn, checkOut: hOut,
           place: String(h.place || h.address || '').trim(), mapUrl: normalizeStayMapInput(h.mapUrl || h.url || ''),
-          memo: String(h.memo || '').trim(), lat: numOrNull(h.lat), lng: numOrNull(h.lng), geoLabel: String(h.geoLabel || '').trim()
+          memo: String(h.memo || '').trim(), postalCode: '', addressEn: '', addressJa: '', phone: '',
+          lat: numOrNull(h.lat), lng: numOrNull(h.lng), geoLabel: String(h.geoLabel || '').trim()
         });
         delete t.hotel;
       }
@@ -827,7 +831,16 @@
     if (stay && stay.lat != null && stay.lng != null && isFinite(Number(stay.lat)) && isFinite(Number(stay.lng))) {
       return 'https://www.google.com/maps/search/?api=1&query=' + Number(stay.lat).toFixed(6) + ',' + Number(stay.lng).toFixed(6);
     }
-    return mapsSearchLink([(stay && stay.name) || '', (stay && stay.place) || '', u].filter(Boolean).join(' '));
+    /* v1.12.0-r1 — 일본어 주소(addressJa)가 있으면 검색어로 먼저 쓴다 · 없으면 기존 위치(place) */
+    const addr = String((stay && (stay.addressJa || stay.place)) || '').trim();
+    return mapsSearchLink([(stay && stay.name) || '', addr, u].filter(Boolean).join(' '));
+  }
+  /* v1.12.0-r1 — 우편번호 표시: 앞의 〒 를 떼고, 7자리 숫자면 3-4 로 끊는다 (1600023 → 160-0023) */
+  function stayPostal(stay) {
+    const p = String((stay && stay.postalCode) || '').trim().replace(/^〒\s*/, '');
+    const compact = p.replace(/\s+/g, '');
+    if (/^[0-9]{7}$/.test(compact)) return compact.slice(0, 3) + '-' + compact.slice(3);
+    return p;
   }
   /** 이 날(date)에 묵는 숙소 — 체크인일 ~ 체크아웃일까지 보여 준다 */
   function staysForDay(trip, date) {
@@ -869,6 +882,8 @@
     const item = {
       id: uid('st'), name: name, checkIn: checkIn, checkOut: checkOut,
       place: String(s.place || '').trim(), mapUrl: normalizeStayMapInput(s.mapUrl), memo: String(s.memo || '').trim(),
+      postalCode: String(s.postalCode || '').trim(), addressEn: String(s.addressEn || '').trim(),
+      addressJa: String(s.addressJa || '').trim(), phone: String(s.phone || '').trim(),
       lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim(),
       attachments: normAttachments(s.attachments)
     };
@@ -887,6 +902,11 @@
     if (patch && patch.place != null) it.place = String(it.place || '').trim();
     if (patch && patch.mapUrl != null) it.mapUrl = normalizeStayMapInput(it.mapUrl);
     if (patch && patch.memo != null) it.memo = String(it.memo || '').trim();
+    // v1.12.0-r1 — 🛂 입국서류 · 🚕 택시용 주소
+    if (patch && 'postalCode' in patch) it.postalCode = String(patch.postalCode || '').trim();
+    if (patch && 'addressEn' in patch) it.addressEn = String(patch.addressEn || '').trim();
+    if (patch && 'addressJa' in patch) it.addressJa = String(patch.addressJa || '').trim();
+    if (patch && 'phone' in patch) it.phone = String(patch.phone || '').trim();
     // v1.3.0-r1 — 숙소 이름·위치가 바뀌면 예전 좌표는 비운다 (지도에서 새로 찾도록)
     if ((it.name !== oldName || it.place !== oldPlace) && !(patch && ('lat' in patch || 'lng' in patch))) {
       it.lat = null; it.lng = null; it.geoLabel = '';
@@ -1639,7 +1659,7 @@
     extractMapUrl: extractMapUrl, normalizeStayMapInput: normalizeStayMapInput,
     dayLabel: dayLabel, setDayLabel: setDayLabel, swapDays: swapDays,
     stayMapLink: stayMapLink, staysForDay: staysForDay, staysAll: staysAll, stayForDate: stayForDate,
-    stayPeriodLabel: stayPeriodLabel, stayRangeText: stayRangeText,
+    stayPeriodLabel: stayPeriodLabel, stayRangeText: stayRangeText, stayPostal: stayPostal,
     addStay: addStay, updateStay: updateStay, deleteStay: deleteStay,
     addFlight: addFlight, updateFlight: updateFlight, deleteFlight: deleteFlight, safeCheckinUrl: safeCheckinUrl,
     addExpense: addExpense, updateExpense: updateExpense, deleteExpense: deleteExpense,
