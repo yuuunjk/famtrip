@@ -20,6 +20,9 @@
 - **v1.12.0-r2** (`sw.js` 캐시 `famtrip-v1.12.0-r2` · 화면 버전 `v1.12.0` 유지 · 🎨 앱 아이콘 교체 — 미니멀 2안 v2):
   - **아이콘**: `downloads/famtrip_icon_min_2_v2.png`(1024×1024)을 LANCZOS 리사이즈해 `icons/icon-512.png` · `icons/icon-192.png` · `icons/apple-touch-icon.png`(180) 교체 — 파스텔 스카이 블루 바탕 · **아빠(틸 스웨터·둥근 안경) 왼쪽 · 아들(노란 티) 가운데 · 엄마(코랄 톱·긴 갈색 웨이브) 오른쪽** · 테라코타 코랄 종이비행기 약 1.7배 확대(약 138×100 → 225×162px) · 점선 궤적 굵기 2배(6 → 12px)로 60px 홈 화면에서도 또렷 · 내용 경계 18–84%로 One UI 스쿼클(안전영역 72%) 안 (n=4~6 잘림 0px)
   - **캐시 버스팅**: 모든 아이콘 경로 `?v=1120r2` (`manifest.json` · `index.html` · `sw.js` CORE · `js/app.js` `ICON_SRC` · `js/book.js` `LOGO`) · `sw.js` 캐시 `famtrip-v1.12.0-r2` · `FT.VERSION` v1.12.0 그대로
+- **v1.12.0-r5** (`sw.js` 캐시 `famtrip-v1.12.0-r5` · 화면 버전 `v1.12.0` 유지 · 🚕 택시 보기 언어 선택 칩 바 제거):
+  - 사용자 피드백 `이렇게 내가 고르는 거 아니라 여행하는 나라에 맞춤으로 알아서 골라서 쓰라는 거였어`로 택시 화면 상단 가로 언어 칩 바(`.taxi-langs`)를 **완전히 제거**. `detectTaxiLang` 자동 판별은 그대로 두어 여행 제목·주소 글자에 맞는 현지어 문구 **한 줄만** 표시(일본어·영어·중국 간체·홍콩 광둥어·대만 번체·태국어·베트남어·프랑스어·스페인어·이탈리아어·독일어·한국어). 예전 `stay.taxiLang` 저장값은 무시해 칩으로 골랐던 값이 자동 판별을 덮지 않게 함.
+  - 파일: `js/ui-adult.js`(`openStayTaxi` 칩·`pickLang` 제거) · `js/store.js`(`detectTaxiLang` 저장값 무시) · `css/style.css`(`.taxi-langs` `.taxi-lang` 제거) · `sw.js`(캐시 `famtrip-v1.12.0-r5`).
 - **v1.12.0-r4** (`sw.js` 캐시 `famtrip-v1.12.0-r4` · 화면 버전 `v1.12.0` 유지 · 🗺️ 일정 지도 위치 수정·검색 수정):
   - **검색어 정제(`cleanGeoQuery`)**: `하카타 역, 博多駅中央街 7 号線, 博多駅…` 같은 한·일 혼합·쉼표 문구에서 `호선·호·번 출구·도보 N분·지하철·출구·역` 노이즈를 제거하고 현지 주소 구간을 우선.
   - **자동 검색 우선순위**: 저장된 `lat,lng` 최우선 → `mapUrl` 안의 `@lat,lng` / `!3d…!4d…` / `q=lat,lng` 좌표 직접 파싱 → `addressJa` → `addressEn` → 주소+`postalCode` → `name` → 번지 없는 동네 이름뿐인 주소 → `postalCode` → `place`(예전 위치 메모). 일본 여행 문맥 확장(후쿠오카·하카타 등) + `종크호텔 하카타 → ZONK hotel Hakata` 별칭.

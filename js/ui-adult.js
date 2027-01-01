@@ -2827,7 +2827,7 @@
     sh.body.querySelector('#stayGuideClose').addEventListener('click', () => sh.close());
   }
   /* 🚕 택시 기사님께 핸드폰 화면을 그대로 보여 주는 전체 화면 — 흰 바탕 · 진한 글씨 고대비
-     v1.12.0-r3 — 나라별 현지 언어 12종 자동 판별 + 위쪽 칩으로 1탭 변경 (고른 언어는 숙소에 기억) */
+     v1.12.0-r5 — 나라별 현지 언어 12종을 여행지·주소 글자로 자동 판별해 그 문구 하나만 깔끔하게 (선택 칩 없음) */
   function openStayTaxi(st) {
     if (!st) return;
     const t = trip();
@@ -2848,16 +2848,11 @@
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
     el.setAttribute('aria-label', name + ' 택시 기사님께 보여 줄 주소');
-    const chips = S.TAXI_LANGS.map((l) =>
-      '<button class="taxi-lang' + (l.code === info.code ? ' active' : '') + '" type="button" role="tab" data-taxi-lang="' + esc(l.code) + '" aria-selected="' + (l.code === info.code ? 'true' : 'false') + '" aria-label="' + esc(l.label + ' · ' + l.native) + '">' +
-        '<span class="tl-flag" aria-hidden="true">' + l.flag + '</span>' + esc(l.label) + '</button>'
-    ).join('');
     el.innerHTML =
       '<div class="taxi-top">' +
         '<span class="taxi-kick">🚕 택시 기사님께 보여 주세요</span>' +
         '<button class="taxi-close" type="button" aria-label="닫기" data-taxi="close">✕</button>' +
       '</div>' +
-      '<div class="taxi-langs" role="tablist" aria-label="안내 문구 언어">' + chips + '</div>' +
       '<div class="taxi-body"><div class="taxi-inner">' +
         '<div class="taxi-phrase" id="taxiPhrase" lang="' + esc(info.code) + '">' + esc(info.phrase) + '</div>' +
         '<div class="taxi-phrase-ko">이 호텔로 가 주세요</div>' +
@@ -2868,33 +2863,13 @@
         (phone ? '<div class="taxi-phone">☎ ' + esc(phone) + '</div>' : '') +
       '</div></div>' +
       '<div class="taxi-foot"><button class="taxi-done" type="button" data-taxi="close">닫기</button></div>';
-    function pickLang(code) {
-      const next = S.taxiLangInfo(code);
-      const ph = el.querySelector('#taxiPhrase');
-      if (ph) { ph.textContent = next.phrase; ph.setAttribute('lang', next.code); }
-      el.querySelectorAll('.taxi-lang').forEach((b) => {
-        const on = b.getAttribute('data-taxi-lang') === next.code;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-selected', on ? 'true' : 'false');
-      });
-      /* 고른 언어를 이 숙소에 기억 (드라이브 동기화에도 함께 실린다) */
-      if (t && st.id) S.updateStay(t, st.id, { taxiLang: next.code });
-    }
     el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-taxi="close"]')) { closeStayTaxi(); return; }
-      const chip = e.target.closest('[data-taxi-lang]');
-      if (chip) pickLang(chip.getAttribute('data-taxi-lang'));
+      if (e.target.closest('[data-taxi="close"]')) closeStayTaxi();
     });
     document.body.appendChild(el);
     document.body.classList.add('taxi-lock');
     document.addEventListener('keydown', onTaxiKey);
     taxiEl = el;
-    const strip = el.querySelector('.taxi-langs');
-    const act = strip && strip.querySelector('.taxi-lang.active');
-    if (strip && act) {
-      const sr = strip.getBoundingClientRect(), cr = act.getBoundingClientRect();
-      strip.scrollLeft += (cr.left - sr.left) - (strip.clientWidth - cr.width) / 2;
-    }
   }
   /* 📋 입국서류 — 호텔명 · 우편번호 · 영문 주소 · 전화번호를 줄별 복사 / 전체 복사 */
   function openStayEntry(st) {

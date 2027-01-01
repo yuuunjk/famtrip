@@ -405,7 +405,7 @@
         // v1.12.0-r1 — 🛂 입국서류 · 🚕 현지 택시용 주소 (선택 입력 · 예전 숙소는 빈 값)
         postalCode: String(s.postalCode || '').trim(), addressEn: String(s.addressEn || '').trim(),
         addressJa: String(s.addressJa || '').trim(), phone: String(s.phone || '').trim(),
-        // v1.12.0-r3 — 🚕 택시 안내 문구 언어(사용자가 1탭으로 고른 값 · 비어 있으면 자동 판별)
+        // v1.12.0-r3 → r5 — 예전 선택값 보존(자동 판별에는 쓰지 않는다)
         taxiLang: normTaxiLang(s.taxiLang),
         // v1.3.0-r1 — 🗺️ 일정 지도에서 저장한 좌표·표시 이름
         lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim(),
@@ -939,8 +939,7 @@
   /* 🚕 택시 문구 언어 자동 판별: 저장된 선택 → 현지어 주소 → 숙소 글자 → 여행 제목 → 여행 전체 → 국내(ko) → 영어 기본 */
   function detectTaxiLang(trip, stay) {
     const st = stay || {};
-    const saved = normTaxiLang(st.taxiLang);
-    if (saved) return saved;
+    /* v1.12.0-r5 — 선택 칩 제거: 예전에 저장된 taxiLang 이 있어도 무시하고 여행지·주소로 자동 판별만 한다 */
     const localAddr = String(st.addressJa || '').trim();
     if (localAddr) {
       const byScript = taxiScriptLang(localAddr, true);
@@ -1059,7 +1058,7 @@
     if (patch && 'addressEn' in patch) it.addressEn = String(patch.addressEn || '').trim();
     if (patch && 'addressJa' in patch) it.addressJa = String(patch.addressJa || '').trim();
     if (patch && 'phone' in patch) it.phone = String(patch.phone || '').trim();
-    // v1.12.0-r3 — 🚕 택시 안내 문구 언어 (빈 값이면 자동 판별로 돌아감)
+    // v1.12.0-r3 → r5 — 예전 선택값 보존용 (자동 판별에는 쓰지 않는다)
     if (patch && 'taxiLang' in patch) it.taxiLang = normTaxiLang(patch.taxiLang);
     // v1.3.0-r1 — 숙소 이름·위치가 바뀌면 예전 좌표는 비운다 (지도에서 새로 찾도록)
     if ((it.name !== oldName || it.place !== oldPlace) && !(patch && ('lat' in patch || 'lng' in patch))) {
