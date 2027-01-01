@@ -402,9 +402,11 @@
         id: s.id || uid('st'), name: String(s.name || '').trim() || '숙소',
         checkIn: checkIn, checkOut: checkOut,
         place: String(s.place || '').trim(), mapUrl: normalizeStayMapInput(s.mapUrl), memo: String(s.memo || '').trim(),
-        // v1.12.0-r1 — 🛂 입국서류(비짓재팬웹) · 🚕 일본 택시용 주소 (선택 입력 · 예전 숙소는 빈 값)
+        // v1.12.0-r1 — 🛂 입국서류 · 🚕 현지 택시용 주소 (선택 입력 · 예전 숙소는 빈 값)
         postalCode: String(s.postalCode || '').trim(), addressEn: String(s.addressEn || '').trim(),
         addressJa: String(s.addressJa || '').trim(), phone: String(s.phone || '').trim(),
+        // v1.12.0-r3 — 🚕 택시 안내 문구 언어(사용자가 1탭으로 고른 값 · 비어 있으면 자동 판별)
+        taxiLang: normTaxiLang(s.taxiLang),
         // v1.3.0-r1 — 🗺️ 일정 지도에서 저장한 좌표·표시 이름
         lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim(),
         // v1.8.0-r1 — 📄 숙소 예약서 파일(PDF · 이미지) 첨부
@@ -422,7 +424,7 @@
         t.stays.push({
           id: h.id || uid('st'), name: hName, checkIn: hIn, checkOut: hOut,
           place: String(h.place || h.address || '').trim(), mapUrl: normalizeStayMapInput(h.mapUrl || h.url || ''),
-          memo: String(h.memo || '').trim(), postalCode: '', addressEn: '', addressJa: '', phone: '',
+          memo: String(h.memo || '').trim(), postalCode: '', addressEn: '', addressJa: '', phone: '', taxiLang: '',
           lat: numOrNull(h.lat), lng: numOrNull(h.lng), geoLabel: String(h.geoLabel || '').trim()
         });
         delete t.hotel;
@@ -825,6 +827,155 @@
     if (c) return c;
     return s.replace(/\s+/g, ' ');
   }
+  /* ========================================================== v1.12.0-r3 🚕 택시 안내 문구 다국어
+     · 나라별 현지 언어 12종(일본 · 영어 · 중국 간체 · 홍콩 광둥어 · 대만 번체 · 태국 · 베트남 · 프랑스 · 스페인 · 이탈리아 · 독일 · 한국)
+     · 여행 제목 · 숙소 주소 글자(히라가나·가타카나·한자·태국어·베트남어 등) · 영문/한국어 지명 키워드로 자동 판별 */
+  const TAXI_LANGS = [
+    { code: 'ja', label: '일본어', flag: '🇯🇵', native: '日本語', phrase: 'このホテルまでお願いします' },
+    { code: 'en', label: '영어', flag: '🇺🇸', native: 'English', phrase: 'Please take me to this hotel' },
+    { code: 'zh-CN', label: '중국(간체)', flag: '🇨🇳', native: '简体中文', phrase: '请送我到这家酒店' },
+    { code: 'zh-HK', label: '홍콩(광둥어)', flag: '🇭🇰', native: '香港粵語', phrase: '唔該車我去呢間酒店' },
+    { code: 'zh-TW', label: '대만(번체)', flag: '🇹🇼', native: '繁體中文', phrase: '請載我到這家飯店' },
+    { code: 'th', label: '태국어', flag: '🇹🇭', native: 'ไทย', phrase: 'กรุณาพาไปโรงแรมนี้' },
+    { code: 'vi', label: '베트남어', flag: '🇻🇳', native: 'Tiếng Việt', phrase: 'Làm ơn chở tôi đến khách sạn này' },
+    { code: 'fr', label: '프랑스어', flag: '🇫🇷', native: 'Français', phrase: "Veuillez m'emmener à cet hôtel" },
+    { code: 'es', label: '스페인어', flag: '🇪🇸', native: 'Español', phrase: 'Por favor, lléveme a este hotel' },
+    { code: 'it', label: '이탈리아어', flag: '🇮🇹', native: 'Italiano', phrase: 'Per favore, mi porti a questo hotel' },
+    { code: 'de', label: '독일어', flag: '🇩🇪', native: 'Deutsch', phrase: 'Bitte bringen Sie mich zu diesem Hotel' },
+    { code: 'ko', label: '한국어', flag: '🇰🇷', native: '한국어', phrase: '이 호텔로 가 주세요' }
+  ];
+  const TAXI_LANG_MAP = {};
+  TAXI_LANGS.forEach((x) => { TAXI_LANG_MAP[x.code] = x; });
+  function normTaxiLang(v) {
+    const raw = String(v == null ? '' : v).trim();
+    if (!raw) return '';
+    const low = raw.toLowerCase().replace(/_/g, '-');
+    const hit = TAXI_LANGS.find((x) => x.code.toLowerCase() === low);
+    return hit ? hit.code : '';
+  }
+  function taxiLangInfo(code) { return TAXI_LANG_MAP[normTaxiLang(code)] || TAXI_LANG_MAP.en; }
+  function taxiPhrase(code) { return taxiLangInfo(code).phrase; }
+
+  /* 지명 키워드 — 한국어 · 영어 · 현지 표기. 라틴 문자는 단어 경계로만 찾는다 (US ⊂ museum 방지) */
+  const TAXI_PLACE_WORDS = {
+    ja: ['일본', '도쿄', '동경', '오사카', '후쿠오카', '하카타', '교토', '오키나와', '나하', '삿포로', '홋카이도', '요코하마', '나고야', '고베', '아사쿠사', '신주쿠', '시부야', '긴자', '우에노', '이케부쿠로', '도톤보리', '하라주쿠', '도쿄 디즈니', '후지산', '하코네', '가마쿠라', '닛코', '히로시마', '마쓰야마', '구마모토', '가고시마', '가나자와', '도야마', '유니버설 스튜디오 재팬',
+      'Japan', 'Tokyo', 'Osaka', 'Fukuoka', 'Hakata', 'Kyoto', 'Okinawa', 'Naha', 'Sapporo', 'Hokkaido', 'Yokohama', 'Nagoya', 'Kobe', 'Asakusa', 'Shinjuku', 'Shibuya', 'Ginza', 'Ueno', 'Ikebukuro', 'Dotonbori', 'Harajuku', 'Hakone', 'Kamakura', 'Nikko', 'Hiroshima', 'Matsuyama', 'Kumamoto', 'Kagoshima', 'Kanazawa', 'Toyama', 'JR Pass',
+      '日本', '東京', '大阪', '福岡', '博多', '京都', '沖縄', '札幌', '横浜', '名古屋', '神戸', '奈良', '浅草', '新宿', '渋谷', '銀座', '上野', '池袋', '道頓堀', '原宿', '箱根', '鎌倉', '日光', '広島', '金沢', '富山'],
+    en: ['영국', '런던', '잉글랜드', '맨체스터', '에든버러', '리버풀', '옥스퍼드', '케임브리지', '미국', '뉴욕', '로스앤젤레스', '샌프란시스코', '하와이', '호놀룰루', '와이키키', '괌', '사이판', '시카고', '라스베이거스', '시애틀', '보스턴', '워싱턴', '올랜도', '플로리다', '캘리포니아', '호주', '시드니', '멜버른', '브리즈번', '골드코스트', '캐나다', '밴쿠버', '토론토', '몬트리올', '뉴질랜드', '오클랜드', '싱가포르', '필리핀', '세부', '보라카이', '마닐라', '인도', '뉴델리', '뭄바이', '몰디브', '스리랑카', '남아프리카', '케이프타운', '두바이', '아부다비', '카타르', '도하', '이스라엘', '터키', '이스탄불', '아랍에미리트',
+      'US', 'USA', 'U.S.A.', 'United States', 'America', 'American', 'UK', 'U.K.', 'United Kingdom', 'England', 'Britain', 'British', 'London', 'Manchester', 'Edinburgh', 'Liverpool', 'Oxford', 'Cambridge', 'New York', 'Los Angeles', 'San Francisco', 'Hawaii', 'Honolulu', 'Waikiki', 'Guam', 'Saipan', 'Chicago', 'Las Vegas', 'Seattle', 'Boston', 'Washington', 'Orlando', 'Florida', 'California', 'Australia', 'Sydney', 'Melbourne', 'Brisbane', 'Gold Coast', 'Canada', 'Vancouver', 'Toronto', 'Montreal', 'New Zealand', 'Auckland', 'Singapore', 'Philippines', 'Cebu', 'Boracay', 'Manila', 'India', 'New Delhi', 'Mumbai', 'Maldives', 'Sri Lanka', 'Cape Town', 'Dubai', 'Abu Dhabi', 'Qatar', 'Doha', 'Istanbul', 'Turkey', 'UAE'],
+    'zh-CN': ['중국', '중국본토', '베이징', '북경', '상하이', '상해', '청두', '시안', '광저우', '선전', '항저우', '난징', '충칭', '우한', '샤먼', '칭다오', '쑤저우', '톈진', '하얼빈', '쿤밍', '구이린', '윈난', '리장', '장자제', '황산', '칭하이', '티베트', '내몽골', '상하이 디즈니', '베이징 디즈니',
+      'China', 'Mainland China', 'Beijing', 'Peking', 'Shanghai', 'Chengdu', "Xi'an", 'Xian', 'Guangzhou', 'Shenzhen', 'Hangzhou', 'Nanjing', 'Chongqing', 'Wuhan', 'Xiamen', 'Qingdao', 'Suzhou', 'Tianjin', 'Harbin', 'Kunming', 'Guilin', 'Yunnan', 'Lijiang', 'Zhangjiajie', 'Shanghai Disney', 'Beijing Disney',
+      '中国', '中国大陆', '北京', '上海', '成都', '西安', '广州', '深圳', '杭州', '南京', '重庆', '武汉', '厦门', '青岛', '苏州', '天津', '哈尔滨', '昆明', '桂林', '云南', '丽江', '张家界', '西藏', '内蒙古'],
+    'zh-HK': ['홍콩', '홍콩섬', '마카오', '마카우', '침사추이', '몽콕', '몽곡', '코즈웨이베이', '완차이', '센트럴', '리펄스베이', '홍콩 디즈니', '홍콩국제공항', '란타우',
+      'HK', 'Hong Kong', 'Hongkong', 'Kowloon', 'Macau', 'Macao', 'Mong Kok', 'Mongkok', 'Tsim Sha Tsui', 'Causeway Bay', 'Wan Chai', 'Central Hong Kong', 'Hong Kong Central', 'Repulse Bay', 'Lantau Island', 'Lantau', 'Stanley Market', 'Hong Kong Disneyland',
+      '香港', '香港島', '澳門', '澳门', '九龍', '九龙', '尖沙咀', '旺角', '銅鑼灣', '铜锣湾', '灣仔', '湾仔', '中環', '中环', '香港迪士尼', '大嶼山', '大屿山'],
+    'zh-TW': ['대만', '타이완', '타이베이', '가오슝', '타이중', '타이난', '화롄', '지우펀', '스펀', '예류', '단수이', '타이둥', '신베이', '타오위안', '신주', '컨딩', '지룽', '스린', '베이터우', '양밍산', '주펀',
+      'Taiwan', 'Taipei', 'Kaohsiung', 'Taichung', 'Tainan', 'Hualien', 'Jiufen', 'Shifen', 'Yehliu', 'Tamsui', 'Danshui', 'Taipei 101', 'Xinyi', 'Beitou', 'Yangmingshan', 'Keelung', 'Taoyuan', 'Hsinchu', 'Taitung', 'Kenting',
+      '台灣', '臺灣', '台湾', '臺北', '台北', '高雄', '臺中', '台中', '臺南', '台南', '花蓮', '花莲', '九份', '十分', '野柳', '淡水', '臺北101', '台北101', '信義', '信义', '北投', '陽明山', '阳明山', '基隆', '桃園', '桃园', '新竹', '臺東', '台东', '墾丁', '垦丁'],
+    th: ['태국', '방콕', '푸켓', '치앙마이', '파타야', '끄라비', '치앙라이', '코사무이', '사무이', '화힌', '핫야이',
+      'Thailand', 'Thai', 'Bangkok', 'Phuket', 'Chiang Mai', 'Chiangmai', 'Pattaya', 'Krabi', 'Chiang Rai', 'Koh Samui', 'Samui', 'Hua Hin', 'Hat Yai', 'Ayutthaya',
+      'ประเทศไทย', 'กรุงเทพ', 'กรุงเทพฯ', 'ภูเก็ต', 'เชียงใหม่', 'พัทยา', 'กระบี่', 'เชียงราย', 'เกาะสมุย', 'หัวหิน', 'อยุธยา'],
+    vi: ['베트남', '하노이', '호치민', '호찌민', '다낭', '나트랑', '냐짱', '푸꾸옥', '푸국', '호이안', '하롱', '하롱베이', '사파', '후에', '달랏', '무이네', '붕타우', '꼰다오', '메콩',
+      'Vietnam', 'Viet Nam', 'Hanoi', 'Ho Chi Minh', 'Saigon', 'Da Nang', 'Danang', 'Nha Trang', 'Phu Quoc', 'Hoi An', 'Halong', 'Halong Bay', 'Sapa', 'Da Lat', 'Dalat', 'Mui Ne', 'Vung Tau', 'Mekong',
+      'Việt Nam', 'Hà Nội', 'Hồ Chí Minh', 'Đà Nẵng', 'Nha Trang', 'Phú Quốc', 'Hội An', 'Hạ Long', 'Sa Pa', 'Huế', 'Đà Lạt'],
+    fr: ['프랑스', '파리', '니스', '리옹', '마르세유', '보르도', '몽펠리에', '스트라스부르', '프로방스', '노르망디', '브르타뉴', '루앙', '베르사유', '디즈니랜드 파리', '몽생미셸', '콜마르', '안시', '샤모니', '코트다쥐르', '칸', '생트로페', '아비뇽', '툴루즈', '릴',
+      'France', 'French', 'Paris', 'Lyon', 'Marseille', 'Bordeaux', 'Montpellier', 'Strasbourg', 'Provence', 'Normandy', 'Brittany', 'Rouen', 'Versailles', 'Disneyland Paris', 'Mont Saint-Michel', 'Colmar', 'Annecy', 'Chamonix', 'Cannes', 'Saint-Tropez', 'Avignon', 'Toulouse', 'Lille', 'Louvre', 'Eiffel', 'Champs-Élysées', 'Champs-Elysees', 'Montmartre', 'Saint-Germain', "Côte d'Azur", 'Rue de', 'Rue ', 'Hôtel de'],
+    es: ['스페인', '마드리드', '바르셀로나', '세비야', '발렌시아', '그라나다', '말라가', '빌바오', '톨레도', '산세바스티안', '이비자', '마요르카', '테네리페', '지브롤터', '산티아고', '코르도바', '세고비아', '살라망카',
+      'Spain', 'España', 'Espana', 'Spanish', 'Madrid', 'Barcelona', 'Seville', 'Sevilla', 'Valencia', 'Granada', 'Malaga', 'Málaga', 'Bilbao', 'Toledo', 'San Sebastian', 'Ibiza', 'Mallorca', 'Tenerife', 'Santiago de Compostela', 'Cordoba', 'Córdoba', 'Segovia', 'Salamanca', 'Sagrada Familia', 'Alhambra', 'Park Güell', 'Park Guell', 'Plaza Mayor', 'Calle ', 'Avenida '],
+    it: ['이탈리아', '로마', '밀라노', '베니스', '베네치아', '피렌체', '피사', '나폴리', '아말피', '토스카나', '시칠리아', '코모', '베로나', '제노바', '볼로냐', '토리노', '소렌토', '카프리', '포지타노', '친퀘테레', '돌로미티', '바티칸',
+      'Italy', 'Italia', 'Italian', 'Rome', 'Roma', 'Milan', 'Milano', 'Venice', 'Venezia', 'Florence', 'Firenze', 'Pisa', 'Naples', 'Napoli', 'Amalfi', 'Tuscany', 'Sicily', 'Sicilia', 'Como', 'Verona', 'Genoa', 'Bologna', 'Turin', 'Torino', 'Sorrento', 'Capri', 'Positano', 'Cinque Terre', 'Dolomites', 'Vatican', 'Piazza ', 'Viale ', 'Via Roma', 'Via Nazionale', 'Via Veneto', 'Veneto', 'Lombardy'],
+    de: ['독일', '베를린', '뮌헨', '뮨헨', '프랑크푸르트', '함부르크', '쾰른', '하이델베르크', '뉘른베르크', '뒤셀도르프', '슈투트가르트', '드레스덴', '로텐부르크', '바이에른', '뮌스터', '라이프치히', '오스트리아', '비엔나', '잘츠부르크',
+      'Germany', 'Deutschland', 'German', 'Berlin', 'Munich', 'München', 'Muenchen', 'Frankfurt', 'Hamburg', 'Cologne', 'Köln', 'Koeln', 'Heidelberg', 'Nuremberg', 'Nürnberg', 'Rothenburg', 'Bavaria', 'Bayern', 'Düsseldorf', 'Duesseldorf', 'Stuttgart', 'Dresden', 'Leipzig', 'Münster', 'Austria', 'Vienna', 'Wien', 'Salzburg', 'Straße', 'Strasse', 'Platz', 'Gasse', 'Bahnhof',
+      '德国', '德國', '柏林', '慕尼黑', '法兰克福', '法蘭克福', '奥地利', '奧地利', '维也纳', '維也納'],
+    ko: ['한국', '대한민국', '서울', '제주', '제주도', '부산', '인천', '대구', '대전', '광주', '울산', '경주', '강릉', '속초', '여수', '전주', '평창', '수원', '춘천', '가평', '양양', '포항', '거제', '통영', '안동', '담양', '보성', '단양', '태안', '파주', '애월', '성산', '중문',
+      'Korea', 'South Korea', 'Seoul', 'Busan', 'Jeju', 'Incheon', 'Daegu', 'Daejeon', 'Gyeongju', 'Gangneung', 'Sokcho', 'Yeosu', 'Jeonju', 'Pyeongchang', 'Suwon', 'Chuncheon', 'Gapyeong', 'Gangwon', 'Korean']
+  };
+  /* 같은 점수면 이 순서가 이긴다 — 홍콩/마카오(zh-HK) · 대만(zh-TW) · 중국(zh-CN) 우선 분리 */
+  const TAXI_KEY_PRIORITY = ['zh-HK', 'zh-TW', 'zh-CN', 'ja', 'th', 'vi', 'ko', 'fr', 'es', 'it', 'de', 'en'];
+  function _taxiKwHit(text, kw) {
+    const t = String(text || '').toLowerCase();
+    const k = String(kw || '').toLowerCase().trim();
+    if (!t || !k) return false;
+    if (/^[a-z0-9 .'-]+$/.test(k)) {
+      const esc = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      try { return new RegExp('(^|[^a-z0-9])' + esc + '([^a-z0-9]|$)').test(t); } catch (e) { return t.indexOf(k) >= 0; }
+    }
+    return t.indexOf(k) >= 0;
+  }
+  function taxiKeyLang(text) {
+    const s = String(text || '').trim();
+    if (!s) return '';
+    let best = '', bestScore = 0;
+    TAXI_KEY_PRIORITY.forEach((code) => {
+      const list = TAXI_PLACE_WORDS[code] || [];
+      let score = 0;
+      for (let i = 0; i < list.length; i++) { if (_taxiKwHit(s, list[i])) score++; }
+      if (score > bestScore) { best = code; bestScore = score; }
+    });
+    return best;
+  }
+  /* 글자 모양으로 언어 찾기 — 태국 문자 · 가나 · 한자 · 베트남어 발음표시 · 독일어 움라우트 · 스페인어 ñ
+     allowHangul=true 는 '현지어 주소' 칸처럼 거기에 적힌 주소가 곧 현지 언어일 때만 켠다 */
+  function taxiScriptLang(text, allowHangul) {
+    const s = String(text || '');
+    if (!s) return '';
+    if (/[\u0E00-\u0E7F]/.test(s)) return 'th';
+    if (/[\u3040-\u30FF]/.test(s)) return 'ja';
+    if (/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(s)) {
+      const byKey = taxiKeyLang(s);
+      if (byKey) return byKey;
+      if (/[県駅辻ヶ]|丁目|番地|通り/.test(s)) return 'ja';
+      if (/唔該|呢間|嘅|咗|喺|嚟/.test(s)) return 'zh-HK';
+      if (/[區號樓臺灣門東車龍廣華國樂園館縣鄉漢語簡飯賓]/.test(s)) return 'zh-TW';
+      if (/[区号楼湾门车龙广华国乐园馆县乡汉语简饭宾]/.test(s)) return 'zh-CN';
+      return 'ja';
+    }
+    if (allowHangul && /[\uAC00-\uD7A3]/.test(s)) return 'ko';
+    if (/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(s)) return 'vi';
+    if (/[ßäöü]/i.test(s) && !/[éèêçœ]/i.test(s)) return 'de';
+    if (/[ñ¿¡]/i.test(s)) return 'es';
+    return '';
+  }
+  /* 🚕 택시 문구 언어 자동 판별: 저장된 선택 → 현지어 주소 → 숙소 글자 → 여행 제목 → 여행 전체 → 국내(ko) → 영어 기본 */
+  function detectTaxiLang(trip, stay) {
+    const st = stay || {};
+    const saved = normTaxiLang(st.taxiLang);
+    if (saved) return saved;
+    const localAddr = String(st.addressJa || '').trim();
+    if (localAddr) {
+      const byScript = taxiScriptLang(localAddr, true);
+      if (byScript) return byScript;
+      const byKey = taxiKeyLang(localAddr);
+      if (byKey) return byKey;
+    }
+    const stayText = [st.place, st.name, st.addressEn, st.memo].filter(Boolean).join(' ');
+    const stayScript = taxiScriptLang(stayText, false);
+    if (stayScript) return stayScript;
+    const stayKey = taxiKeyLang(stayText);
+    if (stayKey) return stayKey;
+    const title = String((trip && trip.title) || '').trim();
+    const titleScript = taxiScriptLang(title, false);
+    if (titleScript) return titleScript;
+    const titleKey = taxiKeyLang(title);
+    if (titleKey) return titleKey;
+    if (trip) {
+      const bits = [];
+      (trip.stays || []).forEach((s) => { if (s && s !== st) bits.push(s.name, s.place, s.addressJa, s.addressEn, s.memo); });
+      (trip.itinerary || []).forEach((it) => { if (it) bits.push(it.place, it.memo); });
+      (trip.tickets || []).forEach((k) => { if (k) bits.push(k.title, k.memo); });
+      (trip.flights || []).forEach((f) => { if (f) bits.push(f.label, f.terminal, f.memo); });
+      const wide = bits.filter(Boolean).join(' ');
+      const wideScript = taxiScriptLang(wide, false);
+      if (wideScript) return wideScript;
+      const wideKey = taxiKeyLang(wide);
+      if (wideKey) return wideKey;
+    }
+    const cur = String((trip && trip.currency) || '').trim().toUpperCase();
+    const curMap = { JPY: 'ja', KRW: 'ko', CNY: 'zh-CN', HKD: 'zh-HK', TWD: 'zh-TW', THB: 'th', VND: 'vi', USD: 'en', GBP: 'en', AUD: 'en', CAD: 'en', NZD: 'en', SGD: 'en', INR: 'en', PHP: 'en' };
+    if (curMap[cur]) return curMap[cur];
+    if (trip && trip.kind === 'domestic') return 'ko';
+    return 'en';
+  }
   function stayMapLink(stay) {
     const u = normalizeStayMapInput(stay && stay.mapUrl);
     if (/^https?:\/\//i.test(u)) return u;
@@ -884,6 +1035,7 @@
       place: String(s.place || '').trim(), mapUrl: normalizeStayMapInput(s.mapUrl), memo: String(s.memo || '').trim(),
       postalCode: String(s.postalCode || '').trim(), addressEn: String(s.addressEn || '').trim(),
       addressJa: String(s.addressJa || '').trim(), phone: String(s.phone || '').trim(),
+      taxiLang: normTaxiLang(s.taxiLang),
       lat: numOrNull(s.lat), lng: numOrNull(s.lng), geoLabel: String(s.geoLabel || '').trim(),
       attachments: normAttachments(s.attachments)
     };
@@ -907,6 +1059,8 @@
     if (patch && 'addressEn' in patch) it.addressEn = String(patch.addressEn || '').trim();
     if (patch && 'addressJa' in patch) it.addressJa = String(patch.addressJa || '').trim();
     if (patch && 'phone' in patch) it.phone = String(patch.phone || '').trim();
+    // v1.12.0-r3 — 🚕 택시 안내 문구 언어 (빈 값이면 자동 판별로 돌아감)
+    if (patch && 'taxiLang' in patch) it.taxiLang = normTaxiLang(patch.taxiLang);
     // v1.3.0-r1 — 숙소 이름·위치가 바뀌면 예전 좌표는 비운다 (지도에서 새로 찾도록)
     if ((it.name !== oldName || it.place !== oldPlace) && !(patch && ('lat' in patch || 'lng' in patch))) {
       it.lat = null; it.lng = null; it.geoLabel = '';
@@ -1660,6 +1814,8 @@
     dayLabel: dayLabel, setDayLabel: setDayLabel, swapDays: swapDays,
     stayMapLink: stayMapLink, staysForDay: staysForDay, staysAll: staysAll, stayForDate: stayForDate,
     stayPeriodLabel: stayPeriodLabel, stayRangeText: stayRangeText, stayPostal: stayPostal,
+    TAXI_LANGS: TAXI_LANGS, taxiLangInfo: taxiLangInfo, taxiPhrase: taxiPhrase, normTaxiLang: normTaxiLang,
+    taxiKeyLang: taxiKeyLang, taxiScriptLang: taxiScriptLang, detectTaxiLang: detectTaxiLang,
     addStay: addStay, updateStay: updateStay, deleteStay: deleteStay,
     addFlight: addFlight, updateFlight: updateFlight, deleteFlight: deleteFlight, safeCheckinUrl: safeCheckinUrl,
     addExpense: addExpense, updateExpense: updateExpense, deleteExpense: deleteExpense,

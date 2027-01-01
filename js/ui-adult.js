@@ -170,7 +170,7 @@
           (placeLine ? '<div class="stay-place">' + esc(placeLine) + '</div>' : '') + '</div>' +
         '<a class="gm stay-map" href="' + esc(link) + '" target="_blank" rel="noopener">' + ICO('i-pin') + '구글맵</a>' +
       '</div>' +
-      /* v1.12.0-r1 — 🚕 택시 보기 · 🛂 입국서류: 일본 호텔 주소를 기사님께 보여 주거나 비짓재팬웹·입국신고서로 복사 */
+      /* v1.12.0-r3 — 🚕 택시 보기 · 🛂 입국신고서: 여행지 호텔 주소를 기사님께 보여 주거나 입국신고서로 복사 */
       stayQuickHTML(s) +
       '<div class="stay-foot"><span class="stay-dates">' + ICO('i-cal') + esc(dateTxt) + '</span>' +
         (attN ? '<button class="stay-att" type="button" data-act="stay-att" data-id="' + esc(s.id) + '" aria-label="' + esc(s.name) + ' 예약서 ' + attN + '개 보기">📄 예약서 ' + attN + '</button>' : '') +
@@ -2816,8 +2816,8 @@
       kicker: '🏨 ' + (taxi ? '택시용 주소' : '입국서류 정보'),
       title: taxi ? '택시용 주소가 아직 없어요' : '입국서류 정보가 아직 없어요',
       body: '<div class="note-box">' + (taxi
-          ? '일본어 주소를 넣으면 택시 기사님께 <b>큰 글씨</b>로 보여 줄 수 있어요. 없으면 영문 주소 → 위치 순서로 보여 줘요.'
-          : '우편번호 · 영문 주소 · 전화번호를 넣으면 비짓재팬웹·입국신고서에 <b>바로 복사</b>할 수 있어요.') + '</div>' +
+          ? '현지어 주소를 넣으면 택시 기사님께 <b>큰 글씨</b>로 보여 줄 수 있어요. 없으면 영문 주소 → 위치 순서로 보여 줘요.'
+          : '우편번호 · 영문 주소 · 전화번호를 넣으면 입국신고서에 <b>바로 복사</b>할 수 있어요.') + '</div>' +
         '<div class="sheet-foot">' +
           '<button class="btn primary" type="button" id="stayGuideEdit">기간별 숙소 관리에서 주소 입력</button>' +
           '<button class="btn ghost" type="button" id="stayGuideClose">닫기</button>' +
@@ -2826,9 +2826,11 @@
     sh.body.querySelector('#stayGuideEdit').addEventListener('click', () => { FT.UI.closeAllSheets(); openStayForm(st); });
     sh.body.querySelector('#stayGuideClose').addEventListener('click', () => sh.close());
   }
-  /* 🚕 택시 기사님께 핸드폰 화면을 그대로 보여 주는 전체 화면 — 흰 바탕 · 진한 글씨 고대비 */
+  /* 🚕 택시 기사님께 핸드폰 화면을 그대로 보여 주는 전체 화면 — 흰 바탕 · 진한 글씨 고대비
+     v1.12.0-r3 — 나라별 현지 언어 12종 자동 판별 + 위쪽 칩으로 1탭 변경 (고른 언어는 숙소에 기억) */
   function openStayTaxi(st) {
     if (!st) return;
+    const t = trip();
     const name = String(st.name || '').trim();
     const addrJa = String(st.addressJa || '').trim();
     const addrEn = String(st.addressEn || '').trim();
@@ -2837,36 +2839,62 @@
     if (!address) { openStayAddressGuide(st, 'taxi'); return; }
     const postal = S.stayPostal ? S.stayPostal(st) : String(st.postalCode || '').trim();
     const phone = String(st.phone || '').trim();
-    const hasHangul = /[\uAC00-\uD7A3]/.test(name);
-    const addrLang = addrJa ? 'ja' : (addrEn ? 'en' : 'ko');
+    const info = S.taxiLangInfo(S.detectTaxiLang(t, st));
+    const addrLang = S.taxiScriptLang(address, true) || info.code;
+    const nameLang = S.taxiScriptLang(name, true) || info.code;
     closeStayTaxi();
     const el = document.createElement('div');
     el.className = 'taxi-screen';
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
     el.setAttribute('aria-label', name + ' 택시 기사님께 보여 줄 주소');
+    const chips = S.TAXI_LANGS.map((l) =>
+      '<button class="taxi-lang' + (l.code === info.code ? ' active' : '') + '" type="button" role="tab" data-taxi-lang="' + esc(l.code) + '" aria-selected="' + (l.code === info.code ? 'true' : 'false') + '" aria-label="' + esc(l.label + ' · ' + l.native) + '">' +
+        '<span class="tl-flag" aria-hidden="true">' + l.flag + '</span>' + esc(l.label) + '</button>'
+    ).join('');
     el.innerHTML =
       '<div class="taxi-top">' +
         '<span class="taxi-kick">🚕 택시 기사님께 보여 주세요</span>' +
         '<button class="taxi-close" type="button" aria-label="닫기" data-taxi="close">✕</button>' +
       '</div>' +
+      '<div class="taxi-langs" role="tablist" aria-label="안내 문구 언어">' + chips + '</div>' +
       '<div class="taxi-body"><div class="taxi-inner">' +
-        '<div class="taxi-phrase" lang="ja">このホテルまでお願いします</div>' +
+        '<div class="taxi-phrase" id="taxiPhrase" lang="' + esc(info.code) + '">' + esc(info.phrase) + '</div>' +
         '<div class="taxi-phrase-ko">이 호텔로 가 주세요</div>' +
-        '<div class="taxi-name" lang="' + (hasHangul ? 'ko' : 'ja') + '">' + esc(name) + '</div>' +
+        '<div class="taxi-name" lang="' + esc(nameLang) + '">' + esc(name) + '</div>' +
         '<div class="taxi-rule" aria-hidden="true"></div>' +
-        '<div class="taxi-addr" lang="' + addrLang + '">' + esc(address) + '</div>' +
-        (postal ? '<div class="taxi-postal" lang="ja">〒 ' + esc(postal) + '</div>' : '') +
+        '<div class="taxi-addr" lang="' + esc(addrLang) + '">' + esc(address) + '</div>' +
+        (postal ? '<div class="taxi-postal" lang="' + esc(addrLang) + '">' + (addrLang === 'ja' ? '〒 ' : '') + esc(postal) + '</div>' : '') +
         (phone ? '<div class="taxi-phone">☎ ' + esc(phone) + '</div>' : '') +
       '</div></div>' +
       '<div class="taxi-foot"><button class="taxi-done" type="button" data-taxi="close">닫기</button></div>';
+    function pickLang(code) {
+      const next = S.taxiLangInfo(code);
+      const ph = el.querySelector('#taxiPhrase');
+      if (ph) { ph.textContent = next.phrase; ph.setAttribute('lang', next.code); }
+      el.querySelectorAll('.taxi-lang').forEach((b) => {
+        const on = b.getAttribute('data-taxi-lang') === next.code;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      /* 고른 언어를 이 숙소에 기억 (드라이브 동기화에도 함께 실린다) */
+      if (t && st.id) S.updateStay(t, st.id, { taxiLang: next.code });
+    }
     el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-taxi="close"]')) closeStayTaxi();
+      if (e.target.closest('[data-taxi="close"]')) { closeStayTaxi(); return; }
+      const chip = e.target.closest('[data-taxi-lang]');
+      if (chip) pickLang(chip.getAttribute('data-taxi-lang'));
     });
     document.body.appendChild(el);
     document.body.classList.add('taxi-lock');
     document.addEventListener('keydown', onTaxiKey);
     taxiEl = el;
+    const strip = el.querySelector('.taxi-langs');
+    const act = strip && strip.querySelector('.taxi-lang.active');
+    if (strip && act) {
+      const sr = strip.getBoundingClientRect(), cr = act.getBoundingClientRect();
+      strip.scrollLeft += (cr.left - sr.left) - (strip.clientWidth - cr.width) / 2;
+    }
   }
   /* 📋 입국서류 — 호텔명 · 우편번호 · 영문 주소 · 전화번호를 줄별 복사 / 전체 복사 */
   function openStayEntry(st) {
@@ -2900,7 +2928,7 @@
       '</div>';
     }).join('');
     const sh = FT.UI.openSheet({
-      kicker: '🛂 비짓재팬웹 · 입국신고서',
+      kicker: '🛂 입국신고서',
       title: '📋 입국서류 정보',
       body: '<div class="entry-list">' + rowsHTML + '</div>' +
         (missing ? '<div class="entry-miss"><span>빠진 칸은 숙소 관리에서 넣을 수 있어요.</span><button class="entry-miss-btn" type="button" id="entryEdit">숙소 관리에서 주소 입력</button></div>' : '') +
@@ -2968,7 +2996,7 @@
       }).join('');
       sh.body.querySelector('#stayMgr').innerHTML =
         (all.length ? '<div class="stay-list">' + rows + '</div>' : '<div class="empty-line">아직 숙소가 없어요.<br>아래 ＋ 숙소 추가로 기간별 숙소를 넣어 보세요.</div>') +
-        '<div class="note-box">🌙 숙소는 <b>체크인 ~ 체크아웃 기간</b> 동안 그 날들의 일정 위에 요약 바가 보여요. 기간이 겹치지 않게 여러 곳을 넣어도 돼요.<br>🛂 우편번호·영문 주소·일본어 주소·전화번호를 넣어 두면 숙소 카드의 <b>🚕 택시 보기 · 📋 입국서류</b>에서 바로 써요.</div>' +
+        '<div class="note-box">🌙 숙소는 <b>체크인 ~ 체크아웃 기간</b> 동안 그 날들의 일정 위에 요약 바가 보여요. 기간이 겹치지 않게 여러 곳을 넣어도 돼요.<br>🛂 우편번호·영문 주소·현지어 주소·전화번호를 넣어 두면 숙소 카드의 <b>🚕 택시 보기 · 📋 입국서류</b>에서 바로 써요.</div>' +
         '<div class="sheet-foot"><button class="btn primary" type="button" id="stayAdd">＋ 숙소 추가</button><button class="btn ghost" type="button" id="stayDone">닫기</button></div>';
     }
     sh.body.addEventListener('click', async (e) => {
@@ -3019,19 +3047,19 @@
           '<label class="field"><span>체크아웃</span><select class="input" id="stOut">' + dayOpts(base.checkOut) + '</select></label>' +
         '</div>' +
         '<label class="field"><span>위치 (선택)</span><input class="input" id="stPlace" maxlength="60" placeholder="예: 하카타역 지하철 1번 출구 앞" value="' + esc(base.place) + '"></label>' +
-        /* v1.12.0-r1 — 🛂 입국서류(비짓재팬웹) · 🚕 일본 택시용 주소 (모두 선택 입력) */
-        '<div class="stay-addr-head"><span>🛂 입국서류 · 택시용 주소 (선택)</span><small>일본 호텔이면 채워 두세요</small></div>' +
+        /* v1.12.0-r3 — 🛂 입국서류 · 🚕 현지 택시용 주소 (모두 선택 입력) */
+        '<div class="stay-addr-head"><span>🛂 입국서류 · 택시용 주소 (선택)</span><small>여행지 호텔 주소를 채워 두세요</small></div>' +
         '<div class="row2">' +
           '<label class="field"><span>우편번호</span><input class="input" id="stPostal" maxlength="12" autocomplete="off" placeholder="예: 160-0023" value="' + esc(base.postalCode || '') + '"></label>' +
           '<label class="field"><span>호텔 전화번호</span><input class="input" id="stPhone" maxlength="24" inputmode="tel" autocomplete="off" placeholder="예: +81-3-5326-8609" value="' + esc(base.phone || '') + '"></label>' +
         '</div>' +
-        '<label class="field"><span>영문 주소 <em>입국서류 · 비짓재팬웹용</em></span><input class="input" id="stAddrEn" maxlength="140" autocomplete="off" spellcheck="false" lang="en" placeholder="예: 4-1-9 Nishi-Shinjuku, Shinjuku-ku, Tokyo" value="' + esc(base.addressEn || '') + '"></label>' +
-        '<label class="field"><span>일본어 주소 <em>택시 기사님께 보여 줘요</em></span><input class="input" id="stAddrJa" maxlength="140" autocomplete="off" lang="ja" placeholder="예: 東京都新宿区西新宿4-1-9" value="' + esc(base.addressJa || '') + '"></label>' +
+        '<label class="field"><span>영문 주소 <em>입국신고서용</em></span><input class="input" id="stAddrEn" maxlength="140" autocomplete="off" spellcheck="false" lang="en" placeholder="예: 4-1-9 Nishi-Shinjuku, Shinjuku-ku, Tokyo" value="' + esc(base.addressEn || '') + '"></label>' +
+        '<label class="field"><span>현지어 주소 <em>택시 기사님께 보여 줘요</em></span><input class="input" id="stAddrJa" maxlength="140" autocomplete="off" placeholder="예: 東京都新宿区西新宿4-1-9 · 台北市… · 12 Rue de Rivoli" value="' + esc(base.addressJa || '') + '"></label>' +
         /* v1.8.0-r7 — 구글지도 앱 주소 입력칸 + 🗺️ 구글지도에서 열기 (미니 지도 피커는 뺐다) */
         '<label class="field"><span>구글지도 앱 주소 (선택)</span><input class="input" id="stMap" inputmode="url" autocomplete="off" spellcheck="false" placeholder="구글지도 앱 공유 링크(maps.app.goo.gl 등)를 붙여넣으세요" value="' + esc(baseMapUrl) + '"></label>' +
         '<div class="stay-map-tools">' +
           '<button class="btn soft sm stay-map-open" type="button" id="stMapOpen">🗺️ 구글지도에서 열기</button>' +
-          '<span class="stay-map-tip">비워 두면 숙소 이름·일본어 주소·위치로 검색해요</span>' +
+          '<span class="stay-map-tip">비워 두면 숙소 이름·현지어 주소·위치로 검색해요</span>' +
         '</div>' +
         '<div class="map-url-msg" id="stMapMsg" hidden></div>' +
         '<label class="field"><span>메모 (선택)</span><input class="input" id="stMemo" maxlength="60" placeholder="예: 조식 포함 · 7층 가족 트윈" value="' + esc(base.memo) + '"></label>' +
@@ -3124,7 +3152,7 @@
     /* 🗺️ 구글지도에서 열기 — 주소가 있으면 그 주소로, 비어 있으면 숙소 이름·위치로 검색 */
     function openGoogleMapsForStay() {
       const norm = mapUrlFromInput(false);
-      /* v1.12.0-r1 — 검색할 때는 일본어 주소 → 위치 순서 */
+      /* v1.12.0-r1 — 검색할 때는 현지어 주소 → 위치 순서 */
       const placeQ = addrJaInput.value.trim() || placeInput.value.trim();
       let url = '';
       if (norm) {
