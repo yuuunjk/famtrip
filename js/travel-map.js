@@ -78,13 +78,20 @@
       const postal = String(s.postalCode || '').trim().replace(/^〒\s*/, '');
       const name = String(s.name || '').trim();
       const out = [];
-      pushGeoQuery(out, addrJa);
-      pushGeoQuery(out, addrEn);
+      const strong = [], weak = [];
+      const addAddr = (raw) => { const q = cleanGeoQuery(raw); if (q) ((/\d/.test(q)) ? strong : weak).push(q); };
+      addAddr(addrJa);
+      addAddr(addrEn);
+      const jaStrong = !!cleanGeoQuery(addrJa) && /\d/.test(cleanGeoQuery(addrJa));
+      const enStrong = !!cleanGeoQuery(addrEn) && /\d/.test(cleanGeoQuery(addrEn));
       if (postal) {
-        if (addrJa) pushGeoQuery(out, addrJa + ' ' + postal);
-        if (addrEn) pushGeoQuery(out, addrEn + ' ' + postal);
+        if (addrJa && jaStrong) addAddr(addrJa + ' ' + postal);
+        if (addrEn && enStrong) addAddr(addrEn + ' ' + postal);
       }
+      strong.forEach((q) => { if (out.indexOf(q) < 0) out.push(q); });
       pushGeoQuery(out, name);
+      /* 번지·호수 없는 동네 이름뿐인 주소는 이름(호텔 별칭)을 먼저 시도한 뒤에 본다 */
+      weak.forEach((q) => { if (out.indexOf(q) < 0) out.push(q); });
       pushGeoQuery(out, postal);
       pushGeoQuery(out, s.place);
       pushGeoQuery(out, s.address);
