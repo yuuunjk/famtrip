@@ -564,33 +564,55 @@
       FT.Rates.subscribe(() => { render(); });
     }
 
-    // 드라이브에 더 새 기록이 있으면 알려 주기 (오프라인이면 차분한 '오프라인 저장됨' 상태만 둔다)
+    // v1.12.0-r7 — ☁️ 자동 실시간 동기화(Auto Pull): 앱으로 돌아올 때 · 화면이 보이는 동안 20초마다 원격을 확인한다
+    //   · 이 기기에 아직 안 올라간 수정이 없으면 팝업 없이 조용히 최신 기록을 반영 + 가벼운 토스트
+    //   · 미전송 수정이 있을 때만 기존 확인 팝업 (모달·입력 중에는 닫힐 때까지 대기)
     if (navigator.onLine === false && FT.Sync.isConfigured() && !S.isDemo()) FT.Sync.setStatus('offline', '오프라인 저장됨');
+    if (FT.Sync.startAutoSync) FT.Sync.startAutoSync(handleRemoteNewer);
     if (FT.Sync.isConfigured() && !S.isDemo()) {
-      FT.Sync.checkRemoteNewer().then(async (remote) => {
-        if (!remote) return;
-        const ok = await confirmDlg({
-          kicker: '☁️ 가족 공유',
-          title: '다른 기기에서 더 최근에 고친 기록이 있어요',
-          message: '드라이브에 저장된 최신 기록을 이 기기로 불러올까요?<br>불러오면 이 기기의 기록이 드라이브 기록으로 바뀌어요.',
-          okLabel: '불러오기', cancelLabel: '이 기기 기록 그대로 두기'
-        });
-        if (ok) {
-          if (FT.Sync.clearCaptureMissCache) FT.Sync.clearCaptureMissCache();
-          S.replaceRealFromSync(remote.state);
-          S.emit('sync');
-          toast('드라이브의 최신 기록을 불러왔어요');
-        } else if (!S.isDemo()) {
-          S.saveQuiet();
-          FT.Sync.schedulePush();
-        }
-      });
+      FT.Sync.autoPullNow('init');
       /* v1.12.0 — 🛍️ 쇼핑 사진 드라이브 동기화: 앱을 열면 기존 IndexedDB 사진(아직 드라이브에 없는 것)을 자동으로 올리고
          다른 기기에서 올린 사진 중 이 기기에 없는 것을 내려받는다 (실패해도 앱은 그대로) */
       setTimeout(() => { try { FT.Sync.syncCaptures(); } catch (e) { /* ignore */ } }, 500);
     }
   }
   App.init = init;
+
+  /* ====================================================== v1.12.0-r7 ☁️ 자동 동기화 처리 */
+  /** 원격 기록을 이 기기에 반영 (silent: 팝업 없이 조용히 자동 반영) */
+  async function applyRemoteRecord(remote, silent) {
+    if (FT.Sync.clearCaptureMissCache) FT.Sync.clearCaptureMissCache();
+    S.replaceRealFromSync(remote.state);
+    if (FT.Sync.markRemoteApplied) FT.Sync.markRemoteApplied(remote);
+    S.emit('sync');
+    toast(silent ? '다른 기기의 최신 기록을 반영했어요' : '드라이브의 최신 기록을 불러왔어요');
+  }
+
+  /** sync.js 가 원격이 더 새로울 때 부른다 — 미전송 수정이 없으면 조용히 반영, 있으면 확인 팝업 */
+  async function handleRemoteNewer(remote) {
+    if (!remote || !remote.state) return 'skipped';
+    if (!FT.Sync.isLocalDirty()) {
+      await applyRemoteRecord(remote, true);
+      return 'applied';
+    }
+    if (FT.Sync.isRemotePrompted(remote)) return 'skipped';
+    if (FT.Sync.markRemotePrompted) FT.Sync.markRemotePrompted(remote);
+    const ok = await confirmDlg({
+      kicker: '☁️ 가족 공유',
+      title: '다른 기기에서 더 최근에 고친 기록이 있어요',
+      message: '드라이브에 저장된 최신 기록을 이 기기로 불러올까요?<br>불러오면 이 기기의 기록이 드라이브 기록으로 바뀌어요.',
+      okLabel: '불러오기', cancelLabel: '이 기기 기록 그대로 두기'
+    });
+    if (ok) {
+      await applyRemoteRecord(remote, false);
+      return 'applied';
+    }
+    if (!S.isDemo()) {
+      S.saveQuiet();
+      FT.Sync.schedulePush();
+    }
+    return 'kept-local';
+  }
 
   App.refreshIfSettingsOpen = function () {
     const st = document.getElementById('setStatus');
@@ -907,6 +929,8 @@
       grab(); sh.close(); toast('설정을 저장했어요');
       render();
       if (FT.Sheet && FT.Sheet.syncSoon) FT.Sheet.syncSoon(200);
+      /* r7 — 설정을 새로 넣었으면 곧바로 자동 동기화 확인 */
+      if (FT.Sync.requestAutoCheck) FT.Sync.requestAutoCheck('settings');
     });
     sh.wrap.addEventListener('click', (e) => { if (e.target === sh.wrap) grab(); });
     sh.sheet.querySelector('.sheet-close').addEventListener('click', () => grab(), true);
@@ -962,6 +986,7 @@
         if (!ok) { st.className = 'note-box'; st.textContent = '그대로 두었어요'; return; }
         if (FT.Sync.clearCaptureMissCache) FT.Sync.clearCaptureMissCache();
         S.replaceRealFromSync(r.state);
+        if (FT.Sync.markRemoteApplied) FT.Sync.markRemoteApplied(r);
         S.emit('sync');
         st.className = 'note-box'; st.textContent = '드라이브 기록을 불러왔어요';
         toast('드라이브 기록을 불러왔어요');

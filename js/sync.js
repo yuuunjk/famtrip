@@ -15,6 +15,12 @@
      · 다른 기기에서 state 를 받을 때 captureId 사진이 이 기기에 없으면 드라이브에서 자동으로 내려받아 카드에 바로 표시
      · 쇼핑 항목/여행을 지우면 captureId 를 삭제 대기열(capDelQueue)에 넣어 드라이브에서도 정리 · 하루 지난 고아 파일은 가끔 정리
      · 예전 Apps Script(unknown_action)면 사진 동기화만 조용히 쉬고 텍스트 동기화는 그대로 동작(우아한 폴백)
+   · v1.12.0-r7: ☁️ 자동 실시간 동기화(Auto Pull) — 앱으로 돌아올 때(visibilitychange · focus · online)와
+     화면이 보이는 동안 20초마다 가볍게 family_load 로 확인한다 (기존 Apps Script 재배포 없이 family_save / family_load 만 사용)
+     · 이 기기에 아직 안 올라간 수정이 없으면(dirty=false) 팝업 없이 조용히 최신 기록을 반영 + 가벼운 토스트
+     · 미전송 수정이 있을 때만 기존 확인 팝업 · 같은 원격 기록으로 팝업을 반복하지 않음 · 모달·입력 중에는 닫힐 때까지 대기
+     · push 디바운스 3초 → 1.2초 · lastPushedAt(마지막으로 드라이브에 올라간 local updatedAt) · lastRev 로 최신 여부를 판정해
+       시계 오차(다른 기기 시각)와 무관하게 로컬 기록이 유실되지 않게 한다
    ============================================================ */
 (function (FT) {
   'use strict';
@@ -22,6 +28,23 @@
   let pushTimer = null;
   let pushing = false;
   let status = { state: 'off', message: '', at: 0 };
+
+  /* v1.12.0-r7 — 자동 실시간 동기화(Auto Pull) 상태 */
+  const PUSH_DEBOUNCE_MS = 1200;          // 사용자가 고친 뒤 드라이브로 보내기까지 (3초 → 1.2초)
+  const AUTO_MIN_GAP_MS = 4000;           // 앱 복귀·포커스·온라인 이벤트 확인 최소 간격
+  const AUTO_POLL_MS = 20000;             // 화면이 보이는 동안 주기 확인
+  const DEFER_WATCH_MS = 1500;            // 모달·입력이 끝났는지 살펴보는 간격
+  const DEFER_WATCH_MAX_MS = 5 * 60 * 1000;
+  let autoStarted = false;
+  let remoteHandler = null;               // app.js 가 넘기는 처리기 (원격이 더 새로울 때 호출)
+  let autoTimer = null;
+  let pollTimer = null;
+  let checking = false;
+  let promptActive = false;               // 확인 팝업이 떠 있는 동안
+  let lastAutoCheckAt = 0;
+  let deferredWatch = null;
+  let deferredUntil = 0;
+  let deferredPending = false;
 
   function cfg() {
     const s = FT.Store.getSettings();
@@ -166,16 +189,20 @@
     if (!st.trips.length) return { ok: false, error: 'empty' };
     if (pushing) return { ok: false, error: 'busy' };
     pushing = true;
+    const pushedAt = Number(st.updatedAt) || Date.now();
+    let okPush = false;
     setStatus('pushing', '드라이브로 보내는 중…');
     try {
       const settings = FT.Store.getSettings();
       const data = await postJson({
         action: 'family_save',
         device: settings.deviceId || '',
-        updatedAt: st.updatedAt || Date.now(),
+        updatedAt: pushedAt,
         state: payloadState()
       });
-      FT.Store.setSettings({ lastSyncAt: Date.now(), lastRev: Number(data.rev || 0) });
+      /* r7 — 지금 올린 local updatedAt(lastPushedAt)과 서버 rev 를 기억해 '미전송 수정(dirty)'과 '원격이 더 새로움'을 정확히 가린다 */
+      FT.Store.setSettings({ lastSyncAt: Date.now(), lastRev: Number(data.rev || 0), lastPushedAt: pushedAt, promptedRemoteAt: 0 });
+      okPush = true;
       setStatus('ok', '드라이브에 저장했어요');
       /* v1.12.0 — 텍스트 저장이 끝나면 쇼핑 사진도 이어서 동기화 (사진이 실패해도 텍스트 저장은 성공) */
       try { await syncCaptures({ gc: true }); } catch (e) { /* 사진 동기화는 다음에 */ }
@@ -191,6 +218,8 @@
       return { ok: false, error: e.message || String(e) };
     } finally {
       pushing = false;
+      /* 보내는 사이에 이 기기에서 또 고쳤으면 이어서 한 번 더 올린다 */
+      if (okPush && !pushTimer && isLocalDirty()) schedulePush();
     }
   }
 
@@ -206,8 +235,74 @@
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(() => {
       pushTimer = null;
-      if (!FT.Store.isDemo() && isConfigured()) pushNow({ silent: true });
-    }, 3000);
+      if (FT.Store.isDemo() || !isConfigured()) return;
+      pushNow({ silent: true }).then((r) => {
+        if (r && r.error === 'busy') { schedulePush(); return; }
+        if (r && r.ok && isLocalDirty() && !pushTimer) schedulePush();
+      });
+    }, PUSH_DEBOUNCE_MS);
+  }
+
+  /* ============================================================ v1.12.0-r7 ☁️ 자동 실시간 동기화 (Auto Pull)
+     · 이 기기에 아직 안 올라간 수정이 있는지(dirty)
+       = 이 기기의 마지막 저장 시각(real.updatedAt) > 마지막으로 드라이브에 올라간 시각(lastPushedAt, 없으면 lastSyncAt) */
+  function isLocalDirty() {
+    const st = FT.Store.realState();
+    const localAt = Number((st && st.updatedAt) || 0);
+    if (!localAt) return false;                       // 아직 아무것도 없는 기기
+    const s = FT.Store.getSettings();
+    const syncedAt = Number(s.lastPushedAt || 0) || Number(s.lastSyncAt || 0);
+    return localAt > syncedAt;
+  }
+
+  function markSynced(info) {
+    const patch = { lastSyncAt: Date.now() };
+    if (info && info.rev != null) patch.lastRev = Number(info.rev) || 0;
+    if (info && info.updatedAt != null) patch.lastPushedAt = Number(info.updatedAt) || 0;
+    if (info && info.resetPrompt) patch.promptedRemoteAt = 0;
+    FT.Store.setSettings(patch);
+  }
+
+  /** 원격 기록을 이 기기에 반영한 직후(app.js) — 이제 이 기기 기록과 드라이브가 같은 상태 */
+  function markRemoteApplied(remote) {
+    const st = FT.Store.realState();
+    const localAt = Number((st && st.updatedAt) || 0);
+    const remoteAt = Number((remote && (remote.updatedAt || (remote.state && remote.state.updatedAt))) || 0);
+    const remoteRev = Number((remote && remote.rev) || 0);
+    FT.Store.setSettings({
+      lastPushedAt: localAt || remoteAt,
+      lastRev: remoteRev || Number(FT.Store.getSettings().lastRev || 0),
+      lastSyncAt: Date.now(),
+      promptedRemoteAt: 0
+    });
+  }
+
+  function remoteKey(remote) {
+    return Number((remote && (remote.updatedAt || (remote.state && remote.state.updatedAt))) || 0);
+  }
+  /** 같은 원격 기록(updatedAt)으로 팝업을 이미 띄웠는지 — 닫은 뒤 같은 팝업을 반복하지 않는다 */
+  function isRemotePrompted(remote) {
+    const at = remoteKey(remote);
+    return !!at && at === Number(FT.Store.getSettings().promptedRemoteAt || 0);
+  }
+  function markRemotePrompted(remote) {
+    const at = remoteKey(remote);
+    if (at) FT.Store.setSettings({ promptedRemoteAt: at });
+  }
+
+  /** 원격이 이 기기보다 새로운 기록인지 — dirty 면 확실히 다른 기기가 그 뒤에 저장했을 때만 true */
+  function isRemoteNewerThanLocal(remoteAt, remoteRev, localAt, settings) {
+    const s = settings || FT.Store.getSettings();
+    const lastRev = Number(s.lastRev || 0);
+    const syncedAt = Number(s.lastPushedAt || 0) || Number(s.lastSyncAt || 0);
+    if (!isLocalDirty()) {
+      /* 미전송 수정 없음: 서버 rev 가 이 기기가 마지막으로 올린 rev 보다 크면 다른 기기가 그 뒤에 저장한 것 (시계 오차 무관) */
+      if (remoteRev > 0 && lastRev > 0) return remoteRev > lastRev;
+      return remoteAt > localAt + 1500;
+    }
+    /* 미전송 수정 있음: 다른 기기가 내 마지막 동기화 이후에 저장했을 때만 '더 새 기록'으로 본다 */
+    if (remoteRev > 0 && lastRev > 0) return remoteRev > lastRev && remoteAt > syncedAt;
+    return remoteAt > localAt + 1500;
   }
 
   async function checkRemoteNewer() {
@@ -215,15 +310,148 @@
     if (isOffline()) { setStatus('offline', '오프라인 저장됨'); return null; }
     try {
       const r = await pullNow();
-      if (!r.exists) return null;
+      if (!r.exists || !r.state) return null;
       const local = FT.Store.realState();
+      const localAt = Number((local && local.updatedAt) || 0);
       const remoteAt = Number(r.updatedAt || (r.state && r.state.updatedAt) || 0);
-      if (remoteAt > Number(local.updatedAt || 0) + 1500) return r;
+      const remoteRev = Number(r.rev || 0);
+      const s = FT.Store.getSettings();
+      /* 이 기기와 원격이 같은 마지막 저장을 가리키면(updatedAt 동일) 이미 같은 기록 → 동기화 표시만 맞춘다 (예전 버전에서 불러오기만 한 기기) */
+      if (Number(s.lastRev || 0) !== remoteRev && remoteAt && remoteAt === localAt && !pushing && !pushTimer) {
+        markSynced({ rev: remoteRev, updatedAt: localAt, resetPrompt: true });
+        return null;
+      }
+      if (isRemoteNewerThanLocal(remoteAt, remoteRev, localAt, s)) return r;
       return null;
     } catch (e) {
       if (isOfflineError(e)) setStatus('offline', '오프라인 저장됨');
       else setStatus('error', e.message || String(e));
       return null;
+    }
+  }
+
+  /* ------------------------------------------------ 자동 확인 스케줄러 */
+  function isPageVisible() {
+    return typeof document === 'undefined' || document.visibilityState === 'visible';
+  }
+  /** 입력 중인 모달·시트가 열려 있는지 (#modalRoot 안의 시트 · 사진 크게 보기) */
+  function hasOpenModal() {
+    if (typeof document === 'undefined') return false;
+    const root = document.getElementById('modalRoot');
+    if (root && root.children && root.children.length) return true;
+    if (FT.PhotoModal && FT.PhotoModal.isOpen && FT.PhotoModal.isOpen()) return true;
+    return false;
+  }
+  /** 글자를 입력하는 칸에 커서가 있는지 (일기 쓰는 중 등) */
+  function isTyping() {
+    if (typeof document === 'undefined') return false;
+    const a = document.activeElement;
+    if (!a) return false;
+    const tag = String(a.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return !!a.isContentEditable;
+  }
+  function isUiBusy() { return hasOpenModal() || isTyping(); }
+
+  function canAutoRun() {
+    if (!autoStarted) return false;
+    if (!isConfigured()) return false;
+    if (FT.Store.isDemo()) return false;
+    if (isOffline()) return false;
+    if (pushing || pushTimer) return false;
+    if (checking || promptActive) return false;
+    return true;
+  }
+
+  function scheduleAutoTick(delay) {
+    if (autoTimer) return;
+    autoTimer = setTimeout(() => { autoTimer = null; autoPullTick('timer'); }, Math.max(0, delay || 0));
+  }
+
+  /** 앱 복귀(visibilitychange · focus · online) 등 이벤트 → 최소 4초 간격을 지켜 한 번 확인 */
+  function requestAutoCheck(trigger) {
+    if (!autoStarted) return;
+    if (!isConfigured() || FT.Store.isDemo() || isOffline()) return;
+    if (!isPageVisible()) return;
+    if (autoTimer) return;
+    const wait = Math.max(0, AUTO_MIN_GAP_MS - (Date.now() - lastAutoCheckAt));
+    scheduleAutoTick(wait);
+  }
+
+  function stopDeferredWatch() {
+    if (deferredWatch) { clearInterval(deferredWatch); deferredWatch = null; }
+  }
+  /** 모달·입력·push 때문에 지금 반영할 수 없을 때 — 끝나면 바로 확인하도록 잠깐 살펴본다 */
+  function noteDeferred() {
+    deferredPending = true;
+    if (deferredWatch) return;
+    deferredUntil = Date.now() + DEFER_WATCH_MAX_MS;
+    deferredWatch = setInterval(() => {
+      if (!deferredPending || Date.now() > deferredUntil || !isConfigured() || FT.Store.isDemo() || isOffline()) {
+        if (Date.now() > deferredUntil) deferredPending = false;
+        stopDeferredWatch();
+        return;
+      }
+      if (pushing || pushTimer || isUiBusy()) return;
+      deferredPending = false;
+      stopDeferredWatch();
+      requestAutoCheck('deferred');
+    }, DEFER_WATCH_MS);
+  }
+
+  /** 한 번 자동 확인: 원격이 더 새로우면 remoteHandler(앱)로 넘긴다. opts.force 면 최소 간격을 건너뛴다 */
+  async function autoPullTick(trigger, opts) {
+    const force = !!(opts && opts.force);
+    if (!canAutoRun()) return null;
+    if (!isPageVisible()) return null;
+    if (isUiBusy()) { noteDeferred(); return null; }
+    const now = Date.now();
+    const since = now - lastAutoCheckAt;
+    if (!force && since < AUTO_MIN_GAP_MS - 100) { scheduleAutoTick(AUTO_MIN_GAP_MS - since); return null; }
+    lastAutoCheckAt = now;
+    checking = true;
+    let remote = null;
+    try { remote = await checkRemoteNewer(); }
+    catch (e) { remote = null; }
+    finally { checking = false; }
+    if (pushing || pushTimer) { noteDeferred(); return null; }
+    if (remote) {
+      if (isUiBusy()) { noteDeferred(); return null; }
+      if (!remoteHandler) return remote;
+      if (isRemotePrompted(remote)) {
+        /* 이미 같은 원격 기록으로 물어본 뒤 — 이 기기에 밀린 수정이 있으면 그대로 올려 본다 */
+        if (isLocalDirty() && !pushing && !pushTimer) schedulePush();
+        return null;
+      }
+      promptActive = true;
+      try { await remoteHandler(remote, trigger || 'auto'); }
+      catch (e) { console.error(e); }
+      finally { promptActive = false; }
+      return remote;
+    }
+    /* 원격이 더 새롭지 않은데 미전송 수정이 남아 있으면(보내기 실패 등) 다시 올려 본다 */
+    if (isLocalDirty() && !pushing && !pushTimer) schedulePush();
+    deferredPending = false;
+    return null;
+  }
+
+  /** 자동 확인 시작 — app.js init 에서 처리기를 넘겨 한 번만 부른다 */
+  function startAutoSync(handler) {
+    if (typeof handler === 'function') remoteHandler = handler;
+    if (autoStarted) return;
+    autoStarted = true;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') requestAutoCheck('visible');
+      });
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', () => requestAutoCheck('focus'));
+    }
+    if (!pollTimer) {
+      pollTimer = setInterval(() => {
+        if (isPageVisible()) autoPullTick('poll');
+      }, AUTO_POLL_MS);
     }
   }
 
@@ -234,6 +462,7 @@
     });
     window.addEventListener('online', () => {
       if (isConfigured() && !FT.Store.isDemo()) schedulePush();
+      requestAutoCheck('online');
     });
   }
 
@@ -492,6 +721,15 @@
     getJson: getJson, postJson: postJson,
     health: health, pushNow: pushNow, pullNow: pullNow, schedulePush: schedulePush,
     checkRemoteNewer: checkRemoteNewer,
+    /* v1.12.0-r7 ☁️ 자동 실시간 동기화 (Auto Pull) */
+    startAutoSync: startAutoSync, requestAutoCheck: requestAutoCheck, autoPullNow: autoPullTick,
+    isLocalDirty: isLocalDirty, isRemoteNewerThanLocal: isRemoteNewerThanLocal,
+    isRemotePrompted: isRemotePrompted, markRemotePrompted: markRemotePrompted, markRemoteApplied: markRemoteApplied,
+    hasOpenModal: hasOpenModal, isUiBusy: isUiBusy,
+    autoState: function () {
+      return { started: autoStarted, checking: checking, promptActive: promptActive, lastAutoCheckAt: lastAutoCheckAt,
+        deferredPending: deferredPending, hasTimer: !!autoTimer, hasPoll: !!pollTimer, pushing: pushing, hasPushTimer: !!pushTimer };
+    },
     /* v1.12.0 쇼핑 사진 동기화 */
     uploadCaptureNow: uploadCaptureNow, fetchCaptureNow: fetchCaptureNow,
     ensureCapturesForTrip: ensureCapturesForTrip, syncCaptures: syncCaptures,

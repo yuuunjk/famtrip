@@ -253,6 +253,9 @@
         deviceId: String(o.deviceId || uid('dev')),
         lastSyncAt: Number(o.lastSyncAt || 0),
         lastRev: Number(o.lastRev || 0),
+        /* v1.12.0-r7 — ☁️ 자동 실시간 동기화: 마지막으로 드라이브에 올라간 local updatedAt · 같은 원격 기록으로 이미 물어본 updatedAt */
+        lastPushedAt: Number(o.lastPushedAt || 0),
+        promptedRemoteAt: Number(o.promptedRemoteAt || 0),
         syncState: String(o.syncState || ''),
         /* v1.12.0 — 쇼핑 사진(캡처) 드라이브 동기화 상태 · 삭제 대기열 · 고아 정리 시각 · 재확인 시각 */
         capSync: String(o.capSync || ''),

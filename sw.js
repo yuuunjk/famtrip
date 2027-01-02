@@ -76,8 +76,9 @@
    · v1.12.0-r3: 🌍 입국서류 · 택시 보기 세계 공통 — 일본 전용 문구 제거(입국신고서 · 영문 주소(입국신고서용) · 현지어 주소) · 🚕 택시 보기 상단 안내 문구를 나라별 현지 언어 12종(ja·en·zh-CN·zh-HK·zh-TW·th·vi·fr·es·it·de·ko)으로 자동 판별(여행 제목·주소 글자·지명 키워드) + 위쪽 칩으로 1탭 변경(숙소에 taxiLang 기억) · sw 캐시 famtrip-v1.12.0-r3 (FT.VERSION v1.12.0 유지)
    · v1.12.0-r4: 🗺️ 일정 지도 위치 수정·검색 수정 — 검색어 정제(한·일 혼합 쉼표 문구 · 호선/호/역/출구/도보 노이즈 제거 · 현지 주소 구간 우선) · 숙소 자동 검색 우선순위 addressJa → addressEn → 주소+우편번호 → name → postalCode → place · mapUrl 좌표(@lat,lng · !3d!4d · q=lat,lng) 직접 인식 · 위치 수정에서 구글 지도 링크/위도,경도 붙여넣기 즉시 핀 이동 · 종크호텔 하카타 음차 별칭(ZONK hotel Hakata) · 검색 0건 안내 · sw 캐시 famtrip-v1.12.0-r4 (FT.VERSION v1.12.0 유지)
    · v1.12.0-r5: 🚕 택시 보기 상단 언어 선택 칩 바 완전 제거 — 여행지·주소 글자로 자동 판별한 현지어 문구 한 줄만 깔끔하게 표시(자동 판별은 유지 · 예전 taxiLang 저장값은 무시) · sw 캐시 famtrip-v1.12.0-r5 (FT.VERSION v1.12.0 유지)
-   · v1.12.0-r6: 📱 태블릿에서 앱이 안 열리던 문제 대응 — 첫 화면을 막던 드라이브 쇼핑 사진 내려받기를 뒤로 미루고(js/photos.js) · 페이지 이동은 3초 안에 네트워크가 응답하지 않으면 캐시 화면을 먼저 연다(와이파이가 멈춘 경우에도 앱이 바로 열림) · sw 캐시 famtrip-v1.12.0-r6 (FT.VERSION v1.12.0 유지) */
-const CACHE = 'famtrip-v1.12.0-r6';
+   · v1.12.0-r6: 📱 태블릿에서 앱이 안 열리던 문제 대응 — 첫 화면을 막던 드라이브 쇼핑 사진 내려받기를 뒤로 미루고(js/photos.js) · 페이지 이동은 3초 안에 네트워크가 응답하지 않으면 캐시 화면을 먼저 연다(와이파이가 멈춘 경우에도 앱이 바로 열림) · sw 캐시 famtrip-v1.12.0-r6 (FT.VERSION v1.12.0 유지)
+   · v1.12.0-r7: ☁️ 자동 실시간 동기화(Auto Pull) — 앱으로 돌아올 때(visibilitychange · focus · online)와 화면이 보이는 동안 20초마다 family_load 로 확인 · 미전송 수정이 없으면 팝업 없이 조용히 자동 반영 + 가벼운 토스트 · 미전송 수정이 있을 때만 확인 팝업 · 모달·입력 중 대기 · push 디바운스 3초→1.2초 · Apps Script 재배포 불필요 · sw 캐시 famtrip-v1.12.0-r7 (FT.VERSION v1.12.0 유지) */
+const CACHE = 'famtrip-v1.12.0-r7';
 const CORE = [
   './',
   './index.html',
