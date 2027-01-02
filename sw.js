@@ -75,8 +75,9 @@
    · v1.12.0-r2: 🎨 앱 아이콘 교체 — 미니멀 2안 v2 (아빠 왼쪽 · 아들 가운데(노란 티) · 엄마 오른쪽 · 테라코타 코랄 종이비행기 약 1.7배 확대 · 더 굵고 큰 점선 궤적 · 파스텔 스카이 블루) · 아이콘 경로 캐시 버스팅 ?v=1120r2 (FT.VERSION v1.12.0 유지)
    · v1.12.0-r3: 🌍 입국서류 · 택시 보기 세계 공통 — 일본 전용 문구 제거(입국신고서 · 영문 주소(입국신고서용) · 현지어 주소) · 🚕 택시 보기 상단 안내 문구를 나라별 현지 언어 12종(ja·en·zh-CN·zh-HK·zh-TW·th·vi·fr·es·it·de·ko)으로 자동 판별(여행 제목·주소 글자·지명 키워드) + 위쪽 칩으로 1탭 변경(숙소에 taxiLang 기억) · sw 캐시 famtrip-v1.12.0-r3 (FT.VERSION v1.12.0 유지)
    · v1.12.0-r4: 🗺️ 일정 지도 위치 수정·검색 수정 — 검색어 정제(한·일 혼합 쉼표 문구 · 호선/호/역/출구/도보 노이즈 제거 · 현지 주소 구간 우선) · 숙소 자동 검색 우선순위 addressJa → addressEn → 주소+우편번호 → name → postalCode → place · mapUrl 좌표(@lat,lng · !3d!4d · q=lat,lng) 직접 인식 · 위치 수정에서 구글 지도 링크/위도,경도 붙여넣기 즉시 핀 이동 · 종크호텔 하카타 음차 별칭(ZONK hotel Hakata) · 검색 0건 안내 · sw 캐시 famtrip-v1.12.0-r4 (FT.VERSION v1.12.0 유지)
-   · v1.12.0-r5: 🚕 택시 보기 상단 언어 선택 칩 바 완전 제거 — 여행지·주소 글자로 자동 판별한 현지어 문구 한 줄만 깔끔하게 표시(자동 판별은 유지 · 예전 taxiLang 저장값은 무시) · sw 캐시 famtrip-v1.12.0-r5 (FT.VERSION v1.12.0 유지) */
-const CACHE = 'famtrip-v1.12.0-r5';
+   · v1.12.0-r5: 🚕 택시 보기 상단 언어 선택 칩 바 완전 제거 — 여행지·주소 글자로 자동 판별한 현지어 문구 한 줄만 깔끔하게 표시(자동 판별은 유지 · 예전 taxiLang 저장값은 무시) · sw 캐시 famtrip-v1.12.0-r5 (FT.VERSION v1.12.0 유지)
+   · v1.12.0-r6: 📱 태블릿에서 앱이 안 열리던 문제 대응 — 첫 화면을 막던 드라이브 쇼핑 사진 내려받기를 뒤로 미루고(js/photos.js) · 페이지 이동은 3초 안에 네트워크가 응답하지 않으면 캐시 화면을 먼저 연다(와이파이가 멈춘 경우에도 앱이 바로 열림) · sw 캐시 famtrip-v1.12.0-r6 (FT.VERSION v1.12.0 유지) */
+const CACHE = 'famtrip-v1.12.0-r6';
 const CORE = [
   './',
   './index.html',
@@ -168,13 +169,26 @@ self.addEventListener('fetch', (e) => {
 
   if (req.mode === 'navigate') {
     // 페이지는 네트워크 우선, 없으면 캐시 (오프라인에서도 앱이 열린다)
-    e.respondWith(
-      fetch(req).then((res) => {
-        const copy = res.clone();
-        ourCache().then((c) => c.put('./index.html', copy)).catch(() => {});
-        return res;
-      }).catch(() => ourCache().then((c) => c.match('./index.html')).then((hit) => hit || ourCache().then((c) => c.match('./'))))
-    );
+    // v1.12.0-r6 — 네트워크가 오래 붙잡고 있으면(와이파이 끊김 등) 3초 뒤 캐시 화면을 먼저 연다
+    e.respondWith((async () => {
+      const c = await ourCache();
+      const net = fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          c.put('./index.html', copy).catch(() => {});
+          return res;
+        }
+        return null;
+      }).catch(() => null);
+      const cached = (await c.match('./index.html')) || (await c.match('./'));
+      if (!cached) {
+        const hit = await net;
+        if (hit) return hit;
+        return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>우리 가족 여행 기록</title><body style="font-family:sans-serif;padding:24px">인터넷 연결을 확인한 뒤 다시 열어 주세요.</body>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
+      const first = await Promise.race([net, new Promise((res) => setTimeout(() => res(null), 3000))]);
+      return first || cached;
+    })());
     return;
   }
 

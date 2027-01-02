@@ -372,9 +372,17 @@
     for (let i = 0; i < ids.length; i++) await getThumb(ids[i]);
     const caps = (trip.shopping || []).map((s) => s.captureId).filter(Boolean);
     for (let i = 0; i < caps.length; i++) await getCapture(caps[i]);
-    /* v1.12.0 — 다른 기기에서 올린 쇼핑 사진이 이 기기에 없으면 드라이브에서 자동으로 내려받는다 */
-    if (FT.Sync && FT.Sync.ensureCapturesForTrip) {
-      try { await FT.Sync.ensureCapturesForTrip(trip); } catch (e) { /* 사진이 없어도 앱은 그대로 */ }
+    /* v1.12.0-r6 — 다른 기기에서 올린 쇼핑 사진은 이 기기에 없으면 드라이브에서 자동으로 내려받되,
+       첫 화면을 막지 않는다. 예전에는 여기서 await 해서 이 기기에 없는 사진이 많거나 드라이브 응답이
+       느리면(사진 1장마다 최대 25초) 태블릿처럼 사진이 없는 기기에서 앱이 흰 화면으로 멈춰 있었다.
+       이제 로컬(IndexedDB) 사진만 먼저 읽고 화면을 그린 뒤, 조용히 내려받아 새 사진이 있으면 다시 그린다.
+       (sync.js syncCaptures 는 한 번에 하나만 돌고 끝나면 스스로 다시 그리므로 중복 요청도 생기지 않는다) */
+    if (FT.Sync && FT.Sync.syncCaptures) {
+      setTimeout(() => {
+        Promise.resolve()
+          .then(() => FT.Sync.syncCaptures())
+          .catch(() => { /* 사진이 없어도 앱은 그대로 */ });
+      }, 50);
     }
   }
   /** 이 여행에 남아 있는 사진·캡쳐(IndexedDB) 전부 지우기 (여행 삭제용) */

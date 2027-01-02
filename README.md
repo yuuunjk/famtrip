@@ -20,6 +20,10 @@
 - **v1.12.0-r2** (`sw.js` 캐시 `famtrip-v1.12.0-r2` · 화면 버전 `v1.12.0` 유지 · 🎨 앱 아이콘 교체 — 미니멀 2안 v2):
   - **아이콘**: `downloads/famtrip_icon_min_2_v2.png`(1024×1024)을 LANCZOS 리사이즈해 `icons/icon-512.png` · `icons/icon-192.png` · `icons/apple-touch-icon.png`(180) 교체 — 파스텔 스카이 블루 바탕 · **아빠(틸 스웨터·둥근 안경) 왼쪽 · 아들(노란 티) 가운데 · 엄마(코랄 톱·긴 갈색 웨이브) 오른쪽** · 테라코타 코랄 종이비행기 약 1.7배 확대(약 138×100 → 225×162px) · 점선 궤적 굵기 2배(6 → 12px)로 60px 홈 화면에서도 또렷 · 내용 경계 18–84%로 One UI 스쿼클(안전영역 72%) 안 (n=4~6 잘림 0px)
   - **캐시 버스팅**: 모든 아이콘 경로 `?v=1120r2` (`manifest.json` · `index.html` · `sw.js` CORE · `js/app.js` `ICON_SRC` · `js/book.js` `LOGO`) · `sw.js` 캐시 `famtrip-v1.12.0-r2` · `FT.VERSION` v1.12.0 그대로
+- **v1.12.0-r6** (`sw.js` 캐시 `famtrip-v1.12.0-r6` · 화면 버전 `v1.12.0` 유지 · 📱 태블릿 미실행 대응 — 첫 화면 막는 드라이브 사진 내려받기 제거 + 페이지 이동 3초 캐시 폴백):
+  - **첫 화면 안 막힘**: `js/photos.js` `preload()` 가 v1.12.0부터 `FT.Sync.ensureCapturesForTrip()`(이 기기에 없는 쇼핑 사진을 드라이브에서 내려받기 · 사진 1장마다 최대 25초)를 `await` 해, 태블릿처럼 로컬에 없는 쇼핑 사진이 많은 기기에서 첫 화면이 흰 화면으로 길게 멈출 수 있었다. 이제 IndexedDB 의 로컬 사진만 먼저 읽고 화면을 즉시 그린 뒤, `FT.Sync.syncCaptures()`(중복 실행 방지)로 뒤에서 조용히 내려받아 새 사진이 있으면 다시 그린다.
+  - **네트워크 멈춤 대비**: `sw.js` 페이지 이동(navigate)이 3초 안에 응답하지 않으면 캐시된 `index.html` 화면을 먼저 연다(응답이 늦게 와도 캐시는 계속 갱신 · 오프라인 폴백 유지).
+  - 파일: `js/photos.js`(`preload`) · `sw.js`(navigate 타임아웃 폴백 · 캐시 `famtrip-v1.12.0-r6`).
 - **v1.12.0-r5** (`sw.js` 캐시 `famtrip-v1.12.0-r5` · 화면 버전 `v1.12.0` 유지 · 🚕 택시 보기 언어 선택 칩 바 제거):
   - 사용자 피드백 `이렇게 내가 고르는 거 아니라 여행하는 나라에 맞춤으로 알아서 골라서 쓰라는 거였어`로 택시 화면 상단 가로 언어 칩 바(`.taxi-langs`)를 **완전히 제거**. `detectTaxiLang` 자동 판별은 그대로 두어 여행 제목·주소 글자에 맞는 현지어 문구 **한 줄만** 표시(일본어·영어·중국 간체·홍콩 광둥어·대만 번체·태국어·베트남어·프랑스어·스페인어·이탈리아어·독일어·한국어). 예전 `stay.taxiLang` 저장값은 무시해 칩으로 골랐던 값이 자동 판별을 덮지 않게 함.
   - 파일: `js/ui-adult.js`(`openStayTaxi` 칩·`pickLang` 제거) · `js/store.js`(`detectTaxiLang` 저장값 무시) · `css/style.css`(`.taxi-langs` `.taxi-lang` 제거) · `sw.js`(캐시 `famtrip-v1.12.0-r5`).
